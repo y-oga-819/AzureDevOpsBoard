@@ -268,12 +268,12 @@ describe('スプリント画面と接続設定の画面の切り替え', () => {
   it('SPRINT-SCREEN-23 接続設定でチームを変えて保存すると、前のチームの中身を出さずに、新しいチームのスプリントを出す', async () => {
     // why: 保存した直後に前のチームのカードが出ると、会議で別のチームの状況を話してしまうため(計画の D10)
     let team = 'A';
-    let answerB: (response: ApiResponse) => void = () => {};
+    const チームB: { 答える?: (response: ApiResponse) => void } = {};
     const sprintRoute: Route = () =>
       team === 'A'
         ? { status: 200, body: sprintBoard() }
         : new Promise<ApiResponse>((ok) => {
-            answerB = ok;
+            チームB.答える = ok;
           });
     開く('/', sprintRoute, {
       'PUT /api/connection/settings': (_url, init) => {
@@ -286,9 +286,12 @@ describe('スプリント画面と接続設定の画面の切り替え', () => {
     await screen.findByRole('option', { name: 'チームA', selected: true });
     fireEvent.change(screen.getByLabelText('チーム'), { target: { value: TEAM_B.id } });
     fireEvent.click(screen.getByRole('button', { name: '保存してスプリント画面へ' }));
-    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    // 新しいチームのスプリントを読み始めて、まだ応答が無い間
+    await waitFor(() =>
+      expect({ パス: window.location.pathname, 読み始めた: チームB.答える !== undefined }).toEqual({ パス: '/', 読み始めた: true }),
+    );
     const 待っている間 = screen.queryByRole('heading', { level: 1, name: 'スプリント 12' });
-    answerB({
+    チームB.答える?.({
       status: 200,
       body: sprintBoard({
         sprint: { name: 'スプリント 7', startDate: '2026-11-25', finishDate: '2026-12-08', businessDays: { elapsed: 3, total: 10 } },
