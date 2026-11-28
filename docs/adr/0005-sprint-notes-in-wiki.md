@@ -1,6 +1,6 @@
 # ADR-0005: スプリントのゴール・アジェンダ・NextAction・議事録は Wiki のスプリントページに置く
 
-- 状態: 採用(2026-11-28)
+- 状態: 一部置き換え([ADR-0013](0013-sprint-page-path-per-team.md)。ページの場所)
 - 関連: [データの置き場所](../design/data-mapping.md#wiki-のスプリントページ)、[ADR-0004](0004-devops-as-single-source.md)
 
 ## 背景(なぜ決める必要があるか)
