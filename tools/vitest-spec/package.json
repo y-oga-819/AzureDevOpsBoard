@@ -1,0 +1,13 @@
+{
+  "name": "aidd-vitest-spec",
+  "private": true,
+  "description": "Vitest のテストのソースを読み、aidd_spec が読む仕様の JSON に書き出す",
+  "type": "module",
+  "bin": { "aidd-vitest-spec": "./collect.mjs" },
+  "scripts": {
+    "test": "node --test test/collect.test.mjs"
+  },
+  "dependencies": {
+    "typescript": "6.0.3"
+  }
+}

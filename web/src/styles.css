@@ -1,0 +1,79 @@
+/* 画面イメージ(docs/design/screens.md)の色と文字に合わせる */
+:root {
+  --bg: #f6f6f4;
+  --surface: #ffffff;
+  --ink: #1f2328;
+  --sub: #55575c;
+  --line: #e4e4e0;
+  --primary: #1f4fbf;
+  --primary-soft: #e3ecfd;
+  --disabled: #8a8d93;
+  font-family: Inter, 'Noto Sans JP', sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink);
+  background: var(--bg);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+}
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 24px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.app-title {
+  font-weight: 700;
+  font-size: 16px;
+}
+.app-body {
+  display: flex;
+  flex-wrap: wrap;
+}
+.app-nav {
+  flex: 1 1 200px;
+  max-width: 240px;
+  padding: 20px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.nav-item {
+  padding: 10px 14px;
+  border-radius: 8px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.nav-item[aria-disabled='true'] {
+  color: var(--disabled);
+}
+.nav-item.is-current {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 500;
+}
+.app-main {
+  flex: 999 1 560px;
+  min-width: 0;
+  padding: 24px 32px 40px;
+}
+.connect {
+  max-width: 720px;
+}
+.connect h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+}
+.lead {
+  margin: 0;
+  color: var(--sub);
+  font-size: 13px;
+}

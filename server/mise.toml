@@ -1,0 +1,66 @@
+# server(Node.js / TypeScript)のタスク。外からは //server:<task> で呼べる。
+# 共通タスク(setup / format / format-check / lint / typecheck / test / security)は、ルートの check が集める。
+# どれも Azure DevOps の認証なしで通る(テストはモック版と、テストの中で立てる偽のサーバーだけを使う)。
+
+[tasks.setup]
+description = "依存関係をインストールする(package-lock.json どおり)"
+run = "npm ci --no-audit --no-fund"
+
+[tasks.format]
+description = "整形する(ファイルを書き換える)"
+run = "npx prettier --write ."
+
+[tasks.format-check]
+description = "整形漏れを検出する"
+run = "npx prettier --check ."
+
+[tasks.lint]
+description = "静的解析"
+run = "npx eslint ."
+
+[tasks.typecheck]
+description = "型検査"
+run = "npx tsc --noEmit"
+
+[tasks.test]
+description = "テスト(単体と統合)"
+run = "npx vitest run"
+
+[tasks.security]
+description = "依存の既知の脆弱性(本番で使う依存だけ)"
+run = "npm audit --omit=dev --audit-level=high"
+
+[tasks.spec-collect]
+description = "テストのソースを読み、仕様一覧の JSON を AIDD_SPEC_OUT に書く(テストは実行しない)"
+env = { AIDD_SPEC_COMPONENT = "server" }
+run = "node ../tools/vitest-spec/collect.mjs tests"
+
+[tasks.test-mutation]
+description = "ミューテーションテスト(Stryker)。AIDD_MUTATION_SCOPE=changed なら既定ブランチから変更したファイルだけ"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${AIDD_MUTATION_SCOPE:-changed}" == "all" ]]; then
+  npx stryker run
+  exit
+fi
+base="origin/${AIDD_BASE_BRANCH:-main}"
+mapfile -t files < <(git diff --name-only --diff-filter=AM "$base"...HEAD -- 'src/domain/**/*.ts' 'src/application/**/*.ts' | sed 's#^server/##')
+if (( ${#files[@]} == 0 )); then
+  echo "server: 既定ブランチから変更したドメイン・ユースケースのファイルが無いので、ミューテーションテストを飛ばす"
+  exit 0
+fi
+npx stryker run --mutate "$(IFS=,; echo "${files[*]}")"
+'''
+
+[tasks.build]
+description = "本番用にビルドする(dist/)"
+run = "npm run build"
+
+[tasks.dev]
+description = "開発用に起動する(ファイルの変更で再起動。画面は web/dist を配る。//web:dev と一緒に使う)"
+run = "npx tsx watch src/main.ts"
+
+[tasks.test-ado]
+description = "本物の Azure DevOps(試作の環境)に対するテスト。az login が要るので CI では流さない(まだテストは無い)"
+run = "echo 'DevOps 版のテストはまだありません(M1 で足す)'"

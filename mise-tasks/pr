@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+#MISE description="check を流し、push して PR を作る(GitHub)"
+#MISE dir="{{config_root}}"
+#USAGE flag "-t --title <title>" help="PR のタイトル。省略時は最新コミットの件名"
+#USAGE flag "-b --body-file <file>" help="PR 本文のファイル(docs/pull_request_template.md の形で書く)。--draft のときだけ省略でき、テンプレートがそのまま入る"
+#USAGE flag "--draft" help="ドラフトとして作る"
+#USAGE flag "--skip-check" help="事前の mise run check を飛ばす(緊急時のみ)"
+set -euo pipefail
+source scripts/lib/vcs.sh
+
+base="$(vcs_base_branch)"
+branch="$(vcs_current_branch)"
+vcs_require_feature_branch
+
+if [[ -n "$(git status --porcelain)" ]]; then
+  echo "コミットされていない変更があります。コミットしてから実行してください" >&2
+  exit 1
+fi
+
+title="${usage_title:-$(git log -1 --format=%s)}"
+draft="${usage_draft:-false}"
+template="docs/pull_request_template.md"
+# 空欄のテンプレートのままレビューに出さないよう、本文の省略はドラフトに限る
+if [[ -z "${usage_body_file:-}" && "$draft" != "true" ]]; then
+  echo "PR 本文を $template の形で書き、-b <file> で渡してください(下書きなら --draft で省略可)" >&2
+  exit 1
+fi
+body_file="${usage_body_file:-$template}"
+if [[ ! -f "$body_file" ]]; then
+  echo "本文ファイルが見つかりません: $body_file" >&2
+  exit 1
+fi
+
+if [[ "${usage_skip_check:-false}" != "true" ]]; then
+  mise run check
+  # レビューに出すなら、変えた計画とテストが揃っているはず。計画だけのドラフト(ゲート 1)では流さない
+  if [[ "$draft" != "true" ]]; then
+    mise run plan:verify-changed
+  fi
+fi
+
+mise run push
+
+vcs_require_command gh "mise install を実行してください"
+args=(--base "$base" --head "$branch" --title "$title" --body-file "$body_file")
+[[ "$draft" == "true" ]] && args+=(--draft)
+gh pr create "${args[@]}"

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#MISE description="現在のブランチの PR と CI の状況を表示する"
+#MISE dir="{{config_root}}"
+set -euo pipefail
+source scripts/lib/vcs.sh
+
+branch="$(vcs_current_branch)"
+
+vcs_require_command gh "mise install を実行してください"
+gh pr view "$branch"
+echo
+# 失敗中・実行中のチェックがあると終了コードが 0 以外になる
+gh pr checks "$branch"

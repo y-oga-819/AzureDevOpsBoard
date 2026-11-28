@@ -1,0 +1,45 @@
+# CI の定義は薄く保つ。何を検査するかは mise.toml(mise run ci)が決める。
+name: ci
+
+on:
+  pull_request:
+    # ready_for_review: ドラフトをレビューに出したときに、計画の照合を流し直すため
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # サブディレクトリの mise.toml(backend/ など)も信頼済みとして扱う
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      # サードパーティ action はタグの付け替えに備えてコミット SHA で固定する
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # gitleaks が全履歴を検査するため
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.11.7
+      # E2E(Playwright)のブラウザを毎回取りに行かないため。キーは web/ のロックファイル(Playwright の版が決まる)
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
+      - run: mise run ci
+      # 計画とテストの照合。計画だけを出すドラフトの PR(ゲート 1)ではテストがまだ無いので流さない
+      - if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+        run: mise run plan:verify-changed
+        env:
+          AIDD_BASE_BRANCH: ${{ github.base_ref }}
