@@ -1,0 +1,68 @@
+import type { Person, TaskDto, TaskFields, TaskState } from '../../ports/types.js';
+import { changedFields } from './changed-fields.js';
+
+/**
+ * タスクの集約(作業項目 1 件。ADR-0011)。イミュータブルで、読んだときの値(original)を持つ。
+ * 項目を変えるメソッドは新しいインスタンスを返し、保存は original と fields の差分だけを送る。
+ */
+export class Task {
+  private constructor(
+    readonly id: number,
+    /** 読んだときの rev。保存のときに競合を確かめる */
+    readonly rev: number,
+    readonly changedAt: string,
+    readonly original: Readonly<TaskFields>,
+    readonly fields: Readonly<TaskFields>,
+  ) {}
+
+  static fromDto(dto: TaskDto): Task {
+    const fields: TaskFields = {
+      title: dto.title,
+      state: dto.state,
+      assignedTo: dto.assignedTo,
+      iterationPath: dto.iterationPath,
+      description: dto.description,
+      parentId: dto.parentId,
+      predecessorIds: [...dto.predecessorIds],
+      tags: [...dto.tags],
+    };
+    return new Task(dto.id, dto.rev, dto.changedAt, fields, fields);
+  }
+
+  changedFields(): Partial<TaskFields> {
+    return changedFields(this.original, this.fields);
+  }
+
+  changeState(state: TaskState): Task {
+    return this.with({ state });
+  }
+
+  rename(title: string): Task {
+    return this.with({ title });
+  }
+
+  /** 担当は自分にするか外すかだけ。他人への割り当ては権限外(docs/design/screens.md) */
+  assignToMe(me: Person): Task {
+    return this.with({ assignedTo: me });
+  }
+
+  unassign(): Task {
+    return this.with({ assignedTo: null });
+  }
+
+  moveToIteration(iterationPath: string): Task {
+    return this.with({ iterationPath });
+  }
+
+  editMemo(description: string): Task {
+    return this.with({ description });
+  }
+
+  toDto(): TaskDto {
+    return { id: this.id, rev: this.rev, changedAt: this.changedAt, ...this.fields };
+  }
+
+  private with(change: Partial<TaskFields>): Task {
+    return new Task(this.id, this.rev, this.changedAt, this.original, { ...this.fields, ...change });
+  }
+}

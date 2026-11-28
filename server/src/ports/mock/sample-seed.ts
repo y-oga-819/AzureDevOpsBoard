@@ -1,0 +1,130 @@
+import type { DataSourceSeed } from '../seed.js';
+import type { Person, TaskFields } from '../types.js';
+
+const ROOT = 'スクラムアプリ';
+const sprintPath = (n: number) => `${ROOT}\\スプリント ${n}`;
+const dev1: Person = { id: 'dev1', displayName: 'dev1' };
+const dev2: Person = { id: 'dev2', displayName: 'dev2' };
+
+const task = (id: number, title: string, fields: Partial<TaskFields> & Pick<TaskFields, 'iterationPath' | 'parentId'>) => ({
+  id,
+  title,
+  state: 'todo' as const,
+  assignedTo: null,
+  description: '',
+  predecessorIds: [],
+  tags: [],
+  ...fields,
+});
+
+/**
+ * モック版のサンプルデータ。画面イメージの中身(題名、メンバー)を参考にした、1 つの整合したデータ。
+ * スプリント 12 が必ず today を含むよう、日付は today から決める(計画の Q7)。today は YYYY-MM-DD。
+ */
+export function sampleSeed(today: string): DataSourceSeed {
+  const start12 = latestWednesdayOnOrBefore(today);
+  const sprint = (n: number) => {
+    const start = addDays(start12, (n - 12) * 14);
+    return { id: `sprint-${n}`, name: `スプリント ${n}`, path: sprintPath(n), startDate: start, finishDate: addDays(start, 13) };
+  };
+  const s11 = sprintPath(11);
+  const s12 = sprintPath(12);
+
+  return {
+    me: dev1,
+    members: [dev1, dev2],
+    rootPath: ROOT,
+    sprints: [sprint(11), sprint(12), sprint(13)],
+    // 配列の順番がバックログの順番
+    pbis: [
+      { id: 121, title: 'SAMLでログインできる', state: 'committed', iterationPath: s12, description: '', acceptanceCriteria: '' },
+      {
+        id: 122,
+        title: '案件一覧を表示できる',
+        state: 'committed',
+        iterationPath: s12,
+        description: '顧客デモでは、ログイン直後にこの一覧を見せる。\n営業担当が自分の案件をすぐ探せるようにしたい。',
+        acceptanceCriteria:
+          '・ログイン後、自分が見られる案件だけが一覧に出る\n・50件を超えるときはページで切り替えられる\n・一覧はバックログの優先順に並ぶ',
+      },
+      { id: 123, title: 'デモ用のサンプルデータを用意する', state: 'new', iterationPath: s12, description: '', acceptanceCriteria: '' },
+      { id: 126, title: '担当者で案件を絞り込む', state: 'new', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
+      { id: 124, title: '案件の詳細画面', state: 'approved', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
+      { id: 125, title: '案件一覧をCSVで書き出す', state: 'approved', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
+      { id: 127, title: 'ログアウトできる', state: 'new', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
+      { id: 128, title: '操作ログを記録する', state: 'new', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
+      { id: 119, title: 'プロジェクトの雛形を作る', state: 'done', iterationPath: s11, description: '', acceptanceCriteria: '' },
+    ],
+    tasks: [
+      task(131, 'IdPの設定値を環境変数に移す', { parentId: 121, iterationPath: s12, state: 'done', assignedTo: dev1 }),
+      task(132, '/auth/login のリダイレクトを実装', { parentId: 121, iterationPath: s12, state: 'done', assignedTo: dev1 }),
+      task(133, 'ACSでアサーションを検証する', {
+        parentId: 121,
+        iterationPath: s12,
+        state: 'inProgress',
+        assignedTo: dev1,
+        predecessorIds: [132],
+        description: '署名検証はライブラリの設定で有効化する。\n証明書はKey Vaultから読む。',
+      }),
+      task(134, 'ログイン失敗時のエラー画面', { parentId: 121, iterationPath: s12 }),
+      task(135, '一覧APIをWIQLで実装', { parentId: 122, iterationPath: s12, state: 'inProgress', assignedTo: dev2 }),
+      task(136, '一覧画面のテーブル', { parentId: 122, iterationPath: s12, predecessorIds: [135] }),
+      task(137, '並べ替えAPIの呼び出し', { parentId: 122, iterationPath: s12 }),
+      task(138, 'タスク分解', { parentId: 123, iterationPath: s12, tags: ['app-decompose'] }),
+      task(150, '詳細APIを作る', { parentId: 124, iterationPath: ROOT }),
+      task(151, '詳細画面のレイアウト', { parentId: 124, iterationPath: ROOT }),
+      task(152, '編集履歴の表示', { parentId: 124, iterationPath: ROOT }),
+      task(160, 'CSV生成APIを作る', { parentId: 125, iterationPath: ROOT }),
+      task(161, 'Excel向けの文字コード対応', { parentId: 125, iterationPath: ROOT }),
+      task(118, 'リポジトリと CI を用意する', { parentId: 119, iterationPath: s11, state: 'done', assignedTo: dev2 }),
+      // チームタスク(親なしでスプリントに入っている)
+      task(140, 'CIのNode.jsを更新', { parentId: null, iterationPath: s12, state: 'done', assignedTo: dev2 }),
+      task(141, 'PIM申請の手順をWikiに書く', { parentId: null, iterationPath: s12, state: 'inProgress', assignedTo: dev1 }),
+      task(142, '依存ライブラリの脆弱性対応', { parentId: null, iterationPath: s12 }),
+      // タスク置き場(親なしでルート)
+      task(170, 'READMEのセットアップ手順を直す', { parentId: null, iterationPath: ROOT }),
+      task(171, '開発用の証明書を更新する', { parentId: null, iterationPath: ROOT }),
+      task(172, 'Lintのルールを見直す', { parentId: null, iterationPath: ROOT }),
+    ],
+    wikiPages: [
+      {
+        path: '/スプリント/11',
+        content: `<!-- app: {"v":1,"closedAt":"${addDays(start12, -1)}T09:00:00.000Z"} -->\n## ゴール\nリポジトリと CI を整え、毎日デプロイできる状態にする\n## アジェンダ\n## NextAction\n- [x] PRは半日以内に誰かがレビューする\n## 議事録\n`,
+      },
+      {
+        path: '/スプリント/12',
+        content: [
+          '<!-- app: {"v":1,"closedAt":null} -->',
+          '## ゴール',
+          'ログインから案件一覧の表示までを、顧客デモで動かして見せられる状態にする',
+          '## アジェンダ',
+          '- ACSでのアサーション検証で詰まっている点(dev1)',
+          '- #134 の担当決め',
+          '- 顧客デモの日程確認',
+          '## NextAction',
+          '- [x] PRは半日以内に誰かがレビューする',
+          '- [ ] 朝会は15分で終える',
+          '- [ ] テスト環境の作り直し手順を書く',
+          '## 議事録',
+          `### ${today}`,
+          '・ACSの署名検証はライブラリ側の設定漏れ。dev1が午前中に対応',
+          '・#142 は次スプリントへ回す',
+          '',
+        ].join('\n'),
+      },
+    ],
+  };
+}
+
+/** today 以前の直近の水曜日(today が水曜なら today) */
+function latestWednesdayOnOrBefore(today: string): string {
+  const WEDNESDAY = 3;
+  const day = new Date(`${today}T00:00:00Z`).getUTCDay();
+  return addDays(today, -((day - WEDNESDAY + 7) % 7));
+}
+
+function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}

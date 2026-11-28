@@ -1,0 +1,237 @@
+import { describe, expect, it } from 'vitest';
+import { must } from '../support/must.js';
+import { Task } from '../../src/domain/work-item/task.js';
+import { WikiPage } from '../../src/domain/wiki/wiki-page.js';
+import type { DataSource } from '../../src/ports/data-source.js';
+import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
+import type { DataSourceSeed } from '../../src/ports/seed.js';
+
+/**
+ * ポートの契約テスト(ADR-0011)。同じテストを、ポートのすべての実装に流す。
+ * DevOps 版を作ったら、偽の DevOps サーバーに seed を入れて DataSource を返す実装をここに足す。
+ * テストは実装の詳細に触れず、ポートのメソッドの結果だけを見る。
+ */
+type CreateDataSource = (seed: DataSourceSeed, now: () => Date) => Promise<DataSource>;
+
+const implementations: { name: string; create: CreateDataSource }[] = [
+  { name: 'モック版', create: async (seed, now) => createMockDataSource({ seed, now }) },
+];
+
+const dev1 = { id: 'dev1', displayName: 'dev1' };
+const dev2 = { id: 'dev2', displayName: 'dev2' };
+const task = (id: number, parentId: number | null, iterationPath: string, state: 'todo' | 'inProgress' | 'done' = 'todo') => ({
+  id,
+  title: `タスク ${id}`,
+  state,
+  assignedTo: null,
+  iterationPath,
+  description: '',
+  parentId,
+  predecessorIds: [],
+  tags: [],
+});
+const pbi = (id: number, state: 'new' | 'approved' | 'committed' | 'done' | 'removed', iterationPath: string) => ({
+  id,
+  title: `PBI ${id}`,
+  state,
+  iterationPath,
+  description: '',
+  acceptanceCriteria: '',
+});
+
+// 並び順を確かめるため、スプリントはわざと開始日の順にしない
+const seed: DataSourceSeed = {
+  me: dev1,
+  members: [dev1, dev2],
+  rootPath: 'P',
+  sprints: [
+    { id: 's2', name: 'S2', path: 'P\\S2', startDate: '2026-11-25', finishDate: '2026-12-08' },
+    { id: 'sx', name: '未定', path: 'P\\未定', startDate: null, finishDate: null },
+    { id: 's1', name: 'S1', path: 'P\\S1', startDate: '2026-11-11', finishDate: '2026-11-24' },
+  ],
+  pbis: [
+    pbi(201, 'committed', 'P\\S2'),
+    pbi(202, 'done', 'P\\S1'),
+    pbi(203, 'removed', 'P'),
+    pbi(204, 'new', 'P'),
+    pbi(205, 'approved', 'P'),
+  ],
+  tasks: [
+    task(301, 201, 'P\\S2'),
+    task(302, 201, 'P\\S2', 'done'),
+    task(303, null, 'P\\S2'),
+    task(304, null, 'P'),
+    task(305, 204, 'P'),
+    task(306, 202, 'P\\S1', 'done'),
+  ],
+  wikiPages: [{ path: '/スプリント/S2', content: '## ゴール\nデモで見せる' }],
+};
+
+const T1 = new Date('2026-11-27T01:00:00.000Z');
+const T2 = new Date('2026-11-27T02:00:00.000Z');
+const ids = (items: readonly { id: number }[]) => items.map((i) => i.id).sort((a, b) => a - b);
+
+// 仕様一覧で describe の名前が読めるよう、名前は文字列のまま書く。実装の名前は implementations の name で区別する
+for (const { create } of implementations) {
+  describe('ポートの読み取り', () => {
+    it('PORT-CONTRACT-1 スプリントの一覧は開始日の順で、日付の無いスプリントも含む', async () => {
+      // why: 今日を含むスプリントと次のスプリントを選ぶには開始日の順が要り、日付の無いスプリントは空の状態の文言を出すのに要るため
+      const ds = await create(seed, () => T1);
+      const { rootPath, sprints } = await ds.query.listSprints();
+      expect({ rootPath, names: sprints.map((s) => s.name) }).toEqual({ rootPath: 'P', names: ['S1', 'S2', '未定'] });
+    });
+
+    it('PORT-CONTRACT-2 スプリントの作業項目は、そのスプリントのタスクと親の PBI を返し、親の無いタスクも含む', async () => {
+      // why: スプリント画面は PBI ごとのレーンと、親の無いチームタスクのレーンを出すため
+      const ds = await create(seed, () => T1);
+      const { tasks, parents } = await ds.query.listSprintWorkItems('P\\S2');
+      expect({ tasks: ids(tasks), parents: ids(parents) }).toEqual({ tasks: [301, 302, 303], parents: [201] });
+    });
+
+    it('PORT-CONTRACT-3 バックログは、完了と取り下げを除いた PBI を優先順に、子タスクと一緒に返す', async () => {
+      // why: バックログ画面は、これからやる PBI だけを優先順に並べ、展開するとタスクを出すため
+      const ds = await create(seed, () => T1);
+      const { pbis, tasks } = await ds.query.listBacklog();
+      expect({ pbis: pbis.map((p) => p.id), tasks: ids(tasks) }).toEqual({ pbis: [201, 204, 205], tasks: [301, 302, 305] });
+    });
+
+    it('PORT-CONTRACT-4 バックログは、親が無くルートにあるタスクをタスク置き場として返す', async () => {
+      // why: 親が無くスプリントに入っているタスクはチームタスクで、置き場には出さないため
+      const ds = await create(seed, () => T1);
+      const { parkedTasks } = await ds.query.listBacklog();
+      expect(ids(parkedTasks)).toEqual([304]);
+    });
+
+    it('PORT-CONTRACT-5 変わった作業項目は、指定した時刻より後に変わったものだけを返し、同じ時刻のものは含めない', async () => {
+      // why: 30 秒ごとの取り込みで、前回取り込んだ時刻のものをもう一度取り込まないため
+      let now = T1;
+      const ds = await create(seed, () => now);
+      now = T2;
+      const t301 = must(await ds.tasks.get(301));
+      await ds.tasks.save(t301.changeState('inProgress'));
+      const T1より後 = await ds.query.listChangedSince(T1);
+      const T2より後 = await ds.query.listChangedSince(T2);
+      expect({ T1より後: ids(T1より後.tasks), T2より後: ids(T2より後.tasks) }).toEqual({ T1より後: [301], T2より後: [] });
+    });
+
+    it('PORT-CONTRACT-6 自分とチームのメンバーを返す', async () => {
+      // why: 担当を自分にする操作と、人で絞り込むチップに要るため
+      const ds = await create(seed, () => T1);
+      expect({ me: await ds.query.whoAmI(), members: await ds.query.listTeamMembers() }).toEqual({ me: dev1, members: [dev1, dev2] });
+    });
+  });
+
+  describe('ポートの書き込み', () => {
+    it('PORT-CONTRACT-7 読んだ rev で保存すると、変えた項目だけが変わり rev が増える', async () => {
+      // why: 変えた項目だけを rev 付きで送るのが、他人の変更を上書きしない前提のため(ADR-0009)
+      const ds = await create(seed, () => T1);
+      const 読んだ = must(await ds.tasks.get(301));
+      const result = await ds.tasks.save(読んだ.changeState('inProgress'));
+      const 最新 = must(await ds.tasks.get(301));
+      expect({ kind: result.kind, 増えた: 最新.rev > 読んだ.rev, state: 最新.fields.state, title: 最新.fields.title }).toEqual({
+        kind: 'saved',
+        増えた: true,
+        state: 'inProgress',
+        title: 'タスク 301',
+      });
+    });
+
+    it('PORT-CONTRACT-8 古い rev で保存すると、競合と最新の値を返し、何も変えない', async () => {
+      // why: 読んでから書くまでに DevOps の画面や AI が変えていたら、黙って上書きせずに読み直すため(ADR-0009)
+      const ds = await create(seed, () => T1);
+      const 先 = must(await ds.tasks.get(301));
+      const 後 = must(await ds.tasks.get(301));
+      await ds.tasks.save(先.rename('先に変えた題名'));
+      const result = await ds.tasks.save(後.changeState('done'));
+      const 最新 = must(await ds.tasks.get(301));
+      expect({
+        kind: result.kind,
+        latestTitle: result.kind === 'conflict' ? result.latest.fields.title : null,
+        state: 最新.fields.state,
+      }).toEqual({ kind: 'conflict', latestTitle: '先に変えた題名', state: 'todo' });
+    });
+
+    it('PORT-CONTRACT-9 無い作業項目を保存すると、見つからないを返す', async () => {
+      // why: DevOps の画面で消された作業項目を保存しようとしたことを、利用者に伝えるため
+      const ds = await create(seed, () => T1);
+      const 無い = Task.fromDto({ ...task(999, null, 'P'), rev: 1, changedAt: T1.toISOString() });
+      expect((await ds.tasks.save(無い.rename('題名'))).kind).toBe('notFound');
+    });
+
+    it('PORT-CONTRACT-10 まとめて保存すると 1 件ずつ結果を返し、競合しなかった分は反映される', async () => {
+      // why: $batch は 1 つのトランザクションにならないので、失敗した分だけ画面を戻すため(ADR-0009)
+      const ds = await create(seed, () => T1);
+      const t301 = must(await ds.tasks.get(301));
+      const 古い302 = must(await ds.tasks.get(302));
+      await ds.tasks.save(must(await ds.tasks.get(302)).rename('先に変えた題名'));
+      const results = await ds.tasks.saveAll([t301.changeState('done'), 古い302.changeState('todo')]);
+      expect({ kinds: results.map((r) => r.kind), state301: must(await ds.tasks.get(301)).fields.state }).toEqual({
+        kinds: ['saved', 'conflict'],
+        state301: 'done',
+      });
+    });
+
+    it('PORT-CONTRACT-11 タスクを作ると新しい ID で作られ、指定した親とスプリントの一覧に出る', async () => {
+      // why: 一覧で足したタスクが、そのままスプリント画面とバックログに出るようにするため
+      const ds = await create(seed, () => T1);
+      const created = await ds.tasks.create({ title: '新しいタスク', parentId: 201, iterationPath: 'P\\S2' });
+      const { tasks } = await ds.query.listSprintWorkItems('P\\S2');
+      expect({
+        新しい: !seed.tasks.some((t) => t.id === created.id),
+        一覧にある: ids(tasks).includes(created.id),
+        parentId: created.fields.parentId,
+      }).toEqual({
+        新しい: true,
+        一覧にある: true,
+        parentId: 201,
+      });
+    });
+
+    it('PORT-CONTRACT-12 PBI を別の PBI の前に移すと、バックログの順番が変わる', async () => {
+      // why: 優先順の数値を直接書かずに、並べ替えの操作で順番を変えるため(データの置き場所)
+      const ds = await create(seed, () => T1);
+      await ds.pbis.move(205, { before: 201 });
+      const { pbis } = await ds.query.listBacklog();
+      expect(pbis.map((p) => p.id)).toEqual([205, 201, 204]);
+    });
+
+    it('PORT-CONTRACT-13 無い Wiki のページを読むと、無いを返す', async () => {
+      // why: スプリントを初めて開いたときにページを作るかどうかを決めるため(ADR-0005)
+      const ds = await create(seed, () => T1);
+      expect(await ds.wikiPages.get('/スプリント/無い')).toBeNull();
+    });
+
+    it('PORT-CONTRACT-14 Wiki のページを新しく作ると版が返り、次から読める', async () => {
+      // why: 作った後の保存を、返った版で競合を確かめながら行うため
+      const ds = await create(seed, () => T1);
+      const result = await ds.wikiPages.save(WikiPage.create('/スプリント/S3', '## ゴール\n'));
+      const 読んだ = must(await ds.wikiPages.get('/スプリント/S3'));
+      expect({ kind: result.kind, 版がある: 読んだ?.version != null, content: 読んだ?.content }).toEqual({
+        kind: 'saved',
+        版がある: true,
+        content: '## ゴール\n',
+      });
+    });
+
+    it('PORT-CONTRACT-15 古い版で Wiki のページを保存すると、競合と最新の値を返し、何も変えない', async () => {
+      // why: DevOps の画面で人が書き足した文章を、黙って上書きしないため(ADR-0005)
+      const ds = await create(seed, () => T1);
+      const 先 = must(await ds.wikiPages.get('/スプリント/S2'));
+      const 後 = must(await ds.wikiPages.get('/スプリント/S2'));
+      await ds.wikiPages.save(先.replaceContent('先に書いた本文'));
+      const result = await ds.wikiPages.save(後.replaceContent('後で書いた本文'));
+      expect({
+        kind: result.kind,
+        latest: result.kind === 'conflict' ? result.latest.content : null,
+        content: must(await ds.wikiPages.get('/スプリント/S2')).content,
+      }).toEqual({ kind: 'conflict', latest: '先に書いた本文', content: '先に書いた本文' });
+    });
+
+    it('PORT-CONTRACT-16 既にある Wiki のページを新しいページとして保存すると、競合を返す', async () => {
+      // why: 2 人が同時にスプリントを初めて開いたとき、後から作った人が先のページを消さないため
+      const ds = await create(seed, () => T1);
+      const result = await ds.wikiPages.save(WikiPage.create('/スプリント/S2', '## ゴール\n'));
+      expect(result.kind).toBe('conflict');
+    });
+  });
+}

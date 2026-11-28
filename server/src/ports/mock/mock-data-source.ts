@@ -1,0 +1,159 @@
+import { Pbi } from '../../domain/work-item/pbi.js';
+import { Task } from '../../domain/work-item/task.js';
+import { WikiPage } from '../../domain/wiki/wiki-page.js';
+import type { DataSource, MovePosition, NewPbi, NewTask, SaveResult } from '../data-source.js';
+import type { DataSourceSeed } from '../seed.js';
+import type { PbiDto, SprintDto, TaskDto } from '../types.js';
+
+export interface MockDataSourceOptions {
+  seed: DataSourceSeed;
+  /** 保存したときの「変わった時刻」に使う。テストで固定できるよう引数で受け取る */
+  now: () => Date;
+}
+
+/**
+ * モック版(ADR-0008)。seed をメモリに持ち、DevOps と同じように rev と版で競合を返す。
+ * データベースもファイルも持たない(ADR-0004)。インスタンスごとに seed の写しから始まる。
+ */
+export function createMockDataSource({ seed, now }: MockDataSourceOptions): DataSource {
+  const createdAt = now().toISOString();
+  const tasks = new Map<number, TaskDto>(seed.tasks.map((t) => [t.id, { ...structuredClone(t), rev: 1, changedAt: createdAt }]));
+  const pbis = new Map<number, PbiDto>(seed.pbis.map((p) => [p.id, { ...structuredClone(p), rev: 1, changedAt: createdAt }]));
+  const backlogOrder = seed.pbis.map((p) => p.id);
+  const wikiPages = new Map<string, { content: string; version: number }>(
+    seed.wikiPages.map((w) => [w.path, { content: w.content, version: 1 }]),
+  );
+  let nextId = Math.max(0, ...tasks.keys(), ...pbis.keys()) + 1;
+
+  const saveTask = (task: Task): SaveResult<Task> => {
+    const current = tasks.get(task.id);
+    if (current === undefined) return { kind: 'notFound' };
+    if (current.rev !== task.rev) return { kind: 'conflict', latest: Task.fromDto(current) };
+    const change = task.changedFields();
+    if (Object.keys(change).length === 0) return { kind: 'saved', value: Task.fromDto(current) };
+    const updated: TaskDto = { ...current, ...change, rev: current.rev + 1, changedAt: now().toISOString() };
+    tasks.set(task.id, updated);
+    return { kind: 'saved', value: Task.fromDto(updated) };
+  };
+
+  return {
+    query: {
+      whoAmI: async () => structuredClone(seed.me),
+      listTeamMembers: async () => structuredClone([...seed.members]),
+      listSprints: async () => ({ rootPath: seed.rootPath, sprints: [...seed.sprints].sort(byStartDate).map((s) => ({ ...s })) }),
+      listSprintWorkItems: async (iterationPath) => {
+        const inSprint = [...tasks.values()].filter((t) => t.iterationPath === iterationPath);
+        const parentIds = new Set(inSprint.map((t) => t.parentId));
+        return { tasks: clone(inSprint), parents: clone([...pbis.values()].filter((p) => parentIds.has(p.id))) };
+      },
+      listBacklog: async () => {
+        const open = backlogOrder
+          .map((id) => pbis.get(id))
+          .filter((p): p is PbiDto => p !== undefined && p.state !== 'done' && p.state !== 'removed');
+        const openIds = new Set(open.map((p) => p.id));
+        const all = [...tasks.values()];
+        return {
+          pbis: clone(open),
+          tasks: clone(all.filter((t) => t.parentId !== null && openIds.has(t.parentId))),
+          parkedTasks: clone(all.filter((t) => t.parentId === null && t.iterationPath === seed.rootPath)),
+        };
+      },
+      listChangedSince: async (since) => {
+        const after = (item: { changedAt: string }) => new Date(item.changedAt).getTime() > since.getTime();
+        return { tasks: clone([...tasks.values()].filter(after)), pbis: clone([...pbis.values()].filter(after)) };
+      },
+    },
+    tasks: {
+      get: async (id) => {
+        const dto = tasks.get(id);
+        return dto === undefined ? null : Task.fromDto(dto);
+      },
+      save: async (task) => saveTask(task),
+      // DevOps の $batch と同じく、1 件ずつ独立に保存する(全体は 1 つのトランザクションにならない)
+      saveAll: async (list) => list.map(saveTask),
+      create: async (input: NewTask) => {
+        const dto: TaskDto = {
+          id: nextId++,
+          rev: 1,
+          changedAt: now().toISOString(),
+          title: input.title,
+          state: 'todo',
+          assignedTo: null,
+          iterationPath: input.iterationPath,
+          description: '',
+          parentId: input.parentId,
+          predecessorIds: [],
+          tags: [...(input.tags ?? [])],
+        };
+        tasks.set(dto.id, dto);
+        return Task.fromDto(dto);
+      },
+    },
+    pbis: {
+      get: async (id) => {
+        const dto = pbis.get(id);
+        return dto === undefined ? null : Pbi.fromDto(dto);
+      },
+      save: async (pbi) => {
+        const current = pbis.get(pbi.id);
+        if (current === undefined) return { kind: 'notFound' };
+        if (current.rev !== pbi.rev) return { kind: 'conflict', latest: Pbi.fromDto(current) };
+        const change = pbi.changedFields();
+        if (Object.keys(change).length === 0) return { kind: 'saved', value: Pbi.fromDto(current) };
+        const updated: PbiDto = { ...current, ...change, rev: current.rev + 1, changedAt: now().toISOString() };
+        pbis.set(pbi.id, updated);
+        return { kind: 'saved', value: Pbi.fromDto(updated) };
+      },
+      create: async (input: NewPbi) => {
+        const dto: PbiDto = {
+          id: nextId++,
+          rev: 1,
+          changedAt: now().toISOString(),
+          title: input.title,
+          state: 'new',
+          iterationPath: seed.rootPath,
+          description: '',
+          acceptanceCriteria: '',
+        };
+        pbis.set(dto.id, dto);
+        backlogOrder.push(dto.id);
+        return Pbi.fromDto(dto);
+      },
+      move: async (id: number, position: MovePosition) => {
+        const target = 'before' in position ? position.before : position.after;
+        if (!backlogOrder.includes(id) || !backlogOrder.includes(target) || id === target) return { kind: 'notFound' };
+        backlogOrder.splice(backlogOrder.indexOf(id), 1);
+        const at = backlogOrder.indexOf(target) + ('before' in position ? 0 : 1);
+        backlogOrder.splice(at, 0, id);
+        return { kind: 'moved' };
+      },
+    },
+    wikiPages: {
+      get: async (path) => {
+        const page = wikiPages.get(path);
+        return page === undefined ? null : WikiPage.fromDto({ path, content: page.content, version: String(page.version) });
+      },
+      save: async (page) => {
+        const current = wikiPages.get(page.path);
+        const latest = () => WikiPage.fromDto({ path: page.path, content: current?.content ?? '', version: String(current?.version) });
+        if (current === undefined && page.version !== null) return { kind: 'notFound' };
+        if (current !== undefined && page.version !== String(current.version)) return { kind: 'conflict', latest: latest() };
+        const version = (current?.version ?? 0) + 1;
+        wikiPages.set(page.path, { content: page.content, version });
+        return { kind: 'saved', value: WikiPage.fromDto({ path: page.path, content: page.content, version: String(version) }) };
+      },
+    },
+  };
+}
+
+/** 開始日の順。日付の無いスプリントは最後 */
+function byStartDate(a: SprintDto, b: SprintDto): number {
+  if (a.startDate === b.startDate) return 0;
+  if (a.startDate === null) return 1;
+  if (b.startDate === null) return -1;
+  return a.startDate < b.startDate ? -1 : 1;
+}
+
+function clone<T>(items: T[]): T[] {
+  return structuredClone(items);
+}

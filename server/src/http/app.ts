@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
 import { setCookie } from 'hono/cookie';
+import type { DataSource as DataSourcePort } from '../ports/data-source.js';
 import { hostOriginGuard, SESSION_COOKIE, sessionGuard, type GuardOptions } from './guard.js';
 
 export type DataSource = 'mock' | 'ado';
@@ -11,6 +12,8 @@ export interface AppOptions extends GuardOptions {
   /** ビルドした画面(web/dist)の場所 */
   staticRoot: string;
   dataSource: DataSource;
+  /** BOARD_DATA_SOURCE で選んだポートの実装。API のハンドラーはこれだけを使う(ADR-0011) */
+  data: DataSourcePort;
 }
 
 /**
