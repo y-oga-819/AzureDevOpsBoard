@@ -5,6 +5,8 @@ import { Hono, type Context } from 'hono';
 import { setCookie } from 'hono/cookie';
 import type { ConnectionPort, SettingsStore } from '../ports/connection.js';
 import type { DataSource as DataSourcePort } from '../ports/data-source.js';
+import { connectionRoutes } from './connection-routes.js';
+import { errorResponse } from './errors.js';
 import { hostOriginGuard, SESSION_COOKIE, sessionGuard, type GuardOptions } from './guard.js';
 
 export type DataSource = 'mock' | 'ado';
@@ -39,6 +41,9 @@ export function createApp(options: AppOptions): Hono {
   });
   api.use('*', sessionGuard(options.sessionToken));
   api.get('/health', (c) => c.json({ status: 'ok', dataSource: options.dataSource }));
+  api.route('/connection', connectionRoutes(options.connection, options.settings));
+  const log = options.log ?? ((line: string) => console.error(line));
+  api.onError((err, c) => errorResponse(err, c, log));
   api.all('*', (c) => c.json({ error: 'not_found' }, 404));
   app.route('/api', api);
 
