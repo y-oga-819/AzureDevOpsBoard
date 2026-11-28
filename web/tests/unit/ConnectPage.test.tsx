@@ -168,7 +168,7 @@ describe('接続設定の画面は権限の確認の結果を出す', () => {
     expect(screen.getByText('PIM を有効にしてから反映まで数分かかることがあります')).toBeInTheDocument();
   });
 
-  it('CONNECT-SETTINGS-14 並べ替えの権限は未確認と出す(Q1 次第)', async () => {
+  it('CONNECT-SETTINGS-14 並べ替えの権限は未確認と出す', async () => {
     // why: 並べ替えは実際に並べ替えないと確かめられず、確認のためだけに DevOps へ書き込まないため(計画の Q1)
     stubApi(signedInRoutes());
     render(<ConnectPage />);
