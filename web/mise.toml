@@ -1,0 +1,56 @@
+# web(React / TypeScript)のタスク。外からは //web:<task> で呼べる。
+# 共通タスク(setup / format / format-check / lint / typecheck / test / security)は、ルートの check が集める。
+
+[tasks.setup]
+description = "依存関係と、E2E のブラウザ(Chromium)を入れる"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+npm ci --no-audit --no-fund
+# ブラウザを取りに行けない環境では PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 にし、PLAYWRIGHT_CHROMIUM_EXECUTABLE で既にあるものを渡す
+if [[ "${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-}" == "1" ]]; then
+  exit 0
+fi
+if [[ -n "${CI:-}" ]]; then
+  npx playwright install --with-deps chromium
+else
+  npx playwright install chromium
+fi
+'''
+
+[tasks.format]
+description = "整形する(ファイルを書き換える)"
+run = "npx prettier --write ."
+
+[tasks.format-check]
+description = "整形漏れを検出する"
+run = "npx prettier --check ."
+
+[tasks.lint]
+description = "静的解析(dangerouslySetInnerHTML の禁止を含む)"
+run = "npx eslint ."
+
+[tasks.typecheck]
+description = "型検査"
+run = "npx tsc --noEmit"
+
+[tasks.test]
+description = "テスト(単体と、ビルドした画面に対する E2E)。E2E は server/ の依存を使う"
+run = ["npx vitest run", "npx vite build", "npx playwright test"]
+
+[tasks.security]
+description = "依存の既知の脆弱性(本番で使う依存だけ)"
+run = "npm audit --omit=dev --audit-level=high"
+
+[tasks.spec-collect]
+description = "テストのソースを読み、仕様一覧の JSON を AIDD_SPEC_OUT に書く(テストは実行しない)"
+env = { AIDD_SPEC_COMPONENT = "web" }
+run = "node ../tools/vitest-spec/collect.mjs tests e2e"
+
+[tasks.build]
+description = "本番用にビルドする(dist/)"
+run = "npm run build"
+
+[tasks.dev]
+description = "開発用に、ファイルの変更のたびに dist/ をビルドし直す(//server:dev が配る)"
+run = "npx vite build --watch"
