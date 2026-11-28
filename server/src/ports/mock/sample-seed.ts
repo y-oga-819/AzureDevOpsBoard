@@ -3,6 +3,8 @@ import type { Person, TaskFields } from '../types.js';
 
 const ROOT = 'スクラムアプリ';
 const sprintPath = (n: number) => `${ROOT}\\スプリント ${n}`;
+/** スプリントの ID。DevOps の Iteration の ID と同じく GUID の形にする(計画 sprint-board の D14) */
+export const sprintId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const dev1: Person = { id: 'dev1', displayName: 'dev1' };
 const dev2: Person = { id: 'dev2', displayName: 'dev2' };
 
@@ -20,12 +22,13 @@ const task = (id: number, title: string, fields: Partial<TaskFields> & Pick<Task
 /**
  * モック版のサンプルデータ。画面イメージの中身(題名、メンバー)を参考にした、1 つの整合したデータ。
  * スプリント 12 が必ず today を含むよう、日付は today から決める(計画の Q7)。today は YYYY-MM-DD。
+ * Wiki のパスのチーム名は、モック版の接続設定(sample-connection-seed.ts)のチームに合わせる(ADR-0013)。
  */
 export function sampleSeed(today: string): DataSourceSeed {
   const start12 = latestWednesdayOnOrBefore(today);
   const sprint = (n: number) => {
     const start = addDays(start12, (n - 12) * 14);
-    return { id: `sprint-${n}`, name: `スプリント ${n}`, path: sprintPath(n), startDate: start, finishDate: addDays(start, 13) };
+    return { id: sprintId(n), name: `スプリント ${n}`, path: sprintPath(n), startDate: start, finishDate: addDays(start, 13) };
   };
   const s11 = sprintPath(11);
   const s12 = sprintPath(12);
@@ -35,6 +38,8 @@ export function sampleSeed(today: string): DataSourceSeed {
     members: [dev1, dev2],
     rootPath: ROOT,
     sprints: [sprint(11), sprint(12), sprint(13)],
+    workingDays: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+    teamDaysOff: [],
     // 配列の順番がバックログの順番
     pbis: [
       { id: 121, title: 'SAMLでログインできる', state: 'committed', iterationPath: s12, description: '', acceptanceCriteria: '' },
@@ -47,6 +52,7 @@ export function sampleSeed(today: string): DataSourceSeed {
         acceptanceCriteria:
           '・ログイン後、自分が見られる案件だけが一覧に出る\n・50件を超えるときはページで切り替えられる\n・一覧はバックログの優先順に並ぶ',
       },
+      { id: 120, title: '開発環境を用意する', state: 'done', iterationPath: s12, description: '', acceptanceCriteria: '' },
       { id: 123, title: 'デモ用のサンプルデータを用意する', state: 'new', iterationPath: s12, description: '', acceptanceCriteria: '' },
       { id: 126, title: '担当者で案件を絞り込む', state: 'new', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
       { id: 124, title: '案件の詳細画面', state: 'approved', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
@@ -56,6 +62,10 @@ export function sampleSeed(today: string): DataSourceSeed {
       { id: 119, title: 'プロジェクトの雛形を作る', state: 'done', iterationPath: s11, description: '', acceptanceCriteria: '' },
     ],
     tasks: [
+      // スプリントのタスクが全部完了した PBI(カンバンでは「完了した PBI」に畳む)
+      task(115, '開発用のDevOps組織を作る', { parentId: 120, iterationPath: s12, state: 'done', assignedTo: dev2 }),
+      task(116, 'ローカルの起動手順を書く', { parentId: 120, iterationPath: s12, state: 'done', assignedTo: dev1 }),
+      task(117, 'テスト用のデータを入れる', { parentId: 120, iterationPath: s12, state: 'done', assignedTo: dev2 }),
       task(131, 'IdPの設定値を環境変数に移す', { parentId: 121, iterationPath: s12, state: 'done', assignedTo: dev1 }),
       task(132, '/auth/login のリダイレクトを実装', { parentId: 121, iterationPath: s12, state: 'done', assignedTo: dev1 }),
       task(133, 'ACSでアサーションを検証する', {
@@ -88,11 +98,11 @@ export function sampleSeed(today: string): DataSourceSeed {
     ],
     wikiPages: [
       {
-        path: '/スプリント/11',
+        path: '/スプリント/チームA/スプリント 11',
         content: `<!-- app: {"v":1,"closedAt":"${addDays(start12, -1)}T09:00:00.000Z"} -->\n## ゴール\nリポジトリと CI を整え、毎日デプロイできる状態にする\n## アジェンダ\n## NextAction\n- [x] PRは半日以内に誰かがレビューする\n## 議事録\n`,
       },
       {
-        path: '/スプリント/12',
+        path: '/スプリント/チームA/スプリント 12',
         content: [
           '<!-- app: {"v":1,"closedAt":null} -->',
           '## ゴール',

@@ -1,7 +1,7 @@
 import type { Pbi } from '../domain/work-item/pbi.js';
 import type { Task } from '../domain/work-item/task.js';
 import type { WikiPage } from '../domain/wiki/wiki-page.js';
-import type { PbiDto, Person, SprintDto, TaskDto } from './types.js';
+import type { PbiDto, Person, SprintDto, TaskDto, TeamCalendarDto, WikiPageDto } from './types.js';
 
 /**
  * Azure DevOps とのやり取りのポート(ADR-0008、ADR-0011)。DevOps 版とモック版が実装する。
@@ -22,12 +22,19 @@ export interface BoardQuery {
   listTeamMembers(): Promise<Person[]>;
   /** チームのスプリントを開始日の順に。日付の無いスプリントは最後 */
   listSprints(): Promise<{ rootPath: string; sprints: SprintDto[] }>;
-  /** そのスプリントのタスク(親の無いタスクも含む)と、その親の PBI */
+  /** チームの稼働日(曜日)と、そのスプリントの期間のチームの休み。営業日を数えるのに使う */
+  getTeamCalendar(sprintId: string): Promise<TeamCalendarDto>;
+  /**
+   * そのスプリントのタスク(親の無いタスクも含む)と、その親の PBI。
+   * タスクはタスクの順(タスクボードの順)、親の PBI はバックログの順に並べる。取り下げたタスクは含めない。
+   */
   listSprintWorkItems(iterationPath: string): Promise<{ tasks: TaskDto[]; parents: PbiDto[] }>;
   /** 完了・取り下げを除いた PBI を優先順に、その子タスク、タスク置き場(親が無くルートにあるタスク) */
   listBacklog(): Promise<{ pbis: PbiDto[]; tasks: TaskDto[]; parkedTasks: TaskDto[] }>;
   /** 指定した時刻より後に変わった作業項目(同じ時刻は含めない) */
   listChangedSince(since: Date): Promise<{ tasks: TaskDto[]; pbis: PbiDto[] }>;
+  /** プロジェクト Wiki のページ。無ければ null。読むだけの画面はこれを使い、書く画面は WikiPageRepository を使う(計画 sprint-board の D8) */
+  getWikiPage(path: string): Promise<WikiPageDto | null>;
 }
 
 export type SaveResult<T> =
@@ -72,7 +79,16 @@ export interface WikiPageRepository {
   save(page: WikiPage): Promise<SaveResult<WikiPage>>;
 }
 
-export type DataSourceErrorKind = 'unauthorized' | 'forbidden' | 'throttled' | 'unavailable' | 'notImplemented';
+export type DataSourceErrorKind =
+  | 'unauthorized'
+  | 'forbidden'
+  | 'throttled'
+  | 'unavailable'
+  | 'notImplemented'
+  /** 接続設定が無い(DevOps 版) */
+  | 'notConfigured'
+  /** 接続設定のプロジェクトかチームが DevOps に無い */
+  | 'targetNotFound';
 
 /** リクエスト全体を続けられない失敗。HTTP のハンドラーの 1 か所で画面向けの応答に変える */
 export class DataSourceError extends Error {

@@ -41,6 +41,9 @@ export function createMockDataSource({ seed, now }: MockDataSourceOptions): Data
       whoAmI: async () => structuredClone(seed.me),
       listTeamMembers: async () => structuredClone([...seed.members]),
       listSprints: async () => ({ rootPath: seed.rootPath, sprints: [...seed.sprints].sort(byStartDate).map((s) => ({ ...s })) }),
+      getTeamCalendar: async () => {
+        throw new Error('未実装');
+      },
       listSprintWorkItems: async (iterationPath) => {
         const inSprint = [...tasks.values()].filter((t) => t.iterationPath === iterationPath);
         const parentIds = new Set(inSprint.map((t) => t.parentId));
@@ -61,6 +64,9 @@ export function createMockDataSource({ seed, now }: MockDataSourceOptions): Data
       listChangedSince: async (since) => {
         const after = (item: { changedAt: string }) => new Date(item.changedAt).getTime() > since.getTime();
         return { tasks: clone([...tasks.values()].filter(after)), pbis: clone([...pbis.values()].filter(after)) };
+      },
+      getWikiPage: async () => {
+        throw new Error('未実装');
       },
     },
     tasks: {
