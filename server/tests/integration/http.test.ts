@@ -13,7 +13,7 @@ const app = createApp({ port: PORT, sessionToken: TOKEN, staticRoot, dataSource:
 const local = { host: `127.0.0.1:${PORT}` };
 const withSession = { ...local, cookie: `board_session=${TOKEN}` };
 
-describe('サーバーは自分の PC のブラウザからの要求だけを受ける', () => {
+describe('Host が自分のポートの localhost / 127.0.0.1 でなければ拒否する', () => {
   it.each([
     { id: 'HTTP-GUARD-1 Host が自分のポートの 127.0.0.1 なら通す', host: `127.0.0.1:${PORT}`, 期待する状態: 200 },
     { id: 'HTTP-GUARD-2 Host が自分のポートの localhost なら通す', host: `localhost:${PORT}`, 期待する状態: 200 },
@@ -24,7 +24,9 @@ describe('サーバーは自分の PC のブラウザからの要求だけを受
     const res = await app.request('/api/health', { headers: { host, cookie: `board_session=${TOKEN}` } });
     expect(res.status).toBe(期待する状態);
   });
+});
 
+describe('Origin が付いていれば、自分のポートでなければ拒否する', () => {
   it.each([
     { id: 'HTTP-GUARD-5 Origin が自分のポートなら通す', origin: `http://localhost:${PORT}`, 期待する状態: 200 },
     { id: 'HTTP-GUARD-6 Origin が他のサイトなら拒否する', origin: 'https://evil.example', 期待する状態: 403 },
@@ -33,7 +35,9 @@ describe('サーバーは自分の PC のブラウザからの要求だけを受
     const res = await app.request('/api/health', { headers: { ...withSession, origin } });
     expect(res.status).toBe(期待する状態);
   });
+});
 
+describe('API は起動ごとの値の Cookie を持つ画面からだけ呼べる', () => {
   it('HTTP-GUARD-7 起動ごとの値の Cookie が無い API の要求は拒否する', async () => {
     // why: ポート番号を知っているだけの、ブラウザ以外のプロセスから呼ばれないようにするため
     const res = await app.request('/api/health', { headers: local });
