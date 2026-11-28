@@ -8,5 +8,7 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['tests/**/*.test.{ts,tsx}'],
     setupFiles: ['tests/setup.ts'],
+    // 時刻の表示(トークンの有効期限など)を、利用者と同じ日本時間で確かめる
+    env: { TZ: 'Asia/Tokyo' },
   },
 });

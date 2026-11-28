@@ -1,0 +1,31 @@
+#!/usr/bin/env node
+// 偽の Azure CLI(テスト用)。本物の AzureCliCredential が呼ぶ `az account get-access-token` だけを真似る。
+// 振る舞いは環境変数 FAKE_AZ_STATE が指す JSON ファイルで決める(tests/support/fake-az.ts が書く)。
+import { readFileSync } from 'node:fs';
+
+const state = JSON.parse(readFileSync(process.env.FAKE_AZ_STATE, 'utf8'));
+const args = process.argv.slice(2);
+const tenantAt = args.indexOf('--tenant');
+const tenant = tenantAt >= 0 ? args[tenantAt + 1] : state.defaultTenant;
+
+if (state.mode === 'hang') {
+  setTimeout(() => {}, 60_000);
+} else if (state.mode === 'error') {
+  process.stderr.write('ERROR: The command failed with an unexpected error.\n');
+  process.exit(1);
+} else if (state.mode === 'notLoggedIn' || state.tokens[tenant] === undefined) {
+  const hint = tenant ? `az login --tenant ${tenant}` : 'az login';
+  process.stderr.write(`ERROR: Please run '${hint}' to setup account.\n`);
+  process.exit(1);
+} else {
+  const { accessToken, expiresOnSeconds } = state.tokens[tenant];
+  process.stdout.write(
+    JSON.stringify({
+      accessToken,
+      expiresOn: new Date(expiresOnSeconds * 1000).toISOString().replace('T', ' ').replace('Z', '000'),
+      expires_on: expiresOnSeconds,
+      tenant,
+      tokenType: 'Bearer',
+    }),
+  );
+}
