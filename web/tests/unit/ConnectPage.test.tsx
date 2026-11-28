@@ -1,6 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { App } from '../../src/App';
 import { ConnectPage } from '../../src/pages/ConnectPage';
 import { OTHER_PROJECT, PROJECT, TEAM_A, TEAM_B, signedInRoutes, stubApi } from '../support/fake-api';
 
@@ -8,15 +7,7 @@ const COMMAND = 'az login --tenant 72f988bf-86f1-41af-91ab-2d7cd011db47 --allow-
 const loginSection = () => screen.getByRole('region', { name: '1. Azure CLIのログイン' });
 const permissionRow = async (label: string) => (await screen.findByText(label)).closest('li');
 
-describe('接続設定の画面', () => {
-  it('CONNECT-SETTINGS-1 起動すると接続設定の画面が出る', () => {
-    // why: 最初に開く画面で、Azure DevOps への接続を確かめてもらうため
-    stubApi(signedInRoutes());
-    render(<App />);
-    expect(screen.getByRole('heading', { level: 1, name: '接続設定' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '接続設定' })).toHaveAttribute('aria-current', 'page');
-  });
-});
+// CONNECT-SETTINGS-1 と CONNECT-SETTINGS-15 は、画面の切り替えと一緒に SprintPage.test.tsx で確かめる(計画 sprint-board)
 
 describe('接続設定の画面は Azure CLI のログイン状態を出す', () => {
   it('CONNECT-SETTINGS-2 ログインしていれば、アカウントとトークンの有効期限を出す', async () => {
@@ -177,18 +168,6 @@ describe('接続設定の画面は権限の確認の結果を出す', () => {
 });
 
 describe('接続設定の画面で保存する', () => {
-  it('CONNECT-SETTINGS-15 保存すると保存したことを出す', async () => {
-    // why: 押した結果が分かるようにするため。スプリント画面へ移るのはスプリント画面のストーリーで足す
-    stubApi({
-      ...signedInRoutes(),
-      'PUT /api/connection/settings': (_url, init) => ({ status: 200, body: { kind: 'saved', settings: JSON.parse(String(init?.body)) } }),
-    });
-    render(<ConnectPage />);
-    await screen.findByRole('option', { name: 'チームA', selected: true });
-    fireEvent.click(screen.getByRole('button', { name: '保存してスプリント画面へ' }));
-    expect(await screen.findByText('保存しました')).toBeInTheDocument();
-  });
-
   it('CONNECT-SETTINGS-16 保存を拒否されたら、理由の欄を知らせる', async () => {
     // why: どの欄を直せばよいかを、利用者がすぐ分かるようにするため
     stubApi({ ...signedInRoutes(), 'PUT /api/connection/settings': { status: 400, body: { error: 'invalidSettings', field: 'team' } } });

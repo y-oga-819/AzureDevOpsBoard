@@ -1,0 +1,72 @@
+/**
+ * スプリント画面が呼ぶサーバーの API(GET /api/sprint-board)の応答の形。
+ * 件数、割合、どのレーンに入れるかはサーバーが計算して返す。画面はこれを出すだけにする(計画 sprint-board)。
+ */
+
+export type Person = { id: string; displayName: string };
+export type TaskState = 'todo' | 'inProgress' | 'done';
+
+export interface TaskCard {
+  id: number;
+  title: string;
+  state: TaskState;
+  assignee: Person | null;
+  /** 「タスク分解」のタスク(自動で作られたもの) */
+  isDecompose: boolean;
+}
+
+export interface Columns {
+  todo: TaskCard[];
+  inProgress: TaskCard[];
+  done: TaskCard[];
+}
+
+export interface LaneCount {
+  doneCount: number;
+  totalCount: number;
+  doneRatio: number;
+}
+
+export interface PbiLane extends LaneCount {
+  /** title は読めなかったとき null(番号だけを出す) */
+  pbi: { id: number; title: string | null };
+  /** リストに出す、タスクの順のタスク */
+  tasks: TaskCard[];
+  /** カンバンに出す、状態ごとの列 */
+  columns: Columns;
+}
+
+export interface TeamLane extends LaneCount {
+  tasks: TaskCard[];
+  columns: Columns;
+}
+
+export interface CompletedPbi {
+  id: number;
+  title: string | null;
+  doneCount: number;
+  totalCount: number;
+}
+
+export interface ProgressBar {
+  done: number;
+  total: number;
+  /** 目盛りの最大に対する完了の幅(0〜1) */
+  doneRatio: number;
+  /** 目盛りの最大に対する全体の幅(0〜1) */
+  totalRatio: number;
+}
+
+export type SprintBoard =
+  | {
+      kind: 'found';
+      sprint: { name: string; startDate: string; finishDate: string; businessDays: { elapsed: number; total: number } };
+      goal: string | null;
+      progress: { planned: ProgressBar; unplanned: ProgressBar; todayRatio: number | null };
+      people: Person[];
+      lanes: PbiLane[];
+      teamLane: TeamLane;
+      completedPbis: CompletedPbi[];
+    }
+  | { kind: 'noCurrentSprint' }
+  | { kind: 'notConfigured' };
