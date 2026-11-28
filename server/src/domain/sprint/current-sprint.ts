@@ -5,7 +5,12 @@ import type { SprintDto } from '../../ports/types.js';
  * 期間が重なって 2 つ以上に入るなら、後に始まったほう。無ければ null。today は YYYY-MM-DD。
  */
 export function currentSprint(sprints: readonly SprintDto[], today: string): SprintDto | null {
-  void sprints;
-  void today;
-  throw new Error('未実装');
+  let found: SprintDto | null = null;
+  for (const sprint of sprints) {
+    if (sprint.startDate === null || sprint.finishDate === null) continue;
+    if (sprint.startDate > today || today > sprint.finishDate) continue;
+    // YYYY-MM-DD は文字列の順が日付の順になる
+    if (found === null || (found.startDate ?? '') < sprint.startDate) found = sprint;
+  }
+  return found;
 }

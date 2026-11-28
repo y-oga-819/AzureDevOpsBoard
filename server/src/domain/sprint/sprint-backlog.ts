@@ -65,7 +65,71 @@ export interface SprintBacklogInput {
 }
 
 /** スプリントバックログ(PBI ごとのレーン、チームタスクのレーン、完了した PBI、人) */
-export function sprintBacklog(input: SprintBacklogInput): SprintBacklog {
-  void input;
-  throw new Error('未実装');
+export function sprintBacklog({ tasks, parents, members }: SprintBacklogInput): SprintBacklog {
+  const byParent = new Map<number, TaskDto[]>();
+  const teamTasks: TaskDto[] = [];
+  for (const task of tasks) {
+    if (task.parentId === null) {
+      teamTasks.push(task);
+      continue;
+    }
+    byParent.set(task.parentId, [...(byParent.get(task.parentId) ?? []), task]);
+  }
+
+  // 読めた親はバックログの順、読めなかった親はその後ろにタスクの順で並べる(計画の D7、SPRINT-BOARD-7)
+  const titles = new Map(parents.map((p) => [p.id, p.title]));
+  const parentIds = [...parents.map((p) => p.id).filter((id) => byParent.has(id)), ...[...byParent.keys()].filter((id) => !titles.has(id))];
+
+  const lanes: PbiLane[] = [];
+  const completedPbis: CompletedPbi[] = [];
+  for (const id of parentIds) {
+    const list = byParent.get(id) ?? [];
+    const pbi = { id, title: titles.get(id) ?? null };
+    const count = laneCount(list);
+    // このスプリントのタスクが全部完了したら畳む(計画の D4)
+    if (count.doneCount === count.totalCount) completedPbis.push({ ...pbi, doneCount: count.doneCount, totalCount: count.totalCount });
+    else lanes.push({ pbi, ...count, ...cardsOf(list) });
+  }
+
+  return {
+    lanes,
+    teamLane: { ...laneCount(teamTasks), ...cardsOf(teamTasks) },
+    completedPbis,
+    people: peopleOf(tasks, members),
+  };
+}
+
+function laneCount(list: readonly TaskDto[]): LaneCount {
+  const doneCount = list.filter((t) => t.state === 'done').length;
+  return { doneCount, totalCount: list.length, doneRatio: list.length === 0 ? 0 : doneCount / list.length };
+}
+
+function cardsOf(list: readonly TaskDto[]): { tasks: TaskCard[]; columns: Columns } {
+  const cards = list.map((t): TaskCard => ({
+    id: t.id,
+    title: t.title,
+    state: t.state,
+    assignee: t.assignedTo,
+    isDecompose: t.tags.includes(DECOMPOSE_TAG),
+  }));
+  return {
+    tasks: cards,
+    columns: {
+      todo: cards.filter((c) => c.state === 'todo'),
+      inProgress: cards.filter((c) => c.state === 'inProgress'),
+      done: cards.filter((c) => c.state === 'done'),
+    },
+  };
+}
+
+/** チームのメンバーの順に、メンバーでない担当者をタスクの順で後ろに足す */
+function peopleOf(tasks: readonly TaskDto[], members: readonly Person[]): Person[] {
+  const people = [...members];
+  const known = new Set(members.map((m) => m.id));
+  for (const { assignedTo } of tasks) {
+    if (assignedTo === null || known.has(assignedTo.id)) continue;
+    known.add(assignedTo.id);
+    people.push(assignedTo);
+  }
+  return people;
 }

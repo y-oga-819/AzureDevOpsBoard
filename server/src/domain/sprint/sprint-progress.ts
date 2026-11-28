@@ -20,7 +20,18 @@ export interface SprintProgress {
 
 /** 進捗バー(計画の「進捗バーの計算の順序」)。件数で数え、2 本とも同じ目盛りにする */
 export function sprintProgress(tasks: readonly Pick<TaskDto, 'parentId' | 'state'>[], days: BusinessDays): SprintProgress {
-  void tasks;
-  void days;
-  throw new Error('未実装');
+  const count = (list: readonly Pick<TaskDto, 'state'>[]) => ({ done: list.filter((t) => t.state === 'done').length, total: list.length });
+  const planned = count(tasks.filter((t) => t.parentId !== null));
+  const unplanned = count(tasks.filter((t) => t.parentId === null));
+  const scale = Math.max(planned.total, unplanned.total);
+  const bar = (c: { done: number; total: number }): ProgressBar => ({
+    ...c,
+    doneRatio: scale === 0 ? 0 : c.done / scale,
+    totalRatio: scale === 0 ? 0 : c.total / scale,
+  });
+  return {
+    planned: bar(planned),
+    unplanned: bar(unplanned),
+    todayRatio: days.total === 0 ? null : days.elapsed / days.total,
+  };
 }
