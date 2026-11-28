@@ -8,8 +8,8 @@ uv = "0.13.8"
 UV_PYTHON_DOWNLOADS = "never"
 
 [tasks.setup]
-description = "依存関係をインストールする(uv.lock どおり)"
-run = "uv sync --locked"
+description = "依存関係をインストールする(uv.lock と、vitest-spec の package-lock.json どおり)"
+run = ["uv sync --locked", "npm ci --prefix vitest-spec --no-audit --no-fund"]
 
 [tasks.format]
 description = "整形と自動修正"
@@ -28,8 +28,8 @@ description = "型検査(mypy strict)"
 run = "uv run --locked mypy"
 
 [tasks.test]
-description = "テスト"
-run = "uv run --locked pytest"
+description = "テスト(aidd_spec は pytest、vitest-spec は node --test)"
+run = ["uv run --locked pytest", "npm test --prefix vitest-spec"]
 
 [tasks.cli]
 description = "aidd_spec の CLI を実行する(ルートの docs:spec / plan:verify から呼ばれる)"
