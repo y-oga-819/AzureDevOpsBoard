@@ -37,6 +37,8 @@ export type Failure =
   | { kind: 'unavailable' }
   | { kind: 'invalidOrganizationUrl' }
   | { kind: 'invalidSettings'; field: SettingsField }
+  /** 接続設定のプロジェクトかチームが DevOps に無いか、見る権限が無い */
+  | { kind: 'targetNotFound' }
   | { kind: 'failed' };
 
 export class ApiFailure extends Error {
@@ -46,7 +48,7 @@ export class ApiFailure extends Error {
   }
 }
 
-const failureOf = (status: number, body: unknown): Failure => {
+export const failureOf = (status: number, body: unknown): Failure => {
   const error = typeof body === 'object' && body !== null && 'error' in body ? (body as { error: unknown }).error : undefined;
   if (status === 401) return error === 'signInRequired' ? { kind: 'signInRequired' } : { kind: 'sessionExpired' };
   if (status === 403) return { kind: 'forbidden' };
@@ -55,6 +57,7 @@ const failureOf = (status: number, body: unknown): Failure => {
     return { kind: 'throttled', retryAfterSeconds: typeof seconds === 'number' ? seconds : null };
   }
   if (status === 502) return { kind: 'unavailable' };
+  if (status === 404 && error === 'connectionTargetNotFound') return { kind: 'targetNotFound' };
   if (status === 400 && error === 'invalidOrganizationUrl') return { kind: 'invalidOrganizationUrl' };
   if (status === 400 && error === 'invalidSettings') {
     return { kind: 'invalidSettings', field: (body as { field: SettingsField }).field };

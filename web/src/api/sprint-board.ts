@@ -1,3 +1,5 @@
+import { ApiFailure, failureOf } from './connection';
+
 /**
  * スプリント画面が呼ぶサーバーの API(GET /api/sprint-board)の応答の形。
  * 件数、割合、どのレーンに入れるかはサーバーが計算して返す。画面はこれを出すだけにする(計画 sprint-board)。
@@ -70,3 +72,16 @@ export type SprintBoard =
     }
   | { kind: 'noCurrentSprint' }
   | { kind: 'notConfigured' };
+
+/** スプリント画面の中身を読む。失敗したら、理由を持った ApiFailure を throw する */
+export async function fetchSprintBoard(): Promise<SprintBoard> {
+  let response: Response;
+  try {
+    response = await fetch('/api/sprint-board', { credentials: 'same-origin' });
+  } catch {
+    throw new ApiFailure({ kind: 'failed' });
+  }
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiFailure(failureOf(response.status, body));
+  return body as SprintBoard;
+}
