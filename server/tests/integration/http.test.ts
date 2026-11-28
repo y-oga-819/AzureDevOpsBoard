@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/http/app.js';
+import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
+import { sampleConnectionSeed, sampleSettings } from '../../src/ports/mock/sample-connection-seed.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed } from '../../src/ports/mock/sample-seed.js';
 
@@ -11,7 +13,9 @@ const TOKEN = 'test-session-token';
 const staticRoot = mkdtempSync(join(tmpdir(), 'board-web-'));
 writeFileSync(join(staticRoot, 'index.html'), '<!doctype html><title>バックログ</title>');
 const data = createMockDataSource({ seed: sampleSeed('2026-11-27'), now: () => new Date('2026-11-27T01:00:00.000Z') });
-const app = createApp({ port: PORT, sessionToken: TOKEN, staticRoot, dataSource: 'mock', data });
+const connection = createMockConnection(sampleConnectionSeed(new Date('2026-11-27T01:00:00.000Z')));
+const settings = createMemorySettingsStore(sampleSettings);
+const app = createApp({ port: PORT, sessionToken: TOKEN, staticRoot, dataSource: 'mock', data, connection, settings });
 
 const local = { host: `127.0.0.1:${PORT}` };
 const withSession = { ...local, cookie: `board_session=${TOKEN}` };

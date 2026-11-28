@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { createApp, type DataSource } from './http/app.js';
 import { createAdoDataSource } from './ports/ado/ado-data-source.js';
+import { createMemorySettingsStore, createMockConnection } from './ports/mock/mock-connection.js';
+import { sampleConnectionSeed, sampleSettings } from './ports/mock/sample-connection-seed.js';
 import { createMockDataSource } from './ports/mock/mock-data-source.js';
 import { sampleSeed } from './ports/mock/sample-seed.js';
 
@@ -26,7 +28,11 @@ const dataSource = dataSourceFromEnv(process.env.BOARD_DATA_SOURCE);
 const today = new Date().toLocaleDateString('sv-SE');
 const data = dataSource === 'mock' ? createMockDataSource({ seed: sampleSeed(today), now: () => new Date() }) : createAdoDataSource();
 
-const app = createApp({ port, sessionToken: randomBytes(32).toString('base64url'), staticRoot, dataSource, data });
+// 接続設定の画面の実装は、ストーリー #4 の実装で差し込む(いまは空の実装)
+const connection = createMockConnection(sampleConnectionSeed(new Date()));
+const settings = createMemorySettingsStore(sampleSettings);
+
+const app = createApp({ port, sessionToken: randomBytes(32).toString('base64url'), staticRoot, dataSource, data, connection, settings });
 
 const server = serve({ fetch: app.fetch, hostname: HOST, port }, () => {
   console.log(`起動しました: http://${HOST}:${port}`);
