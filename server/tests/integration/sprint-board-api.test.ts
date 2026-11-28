@@ -1,0 +1,152 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ConnectionSettings } from '../../src/domain/connection/settings.js';
+import type { SettingsStore } from '../../src/ports/connection.js';
+import { createApp } from '../../src/http/app.js';
+import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
+import type { DataSource } from '../../src/ports/data-source.js';
+import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
+import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
+import { sampleSeed } from '../../src/ports/mock/sample-seed.js';
+import type { DataSourceSeed } from '../../src/ports/seed.js';
+import { FakeAz } from '../support/fake-az.js';
+import { startFakeDevOps } from '../support/fake-devops.js';
+import { PROJECT, TEAM_A, connectionSeed, signedIn } from '../support/connection-seed.js';
+
+const PORT = 4870;
+const TOKEN = 'test-session-token';
+const TODAY = '2026-11-27';
+const staticRoot = mkdtempSync(join(tmpdir(), 'board-web-'));
+writeFileSync(join(staticRoot, 'index.html'), '<!doctype html><title>バックログ</title>');
+const headers = { host: `127.0.0.1:${PORT}`, cookie: `board_session=${TOKEN}` };
+const チームAの設定: ConnectionSettings = { organization: 'my-org', project: PROJECT, team: TEAM_A, pollIntervalSeconds: 30 };
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+async function getSprintBoard(
+  data: DataSource,
+  {
+    settings = チームAの設定,
+    settingsStore = createMemorySettingsStore(settings),
+    today = TODAY,
+  }: { settings?: ConnectionSettings | null; settingsStore?: SettingsStore; today?: string } = {},
+) {
+  const app = createApp({
+    port: PORT,
+    sessionToken: TOKEN,
+    staticRoot,
+    dataSource: 'mock',
+    data,
+    connection: createMockConnection(connectionSeed()),
+    settings: settingsStore,
+    today: () => today,
+    log: () => {},
+  });
+  const res = await app.request('/api/sprint-board', { headers });
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+const mockData = (seed: DataSourceSeed = sampleSeed(TODAY)) =>
+  createMockDataSource({ seed, now: () => new Date('2026-11-27T01:00:00.000Z') });
+
+/** DevOps 版を、サンプルデータを入れた偽の DevOps サーバーと偽の az に向ける */
+async function devOpsData(settings: ConnectionSettings = チームAの設定) {
+  const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
+  const az = new FakeAz();
+  az.set('ok', [signedIn]);
+  cleanups.push(
+    () => devops.close(),
+    () => az.restore(),
+  );
+  return createAdoDataSource({ settings: createMemorySettingsStore(settings), organizationBaseUrl: devops.organizationBaseUrl });
+}
+
+type Lane = { pbi: { id: number }; doneCount: number; totalCount: number };
+
+describe('スプリント画面の API', () => {
+  it('SPRINT-BOARD-API-1 モック版で、今日を含むスプリントの見出し、ゴール、進捗、レーン、人を返す', async () => {
+    // why: スプリント画面を開くと、デイリースクラムで話すことが 1 回の読み込みで全部そろうようにするため
+    const { status, body } = await getSprintBoard(mockData());
+    const progress = body.progress as {
+      planned: { done: number; total: number };
+      unplanned: { done: number; total: number };
+      todayRatio: number;
+    };
+    expect({
+      status,
+      kind: body.kind,
+      sprint: body.sprint,
+      goal: body.goal,
+      progress: [progress.planned.done, progress.planned.total, progress.unplanned.done, progress.unplanned.total, progress.todayRatio],
+      lanes: (body.lanes as Lane[]).map((l) => [l.pbi.id, l.doneCount, l.totalCount]),
+      teamLane: [(body.teamLane as Lane).doneCount, (body.teamLane as Lane).totalCount],
+      completedPbis: body.completedPbis,
+      people: body.people,
+    }).toEqual({
+      status: 200,
+      kind: 'found',
+      sprint: {
+        name: 'スプリント 12',
+        startDate: '2026-11-25',
+        finishDate: '2026-12-08',
+        businessDays: { elapsed: 3, total: 10 },
+      },
+      goal: 'ログインから案件一覧の表示までを、顧客デモで動かして見せられる状態にする',
+      progress: [5, 11, 1, 3, 0.3],
+      lanes: [
+        [121, 2, 4],
+        [122, 0, 3],
+        [123, 0, 1],
+      ],
+      teamLane: [1, 3],
+      completedPbis: [{ id: 120, title: '開発環境を用意する', doneCount: 3, totalCount: 3 }],
+      people: [
+        { id: 'dev1', displayName: 'dev1' },
+        { id: 'dev2', displayName: 'dev2' },
+      ],
+    });
+  });
+
+  it('SPRINT-BOARD-API-2 DevOps 版でも、偽の DevOps サーバーのデータから同じ形で返す', async () => {
+    // why: モック版で作った画面が、DevOps 版でも同じに出ることを、ポートからリードモデルまで通して確かめるため
+    const モック版 = await getSprintBoard(mockData());
+    const DevOps版 = await getSprintBoard(await devOpsData());
+    expect(DevOps版).toEqual(モック版);
+  });
+
+  it('SPRINT-BOARD-API-3 今日を含むスプリントが無ければ、無いと返す', async () => {
+    // why: スプリントの合間でも、画面がエラーではなく案内を出せるようにするため
+    expect(await getSprintBoard(mockData(), { today: '2027-06-01' })).toEqual({ status: 200, body: { kind: 'noCurrentSprint' } });
+  });
+
+  it('SPRINT-BOARD-API-4 接続設定が無ければ、接続設定が無いと返す', async () => {
+    // why: 初めて起動した人を、エラーではなく接続設定の画面へ案内するため(計画の D9)
+    expect(await getSprintBoard(mockData(), { settings: null })).toEqual({ status: 200, body: { kind: 'notConfigured' } });
+  });
+
+  it('SPRINT-BOARD-API-5 接続先のチームが見つからなければ、404 で見つからないと返す', async () => {
+    // why: DevOps でチームが消されたことを、画面が接続設定へ案内できるようにするため(計画の D9)
+    const 消えたチーム = { ...チームAの設定, team: { id: 'ffffffff-ffff-4fff-bfff-ffffffffffff', name: '消えたチーム' } };
+    expect(await getSprintBoard(await devOpsData(消えたチーム), { settings: 消えたチーム })).toEqual({
+      status: 404,
+      body: { error: 'connectionTargetNotFound' },
+    });
+  });
+
+  it('SPRINT-BOARD-API-6 Wiki のページが無ければ、ゴールは無いとして返す', async () => {
+    // why: まだ Wiki のページを作っていないスプリントでも、画面を出せるようにするため
+    const { body } = await getSprintBoard(mockData({ ...sampleSeed(TODAY), wikiPages: [] }));
+    expect({ kind: body.kind, goal: body.goal }).toEqual({ kind: 'found', goal: null });
+  });
+
+  it('SPRINT-BOARD-API-7 接続設定のファイルが読めなければ、接続設定が無いと返す', async () => {
+    // why: 壊れた設定のファイルでも、エラーの画面ではなく接続設定の画面へ案内し、保存し直してもらうため(計画の D9)
+    const 読めない: SettingsStore = { load: async () => ({ kind: 'unreadable' }), save: async () => {} };
+    expect(await getSprintBoard(mockData(), { settingsStore: 読めない })).toEqual({ status: 200, body: { kind: 'notConfigured' } });
+  });
+});
