@@ -1,13 +1,17 @@
 import { randomBytes } from 'node:crypto';
+import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { createApp, type DataSource } from './http/app.js';
+import { createAdoConnection } from './ports/ado/ado-connection.js';
 import { createAdoDataSource } from './ports/ado/ado-data-source.js';
 import { createMemorySettingsStore, createMockConnection } from './ports/mock/mock-connection.js';
 import { sampleConnectionSeed, sampleSettings } from './ports/mock/sample-connection-seed.js';
 import { createMockDataSource } from './ports/mock/mock-data-source.js';
 import { sampleSeed } from './ports/mock/sample-seed.js';
+import { createFileSettingsStore } from './ports/settings/file-settings-store.js';
+import { settingsDirectory } from './domain/connection/settings-location.js';
 
 // 自分の PC の中だけで待ち受ける。0.0.0.0 にしない(docs/design/security.md)
 const HOST = '127.0.0.1';
@@ -28,9 +32,14 @@ const dataSource = dataSourceFromEnv(process.env.BOARD_DATA_SOURCE);
 const today = new Date().toLocaleDateString('sv-SE');
 const data = dataSource === 'mock' ? createMockDataSource({ seed: sampleSeed(today), now: () => new Date() }) : createAdoDataSource();
 
-// 接続設定の画面の実装は、ストーリー #4 の実装で差し込む(いまは空の実装)
-const connection = createMockConnection(sampleConnectionSeed(new Date()));
-const settings = createMemorySettingsStore(sampleSettings);
+// モック版は利用者の PC に設定ファイルを書かない(ADR-0012)。
+// DevOps 版の書き込みの確認(検証だけの作成)は、試作で確かめるまで使わない(計画の Q3)
+const connection =
+  dataSource === 'mock' ? createMockConnection(sampleConnectionSeed(new Date())) : createAdoConnection({ checkWriteByValidateOnly: false });
+const settings =
+  dataSource === 'mock'
+    ? createMemorySettingsStore(sampleSettings)
+    : createFileSettingsStore(settingsDirectory({ platform: process.platform, env: process.env, homeDir: homedir() }));
 
 const app = createApp({ port, sessionToken: randomBytes(32).toString('base64url'), staticRoot, dataSource, data, connection, settings });
 
