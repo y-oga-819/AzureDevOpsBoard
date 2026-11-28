@@ -3,6 +3,9 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { createApp, type DataSource } from './http/app.js';
+import { createAdoDataSource } from './ports/ado/ado-data-source.js';
+import { createMockDataSource } from './ports/mock/mock-data-source.js';
+import { sampleSeed } from './ports/mock/sample-seed.js';
 
 // 自分の PC の中だけで待ち受ける。0.0.0.0 にしない(docs/design/security.md)
 const HOST = '127.0.0.1';
@@ -19,7 +22,11 @@ const port = Number(process.env.BOARD_PORT ?? DEFAULT_PORT);
 const staticRoot = resolve(process.env.BOARD_STATIC_ROOT ?? resolve(here, '../../web/dist'));
 const dataSource = dataSourceFromEnv(process.env.BOARD_DATA_SOURCE);
 
-const app = createApp({ port, sessionToken: randomBytes(32).toString('base64url'), staticRoot, dataSource });
+// モック版のサンプルデータは、起動した日(利用者の PC の日付)を含むスプリントを持つ
+const today = new Date().toLocaleDateString('sv-SE');
+const data = dataSource === 'mock' ? createMockDataSource({ seed: sampleSeed(today), now: () => new Date() }) : createAdoDataSource();
+
+const app = createApp({ port, sessionToken: randomBytes(32).toString('base64url'), staticRoot, dataSource, data });
 
 const server = serve({ fetch: app.fetch, hostname: HOST, port }, () => {
   console.log(`起動しました: http://${HOST}:${port}`);
