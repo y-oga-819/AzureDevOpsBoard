@@ -11,7 +11,7 @@ AI 駆動でチーム開発するための進め方と、それを支える skil
 | --- | --- |
 | skill | プランニング(`/planning`)、PR 前の理解度テスト(`/pr-quiz`) |
 | 補助ツールと mise タスク | `tools/`(aidd_spec。仕様一覧、計画との照合、テスト ID の検査)、`mise-tasks/`(`docs:spec`、`plan:*`、`test:*`、`push` / `pr` / `pr-view`)、`scripts/lib/` |
-| CI | `mise run ci` を呼ぶだけの GitHub Actions と Azure Pipelines の定義 |
+| CI | `mise run ci` を呼ぶだけの GitHub Actions の定義 |
 | 進め方の文書とテンプレート | [開発の進め方](../development-flow.md)、[テスト戦略](../testing-strategy.md)、[レビューの観点](../review-guide.md)、[PR テンプレート](../pull_request_template.md)、計画・ADR・機能 README のテンプレート |
 
 ## 守ること: 技術は具体的に書き、リポジトリごとの違いだけを分ける
@@ -31,7 +31,7 @@ AI 駆動でチーム開発するための進め方と、それを支える skil
 | アプリは Angular と Python で、Azure に載せる(下の「想定する構成」) | プランニングの観点(セキュリティ境界、構成・基盤)、テスト戦略のコードの分類と置き場所(`backend/`、`frontend/`)、レビューで疑う場所(`infra/`、`*.bicep`) | 観点とテスト戦略の具体名を書き直す。違いが小さければ、プロジェクトの前提の「想定する構成と違う点」に書くだけでよい |
 | テストは pytest で書く | テスト ID の書き方(`pytest.param` の id、docstring)、仕様一覧と計画の照合(aidd_spec の pytest プラグイン) | 他のテストランナーの分だけ、仕様の収集(`spec-collect`)を足す。照合と ID の検査は収集結果の JSON を読むだけなので、そのまま使える |
 | タスクは mise で動かす | すべての入口(`check`、`pr`、`docs:spec` など)、CI | 作り直しになる |
-| VCS は GitHub か Azure DevOps | `push` / `pr` / `pr-view`(`AIDD_VCS_PROVIDER` で切り替え。[PR 操作の切り替え](../vcs-provider.md))、PR テンプレートの置き場所、CI の定義 | `scripts/lib/vcs.sh` に操作先を足す |
+| VCS は GitHub | `push` / `pr` / `pr-view`(`gh` を使う。[PR の操作先](../vcs-provider.md))、PR テンプレートの置き場所、CI の定義(GitHub Actions) | `scripts/lib/vcs.sh` と `mise-tasks/pr`・`pr-view` に操作先を足す |
 | 文書と skill は日本語 | すべての文書、skill の質問、テスト名の規約 | 翻訳になる。テスト名を日本語で書く規約([テスト戦略](../testing-strategy.md))も見直す |
 | AI のエージェントは Claude Code | skill の置き場所(`.claude/skills/`) | skill の中身は Markdown なので、他のエージェントの置き場所に移せば読める |
 

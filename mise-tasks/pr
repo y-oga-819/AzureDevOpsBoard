@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="check を流し、push して PR を作る(作成先は AIDD_VCS_PROVIDER)"
+#MISE description="check を流し、push して PR を作る(GitHub)"
 #MISE dir="{{config_root}}"
 #USAGE flag "-t --title <title>" help="PR のタイトル。省略時は最新コミットの件名"
 #USAGE flag "-b --body-file <file>" help="PR 本文のファイル(docs/pull_request_template.md の形で書く)。--draft のときだけ省略でき、テンプレートがそのまま入る"
@@ -8,7 +8,6 @@
 set -euo pipefail
 source scripts/lib/vcs.sh
 
-provider="$(vcs_provider)"
 base="$(vcs_base_branch)"
 branch="$(vcs_current_branch)"
 vcs_require_feature_branch
@@ -42,23 +41,7 @@ fi
 
 mise run push
 
-case "$provider" in
-  github)
-    vcs_require_command gh "mise install を実行してください"
-    args=(--base "$base" --head "$branch" --title "$title" --body-file "$body_file")
-    [[ "$draft" == "true" ]] && args+=(--draft)
-    gh pr create "${args[@]}"
-    ;;
-  azure)
-    # 未検証: org / project / repository は git remote から自動検出させる(--detect)。
-    vcs_require_command az "Azure CLI と azure-devops 拡張を入れてください(docs/vcs-provider.md)"
-    az repos pr create \
-      --detect true \
-      --source-branch "$branch" \
-      --target-branch "$base" \
-      --title "$title" \
-      --description "$(cat "$body_file")" \
-      --draft "$draft" \
-      --output table
-    ;;
-esac
+vcs_require_command gh "mise install を実行してください"
+args=(--base "$base" --head "$branch" --title "$title" --body-file "$body_file")
+[[ "$draft" == "true" ]] && args+=(--draft)
+gh pr create "${args[@]}"

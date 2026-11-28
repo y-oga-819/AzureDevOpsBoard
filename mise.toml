@@ -27,14 +27,10 @@ config_roots = ["*"]
 
 [tools]
 gitleaks = "8.30.1"
-# gh は GitHub を使う間だけ必要。Azure DevOps では az CLI(mise 管理外)を使う。
+# gh は PR の操作(mise run pr / pr-view)に使う。
 gh = "2.104.0"
 
 [env]
-# PR 作成などの操作先。github | azure
-# Azure DevOps へ移行するときはここの既定値を変える。
-# 個人で試すときは環境変数か mise.local.toml(.gitignore 済み)で上書きする。
-AIDD_VCS_PROVIDER = "{{ get_env(name='AIDD_VCS_PROVIDER', default='github') }}"
 # PR のマージ先ブランチ
 AIDD_BASE_BRANCH = "{{ get_env(name='AIDD_BASE_BRANCH', default='main') }}"
 # ハーネスの補助ツール(aidd_spec)のソースの場所。各コンポーネントの spec-collect がこれを PYTHONPATH に足す。

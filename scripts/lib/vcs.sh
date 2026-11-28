@@ -1,24 +1,10 @@
 # shellcheck shell=bash
 # VCS 操作タスク(mise-tasks/push, pr, pr-view)の共通処理。
 #
-# 操作先は AIDD_VCS_PROVIDER で切り替える。
-#   github: gh CLI(検証済み)
-#   azure : az CLI + azure-devops 拡張(未検証。docs/vcs-provider.md を参照)
-#
-# push は git の操作なのでプロバイダに依存しない。違いが出るのは PR 操作だけ。
+# 操作先は GitHub だけ(gh CLI。docs/vcs-provider.md)。
+# push は git の操作なので gh を使わない。gh を使うのは PR 操作だけ。
 
 set -euo pipefail
-
-vcs_provider() {
-  local provider="${AIDD_VCS_PROVIDER:-github}"
-  case "$provider" in
-    github | azure) echo "$provider" ;;
-    *)
-      echo "AIDD_VCS_PROVIDER は github か azure を指定してください(現在: $provider)" >&2
-      return 1
-      ;;
-  esac
-}
 
 vcs_base_branch() {
   echo "${AIDD_BASE_BRANCH:-main}"
