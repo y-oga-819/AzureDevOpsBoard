@@ -41,13 +41,16 @@ export function createMockDataSource({ seed, now }: MockDataSourceOptions): Data
       whoAmI: async () => structuredClone(seed.me),
       listTeamMembers: async () => structuredClone([...seed.members]),
       listSprints: async () => ({ rootPath: seed.rootPath, sprints: [...seed.sprints].sort(byStartDate).map((s) => ({ ...s })) }),
-      getTeamCalendar: async () => {
-        throw new Error('未実装');
-      },
+      getTeamCalendar: async (sprintId) => ({
+        workingDays: [...seed.workingDays],
+        daysOff: structuredClone([...(seed.teamDaysOff.find((d) => d.sprintId === sprintId)?.daysOff ?? [])]),
+      }),
       listSprintWorkItems: async (iterationPath) => {
         const inSprint = [...tasks.values()].filter((t) => t.iterationPath === iterationPath);
         const parentIds = new Set(inSprint.map((t) => t.parentId));
-        return { tasks: clone(inSprint), parents: clone([...pbis.values()].filter((p) => parentIds.has(p.id))) };
+        // タスクは seed の順(= タスクの順)、親の PBI はバックログの順
+        const parents = backlogOrder.filter((id) => parentIds.has(id)).flatMap((id) => pbis.get(id) ?? []);
+        return { tasks: clone(inSprint), parents: clone(parents) };
       },
       listBacklog: async () => {
         const open = backlogOrder
@@ -65,8 +68,9 @@ export function createMockDataSource({ seed, now }: MockDataSourceOptions): Data
         const after = (item: { changedAt: string }) => new Date(item.changedAt).getTime() > since.getTime();
         return { tasks: clone([...tasks.values()].filter(after)), pbis: clone([...pbis.values()].filter(after)) };
       },
-      getWikiPage: async () => {
-        throw new Error('未実装');
+      getWikiPage: async (path) => {
+        const page = wikiPages.get(path);
+        return page === undefined ? null : { path, content: page.content, version: String(page.version) };
       },
     },
     tasks: {
