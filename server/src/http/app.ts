@@ -3,7 +3,10 @@ import { join } from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
 import { setCookie } from 'hono/cookie';
+import type { ConnectionPort, SettingsStore } from '../ports/connection.js';
 import type { DataSource as DataSourcePort } from '../ports/data-source.js';
+import { connectionRoutes } from './connection-routes.js';
+import { errorResponse } from './errors.js';
 import { hostOriginGuard, SESSION_COOKIE, sessionGuard, type GuardOptions } from './guard.js';
 
 export type DataSource = 'mock' | 'ado';
@@ -14,6 +17,12 @@ export interface AppOptions extends GuardOptions {
   dataSource: DataSource;
   /** BOARD_DATA_SOURCE で選んだポートの実装。API のハンドラーはこれだけを使う(ADR-0011) */
   data: DataSourcePort;
+  /** 接続設定の画面が使う、接続の確認(BOARD_DATA_SOURCE で選んだ実装) */
+  connection: ConnectionPort;
+  /** 接続設定の保存先。モック版はメモリ、DevOps 版は利用者の設定フォルダのファイル(ADR-0012) */
+  settings: SettingsStore;
+  /** ログの出力先。既定は標準エラー。トークンや DevOps の応答の本文を渡さない(docs/design/security.md) */
+  log?: (line: string) => void;
 }
 
 /**
@@ -32,6 +41,9 @@ export function createApp(options: AppOptions): Hono {
   });
   api.use('*', sessionGuard(options.sessionToken));
   api.get('/health', (c) => c.json({ status: 'ok', dataSource: options.dataSource }));
+  api.route('/connection', connectionRoutes(options.connection, options.settings));
+  const log = options.log ?? ((line: string) => console.error(line));
+  api.onError((err, c) => errorResponse(err, c, log));
   api.all('*', (c) => c.json({ error: 'not_found' }, 404));
   app.route('/api', api);
 
