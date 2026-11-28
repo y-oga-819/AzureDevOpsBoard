@@ -1,7 +1,9 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ConnectionSeed } from '../../src/ports/connection.js';
+import type { DataSourceSeed } from '../../src/ports/seed.js';
 import { fakeToken } from './fake-az.js';
+import { createFakeBoard, type FakeBoardOptions } from './fake-devops-board.js';
 
 /**
  * Azure DevOps の REST を真似る偽のサーバー(テスト用。ADR-0008)。テストの中で 127.0.0.1 に立てる。
@@ -11,11 +13,14 @@ import { fakeToken } from './fake-az.js';
  * - 認証なしの connectionData は 401 と X-VSS-ResourceTenant(組織のテナント)を返す(未検証。計画の D3)
  * - 一覧は pageSize 件ずつに分ける。プロジェクトは継続トークン、チームは $top/$skip
  * - 作業項目の作成は validateOnly=true なら作らない。書けないチームは 400 と TF237111(推測。計画の Q3)
+ * - board を渡すと、そのチームの Boards と Wiki の読み取りを真似る(fake-devops-board.ts。計画 sprint-board)
  */
 export interface FakeDevOpsOptions {
   seed: ConnectionSeed;
   /** 一覧の 1 ページの件数 */
   pageSize?: number;
+  /** チームの Boards と Wiki のデータ。無ければ、スプリントや WIQL は空を返す */
+  board?: FakeBoardOptions & { data: DataSourceSeed };
 }
 
 export type FakeResponse = { status: number; headers?: Record<string, string>; body?: string } | 'destroy';
@@ -27,12 +32,20 @@ export interface FakeDevOps {
   respond(pathIncludes: string, response: FakeResponse): void;
   /** 実際に作られた作業項目の数 */
   createdWorkItems(): number;
+  /** 受け取った要求のパス(届いた順) */
+  requests(): string[];
   close(): Promise<void>;
 }
 
-export async function startFakeDevOps({ seed, pageSize = 100 }: FakeDevOpsOptions): Promise<FakeDevOps> {
+export async function startFakeDevOps({ seed, pageSize = 100, board: boardOptions }: FakeDevOpsOptions): Promise<FakeDevOps> {
   const overrides: { pathIncludes: string; response: FakeResponse }[] = [];
+  const boardTeam = seed.organizations
+    .flatMap((o) => o.projects.flatMap((p) => p.teams.map((t) => ({ project: p.name, team: t }))))
+    .find((x) => x.team.id === boardOptions?.teamId);
+  const board =
+    boardOptions === undefined || boardTeam === undefined ? null : createFakeBoard(boardOptions, boardTeam.project, boardTeam.team.name);
   let created = 0;
+  const received: string[] = [];
   const acceptedToken = seed.signedIn === null ? null : fakeToken(seed.signedIn);
 
   const send = (res: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}) => {
@@ -49,6 +62,7 @@ export async function startFakeDevOps({ seed, pageSize = 100 }: FakeDevOpsOption
 
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://fake');
+    received.push(url.pathname);
     const override = overrides.find((o) => url.pathname.includes(o.pathIncludes));
     if (override !== undefined) {
       if (override.response === 'destroy') {
@@ -75,7 +89,8 @@ export async function startFakeDevOps({ seed, pageSize = 100 }: FakeDevOpsOption
 
     const path = rest.join('/');
     if (path === '_apis/connectionData') {
-      return send(res, 200, { authenticatedUser: { providerDisplayName: seed.signedIn?.account } });
+      const user = board === null ? { providerDisplayName: seed.signedIn?.account } : board.authenticatedUser();
+      return send(res, 200, { authenticatedUser: user });
     }
 
     if (path === '_apis/projects') {
@@ -83,6 +98,18 @@ export async function startFakeDevOps({ seed, pageSize = 100 }: FakeDevOpsOption
       const page = org.projects.slice(start, start + pageSize);
       const next = start + pageSize < org.projects.length ? { 'x-ms-continuationtoken': String(start + pageSize) } : {};
       return send(res, 200, { count: page.length, value: page.map(({ id, name }) => ({ id, name })) }, next);
+    }
+
+    const membersMatch = /^_apis\/projects\/([^/]+)\/teams\/([^/]+)\/members$/.exec(path);
+    if (membersMatch) {
+      const project = org.projects.find((p) => p.id === membersMatch[1]);
+      const team = project?.teams.find((t) => t.id === membersMatch[2]);
+      if (team === undefined) return send(res, 404, { message: 'team not found' });
+      const top = Math.min(Number(url.searchParams.get('$top') ?? '100'), pageSize);
+      const skip = Number(url.searchParams.get('$skip') ?? '0');
+      const members = board !== null && board.teamId === team.id ? board.members() : [];
+      const page = members.slice(skip, skip + top);
+      return send(res, 200, { count: page.length, value: page });
     }
 
     const teamsMatch = /^_apis\/projects\/([^/]+)\/teams$/.exec(path);
@@ -99,6 +126,11 @@ export async function startFakeDevOps({ seed, pageSize = 100 }: FakeDevOpsOption
     const [projectId, second, ...tail] = rest;
     const project = org.projects.find((p) => p.id === projectId);
     if (project === undefined) return send(res, 404, { message: 'TF200016: project not found' });
+
+    if (second === '_apis' && board !== null) {
+      const handled = await board.handleProject(tail.join('/'), url, req.method ?? 'GET', () => readBody(req));
+      if (handled !== null) return send(res, handled.status, handled.body, handled.headers);
+    }
 
     if (second === '_apis' && tail.join('/') === 'wit/workitems/$Task' && req.method === 'POST') {
       // 作業項目の作成ではエリアパスで書き込みの権限が決まる。エリアパスからチームを引く
@@ -121,6 +153,10 @@ export async function startFakeDevOps({ seed, pageSize = 100 }: FakeDevOpsOption
     const permission = seed.permissions.find((p) => p.teamId === team.id);
     const canRead = permission?.read ?? true;
     const teamPath = tail.join('/');
+    if (board !== null && board.teamId === team.id && canRead) {
+      const handled = await board.handleTeam(teamPath, url, req.method ?? 'GET', () => readBody(req));
+      if (handled !== null) return send(res, handled.status, handled.body, handled.headers);
+    }
     if (teamPath === '_apis/work/teamsettings/iterations' || teamPath === '_apis/wit/wiql') {
       if (req.method === 'POST') await readBody(req);
       if (!canRead) return send(res, 403, { message: 'TF401019: access denied' });
@@ -145,6 +181,7 @@ export async function startFakeDevOps({ seed, pageSize = 100 }: FakeDevOpsOption
     organizationBaseUrl: (organization) => `http://127.0.0.1:${port}/${encodeURIComponent(organization)}`,
     respond: (pathIncludes, response) => overrides.push({ pathIncludes, response }),
     createdWorkItems: () => created,
+    requests: () => [...received],
     close: () =>
       new Promise<void>((ok) => {
         server.closeAllConnections();
