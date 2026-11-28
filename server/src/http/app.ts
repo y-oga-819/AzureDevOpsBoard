@@ -1,0 +1,61 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { Hono, type Context } from 'hono';
+import { setCookie } from 'hono/cookie';
+import { hostOriginGuard, SESSION_COOKIE, sessionGuard, type GuardOptions } from './guard.js';
+
+export type DataSource = 'mock' | 'ado';
+
+export interface AppOptions extends GuardOptions {
+  /** ビルドした画面(web/dist)の場所 */
+  staticRoot: string;
+  dataSource: DataSource;
+}
+
+/**
+ * サーバーの全体。/api の下が API、それ以外は画面の静的ファイル。
+ * 未知のパスは index.html を返し、/api の下の未知のパスは API の 404 を返す。
+ */
+export function createApp(options: AppOptions): Hono {
+  const app = new Hono();
+  app.use('*', hostOriginGuard(options.port));
+
+  const api = new Hono();
+  api.use('*', async (c, next) => {
+    await next();
+    // API の応答は保存させない(他の人向けの応答や古い状態を見せないため)
+    c.header('Cache-Control', 'no-store');
+  });
+  api.use('*', sessionGuard(options.sessionToken));
+  api.get('/health', (c) => c.json({ status: 'ok', dataSource: options.dataSource }));
+  api.all('*', (c) => c.json({ error: 'not_found' }, 404));
+  app.route('/api', api);
+
+  app.use(
+    '/assets/*',
+    serveStatic({
+      root: options.staticRoot,
+      onFound: (_path, c) => {
+        // ファイル名にハッシュが付くので、長く保存してよい
+        c.header('Cache-Control', 'public, max-age=31536000, immutable');
+      },
+    }),
+  );
+  const indexHtml = async (c: Context) => {
+    const html = await readFile(join(options.staticRoot, 'index.html'), 'utf8').catch(() => null);
+    if (html === null) {
+      return c.text('画面がビルドされていません。npm start で起動してください', 500);
+    }
+    setCookie(c, SESSION_COOKIE, options.sessionToken, { httpOnly: true, sameSite: 'Strict', path: '/' });
+    // 更新の直後に古い index.html から消えたファイルを読みに行かないよう、毎回確かめさせる
+    c.header('Cache-Control', 'no-cache');
+    return c.html(html);
+  };
+  // index.html は必ず indexHtml から返す(起動ごとの値の Cookie を付けるため)。静的ファイルの配信に任せない
+  app.get('/', indexHtml);
+  app.get('/index.html', indexHtml);
+  app.get('*', serveStatic({ root: options.staticRoot }));
+  app.get('*', indexHtml);
+  return app;
+}

@@ -1,0 +1,4 @@
+dist
+reports
+.stryker-tmp
+package-lock.json
