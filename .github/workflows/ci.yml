@@ -1,5 +1,4 @@
 # CI の定義は薄く保つ。何を検査するかは mise.toml(mise run ci)が決める。
-# 同じ形の Azure Pipelines 定義: azure-pipelines.yml
 name: ci
 
 on:

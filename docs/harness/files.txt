@@ -32,7 +32,9 @@ keep mise-tasks/harness/
 # CI(mise run ci を呼ぶだけ)
 keep .github/workflows/ci.yml
 keep .github/workflows/mutation.yml
-keep azure-pipelines.yml
+
+# 秘密情報の検査の設定(既定ルールに、誤検知の許可だけを足す)
+keep .gitleaks.toml
 
 # 進め方の文書とテンプレート
 keep docs/harness/README.md

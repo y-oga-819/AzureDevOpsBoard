@@ -1,0 +1,37 @@
+# mise の個人設定
+mise.local.toml
+.mise.local.toml
+
+# Node
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.vite/
+reports/
+
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+
+# ミューテーションテスト(Stryker)
+.stryker-tmp/
+
+# Python(ハーネスの補助ツール tools/ だけが使う)
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.audit-requirements.txt
+
+# OS / エディタ
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# ハーネスの zip(mise run harness:pack)
+aidd-harness-*.zip
