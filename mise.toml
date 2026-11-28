@@ -8,7 +8,7 @@
 #   mise run pr       # push して PR を作る
 #   mise tasks --all  # タスク一覧
 #
-# 構成: 各コンポーネント(backend/, frontend/, infra/ ...)が自分の mise.toml に
+# 構成: 各コンポーネント(server/, web/, tools/ ...)が自分の mise.toml に
 # [tools] と [tasks] を持つ。ルートは共通ツールと集約タスクだけを持つ。
 # 新しいコンポーネントはディレクトリに mise.toml を置くだけで取り込まれ、
 # ルートを編集する必要はない(並行作業でのコンフリクトを避けるため)。
@@ -26,6 +26,8 @@ monorepo_root = true
 config_roots = ["*"]
 
 [tools]
+# server/ と web/ が使う。利用者は mise を使わず、自分で入れた Node.js で npm start する(README)
+node = "26.13.1"
 gitleaks = "8.30.1"
 # gh は PR の操作(mise run pr / pr-view)に使う。
 gh = "2.104.0"
