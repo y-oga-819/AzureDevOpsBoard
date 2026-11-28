@@ -1,0 +1,58 @@
+repository: https://github.com/y-oga-819/aidd-azure-project-template
+commit: f3aa1534718cccb1f0144f28187a5549992c7a59
+date: 2026-11-22T15:41:09+09:00
+init:
+  - docs/project-context.md
+  - mise.toml
+files:
+  - .claude/skills/planning/SKILL.md
+  - .claude/skills/planning/checklist.md
+  - .claude/skills/pr-quiz/SKILL.md
+  - .claude/skills/pr-quiz/question-patterns.md
+  - .github/workflows/ci.yml
+  - .github/workflows/mutation.yml
+  - azure-pipelines.yml
+  - docs/adr/README.md
+  - docs/development-flow.md
+  - docs/examples/plan-lottery.md
+  - docs/harness/README.md
+  - docs/harness/files.txt
+  - docs/plans/README.md
+  - docs/pull_request_template.md
+  - docs/review-guide.md
+  - docs/templates/adr.md
+  - docs/templates/feature-readme.md
+  - docs/templates/plan.md
+  - docs/templates/project-context.md
+  - docs/testing-strategy.md
+  - docs/vcs-provider.md
+  - mise-tasks/docs/spec
+  - mise-tasks/harness/files
+  - mise-tasks/harness/pack
+  - mise-tasks/plan/verify
+  - mise-tasks/plan/verify-changed
+  - mise-tasks/pr
+  - mise-tasks/pr-view
+  - mise-tasks/push
+  - mise-tasks/test/ids
+  - mise-tasks/test/mutation
+  - mise-tasks/test/next-id
+  - scripts/harness-init.sh
+  - scripts/lib/harness_refs.py
+  - scripts/lib/spec.sh
+  - scripts/lib/vcs.sh
+  - tools/mise.toml
+  - tools/pyproject.toml
+  - tools/src/aidd_spec/__init__.py
+  - tools/src/aidd_spec/__main__.py
+  - tools/src/aidd_spec/ids.py
+  - tools/src/aidd_spec/plan.py
+  - tools/src/aidd_spec/pytest_plugin.py
+  - tools/src/aidd_spec/render.py
+  - tools/src/aidd_spec/spec.py
+  - tools/src/aidd_spec/verify.py
+  - tools/tests/test_ids.py
+  - tools/tests/test_plan_verify.py
+  - tools/tests/test_pytest_plugin.py
+  - tools/tests/test_spec.py
+  - tools/uv.lock
