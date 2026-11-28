@@ -43,9 +43,9 @@ PR の正しさを判断する中心。ここに最も時間を使う。
 **チェックが付いていなくても、diff の場所で疑う。** AI が「該当なし」を誤って書くことがある。
 例えば、次のファイルが変わっていれば該当する可能性が高い。
 
-- `infra/`、`*.bicep`、`.github/workflows/`、`azure-pipelines.yml` → セキュリティ境界
+- `server/src/http/`、`server/src/adapters/ado/`、`.github/workflows/` → セキュリティ境界
 - API のルーティング、スキーマ、`mise.toml` のタスク名 → 公開インターフェース
-- `pyproject.toml`、`package.json`、ロックファイル → 依存
+- `package.json`、`package-lock.json`、`pyproject.toml`、`uv.lock` → 依存
 
 ### 4. 判断と捨てた案
 
