@@ -24,7 +24,8 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const TOKEN_REUSE_MARGIN_MS = 5 * 60 * 1000;
 const EMPTY_TENANT = '00000000-0000-0000-0000-000000000000';
 
-type TokenResult = { kind: 'ok'; token: string; expiresAt: number } | { kind: 'notSignedIn' } | { kind: 'cliMissing' } | { kind: 'cliFailed' };
+type TokenResult =
+  { kind: 'ok'; token: string; expiresAt: number } | { kind: 'notSignedIn' } | { kind: 'cliMissing' } | { kind: 'cliFailed' };
 
 /**
  * 接続の確認の DevOps 版。トークンは AzureCliCredential(ADR-0006)で、組織のテナントを指定して取る。
@@ -44,7 +45,10 @@ export function createAdoConnection(options: AdoConnectionOptions = {}): Connect
     const cached = tenants.get(key);
     if (cached !== undefined) return cached;
     try {
-      const res = await fetch(`${baseUrl(organization)}/_apis/connectionData`, { redirect: 'manual', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      const res = await fetch(`${baseUrl(organization)}/_apis/connectionData`, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
       await res.body?.cancel();
       const tenant = res.headers.get('x-vss-resourcetenant');
       if (tenant === null || !isGuid(tenant) || tenant === EMPTY_TENANT) return null;
@@ -106,7 +110,11 @@ export function createAdoConnection(options: AdoConnectionOptions = {}): Connect
     if (res.status === 429) {
       await res.body?.cancel();
       const retryAfter = Number(res.headers.get('retry-after'));
-      throw new DataSourceError('throttled', 'Azure DevOps が混み合っています', Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined);
+      throw new DataSourceError(
+        'throttled',
+        'Azure DevOps が混み合っています',
+        Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined,
+      );
     }
     if (res.ok || res.status === 404 || res.status === 400) return res;
     await res.body?.cancel();
@@ -152,21 +160,28 @@ export function createAdoConnection(options: AdoConnectionOptions = {}): Connect
   const writeCheck = async (target: { organization: string; projectId: string; teamId: string }): Promise<Check> => {
     if (options.checkWriteByValidateOnly !== true) return 'unknown';
     try {
-      const fieldValues = await call(target.organization, `${target.projectId}/${target.teamId}/_apis/work/teamfieldvalues?api-version=${API_VERSION}`);
+      const fieldValues = await call(
+        target.organization,
+        `${target.projectId}/${target.teamId}/_apis/work/teamfieldvalues?api-version=${API_VERSION}`,
+      );
       if (!fieldValues.ok) {
         await fieldValues.body?.cancel();
         return 'unknown';
       }
       const { defaultValue } = await json<{ defaultValue?: unknown }>(fieldValues);
       if (typeof defaultValue !== 'string') return 'unknown';
-      const res = await call(target.organization, `${target.projectId}/_apis/wit/workitems/$Task?validateOnly=true&api-version=${API_VERSION}`, {
-        method: 'POST',
-        contentType: 'application/json-patch+json',
-        body: JSON.stringify([
-          { op: 'add', path: '/fields/System.Title', value: '権限の確認(保存されません)' },
-          { op: 'add', path: '/fields/System.AreaPath', value: defaultValue },
-        ]),
-      });
+      const res = await call(
+        target.organization,
+        `${target.projectId}/_apis/wit/workitems/$Task?validateOnly=true&api-version=${API_VERSION}`,
+        {
+          method: 'POST',
+          contentType: 'application/json-patch+json',
+          body: JSON.stringify([
+            { op: 'add', path: '/fields/System.Title', value: '権限の確認(保存されません)' },
+            { op: 'add', path: '/fields/System.AreaPath', value: defaultValue },
+          ]),
+        },
+      );
       if (res.ok) {
         await res.body?.cancel();
         return 'allowed';
@@ -183,7 +198,8 @@ export function createAdoConnection(options: AdoConnectionOptions = {}): Connect
     signInStatus: async (organization, signInOptions) => {
       const tenantId = organization === null ? null : await resourceTenant(organization);
       const token = await getToken(tenantId, signInOptions?.refresh ?? false);
-      if (token.kind === 'ok') return { kind: 'signedIn', account: accountOf(token.token), expiresAt: new Date(token.expiresAt).toISOString() };
+      if (token.kind === 'ok')
+        return { kind: 'signedIn', account: accountOf(token.token), expiresAt: new Date(token.expiresAt).toISOString() };
       if (token.kind === 'notSignedIn') return { kind: 'notSignedIn', tenantId };
       return token;
     },
@@ -207,8 +223,11 @@ export function createAdoConnection(options: AdoConnectionOptions = {}): Connect
 
     listTeams: async (organization, projectId) => {
       const teams: Ref[] = [];
-      for (let skip = 0; ; ) {
-        const res = await call(organization, `_apis/projects/${encodeURIComponent(projectId)}/teams?api-version=${API_VERSION}&$top=${PAGE_SIZE}&$skip=${skip}`);
+      for (let skip = 0; ;) {
+        const res = await call(
+          organization,
+          `_apis/projects/${encodeURIComponent(projectId)}/teams?api-version=${API_VERSION}&$top=${PAGE_SIZE}&$skip=${skip}`,
+        );
         if (res.status === 404) {
           await res.body?.cancel();
           return { kind: 'projectNotFound' };
