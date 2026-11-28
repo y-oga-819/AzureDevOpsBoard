@@ -1,0 +1,10 @@
+{
+  "name": "azure-devops-board",
+  "private": true,
+  "description": "Azure DevOps をデータ置き場にするスクラムのバックログ管理アプリ(ローカルで動く)",
+  "type": "module",
+  "engines": { "node": ">=22.12.0" },
+  "scripts": {
+    "start": "node scripts/start.mjs"
+  }
+}
