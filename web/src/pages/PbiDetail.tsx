@@ -195,8 +195,18 @@ export function PbiDetail({
             </li>
           ))}
         </ul>
-        {/* スプリントに入れるのはスプリント計画(#17)なので、ここではスプリント未設定で作る */}
-        <AddTask label="＋ タスクを追加" parentId={pbi.id} sprintId={null} onChanged={onChanged} />
+        {/* 足す先のスプリントは、一覧の追加欄と同じ決まり(計画 backlog-task-add の D2)。親が見つからなければ読み直すと詳細が閉じる */}
+        <AddTask
+          inline
+          parentId={pbi.id}
+          sprintId={pbi.newTaskSprint?.id ?? null}
+          inputLabel="タスクを追加"
+          placeholder="＋ タスクを追加(Enterで登録)"
+          hint={pbi.newTaskSprint === null ? 'スプリント未設定で登録されます' : `${pbi.newTaskSprint.name} に入ります`}
+          listName="一覧"
+          onChanged={onChanged}
+          onParentNotFound={onChanged}
+        />
       </div>
 
       <div className="save-status">
@@ -238,7 +248,7 @@ export function AddPbi({
       result = await createPbi(title);
     } catch (err) {
       setSaving(false);
-      setError(createFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }, 'PBI', '一覧'));
+      setError(createFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }, '一覧', 'PBI'));
       // 作れたかどうかを一覧で確かめられるよう、読み直す(タスクの追加と同じ)
       onFailed();
       return;

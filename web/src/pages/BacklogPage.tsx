@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router';
 import { ApiFailure, type Failure } from '../api/connection';
 import { BACKLOG_QUERY, fetchBacklog, type BacklogRow } from '../api/backlog';
+import { AddTask } from './AddTask';
 import { PBI_STATE_LABELS, SprintBadges, TASK_STATE_LABELS } from './backlog-parts';
 import { failureMessage } from './load-failure';
 import { AddPbi, PbiDetail } from './PbiDetail';
@@ -23,7 +24,8 @@ type Pane =
 /**
  * バックログ画面(画面イメージのバックログ画面の左の一覧)。サーバーが返したリードモデルを出すだけにする。
  * 右のペインには、選んだ PBI の詳細を出す(計画 pbi-detail)。タブ(スプリント計画｜詳細)は #17 まで出さない(D2)。
- * 並べ替え(#13)、タスクの追加(#14)、タスク置き場(#15)は、作るストーリーまで出さない(計画 backlog-list の Q7)
+ * 開いた PBI の中でタスクを追加できる(計画 backlog-task-add)。
+ * 並べ替え(#13)、タスク置き場(#15)は、作るストーリーまで出さない(計画 backlog-list の Q7)
  */
 export function BacklogPage() {
   const query = useQuery({ queryKey: BACKLOG_QUERY, queryFn: fetchBacklog });
@@ -35,6 +37,8 @@ export function BacklogPage() {
   // バックログから開いたタスク詳細(計画 pbi-detail の D8)
   const [openTaskId, setOpenTaskId] = useState<number | null>(null);
   const reload = () => void queryClient.invalidateQueries({ queryKey: BACKLOG_QUERY });
+  // タスクを足そうとして見つからないと返された PBI。読み直した一覧から消えたら、一覧の上に知らせる(計画 backlog-task-add の D8)
+  const [gone, setGone] = useState<number | null>(null);
   const rows = query.data?.kind === 'found' ? query.data.pbis : null;
   const selectedId = pane.kind === 'detail' ? pane.id : null;
   // 選んだ PBI が読み直しで一覧から消えたら(他の人が完了・取り下げにした)、詳細を閉じて知らせ、書きかけを捨てる(D5)
@@ -86,6 +90,7 @@ export function BacklogPage() {
   const previous = index > 0 ? backlog.pbis[index - 1] : undefined;
   const next = index >= 0 ? backlog.pbis[index + 1] : undefined;
   const select = (id: number) => setPane({ kind: 'detail', id });
+  const goneNotice = gone !== null && !backlog.pbis.some((pbi) => pbi.id === gone);
   // 出していない PBI とタスクの、保存できなかった知らせと残っている比較パネル(計画 pbi-detail の D15、右のペインの表)
   const unsaved = [
     ...pbiEdits
@@ -103,7 +108,7 @@ export function BacklogPage() {
         <div className="backlog-title-row">
           <div>
             <h1>プロダクトバックログ</h1>
-            <div className="sub">上ほど優先。▶ でタスクを表示</div>
+            <div className="sub">上ほど優先。▶ でタスクを表示・追加(リファインメントでの分解もここで)</div>
           </div>
           <div className="spacer" />
           <button
@@ -114,6 +119,11 @@ export function BacklogPage() {
             ＋ PBIを追加
           </button>
         </div>
+        {goneNotice && (
+          <div className="notice is-error" role="alert" data-testid="backlog-notice">
+            {`#${gone} が見つかりません。DevOps で消されたか取り下げられた可能性があります`}
+          </div>
+        )}
         {unsaved.map((e) => (
           <div key={e.key} className="notice is-error" role="alert">
             {e.text}
@@ -139,6 +149,8 @@ export function BacklogPage() {
                   selected={pbi.id === selectedId}
                   onToggle={() => toggle(pbi.id)}
                   onSelect={() => select(pbi.id)}
+                  onChanged={reload}
+                  onGone={() => setGone(pbi.id)}
                 />
               ))}
             </ol>
@@ -198,12 +210,16 @@ function PbiRow({
   selected,
   onToggle,
   onSelect,
+  onChanged,
+  onGone,
 }: {
   pbi: BacklogRow;
   open: boolean;
   selected: boolean;
   onToggle: () => void;
   onSelect: () => void;
+  onChanged: () => void;
+  onGone: () => void;
 }) {
   const name = `#${pbi.id} ${pbi.title}`;
   return (
@@ -238,7 +254,7 @@ function PbiRow({
         </span>
       </div>
       {open && (
-        <div className="backlog-tasks">
+        <div className="backlog-tasks" data-testid="backlog-tasks">
           {pbi.tasks.length === 0 ? (
             <div className="backlog-tasks-empty">タスクはまだありません</div>
           ) : (
@@ -259,6 +275,17 @@ function PbiRow({
               ))}
             </ul>
           )}
+          <AddTask
+            inline
+            parentId={pbi.id}
+            sprintId={pbi.newTaskSprint?.id ?? null}
+            inputLabel={`#${pbi.id} にタスクを追加`}
+            placeholder="＋ タスクを追加(Enterで登録)"
+            hint={pbi.newTaskSprint === null ? 'スプリント未設定で登録されます' : `${pbi.newTaskSprint.name} に入ります`}
+            listName="一覧"
+            onChanged={onChanged}
+            onParentNotFound={onGone}
+          />
         </div>
       )}
     </li>

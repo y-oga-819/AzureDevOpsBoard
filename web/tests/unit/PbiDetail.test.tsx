@@ -272,12 +272,11 @@ describe('PBI の詳細のタスク', () => {
     expect(title).toBe('詳細APIを作る');
   });
 
-  it('PBI-DETAIL-SCREEN-8 詳細からタスクを足すと、その PBI のスプリント未設定のタスクとして作り、一覧を読み直す', async () => {
-    // why: リファインメントで PBI を分解しながら、その場でタスクを足すため。スプリントに入れるのはスプリント計画で行う
+  it('PBI-DETAIL-SCREEN-8 詳細からタスクを足すと、一覧の追加欄と同じスプリントに、その PBI のタスクとして作り、一覧を読み直す', async () => {
+    // why: リファインメントで PBI を分解しながら、その場でタスクを足すため。足す先は一覧の追加欄と同じ決まりにする(計画 backlog-task-add の D2。#124 はスプリントに入ったタスクが無いので未設定)
     開く({ 'POST /api/tasks': { status: 200, body: { kind: 'created', task: { id: 200 } } } });
     const pane = await 選ぶ('#124 案件の詳細画面');
-    fireEvent.click(within(pane).getByRole('button', { name: '＋ タスクを追加' }));
-    const input = within(pane).getByRole('textbox', { name: '新しいタスクのタイトル' });
+    const input = within(pane).getByRole('textbox', { name: 'タスクを追加' });
     fireEvent.change(input, { target: { value: 'API の仕様を書く' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     await within(pane).findByText('#200 を追加しました');
@@ -299,6 +298,7 @@ describe('PBI を追加する', () => {
       totalCount: 0,
       sprints: [],
       tasks: [],
+      newTaskSprint: null,
       description: '',
       acceptanceCriteria: '',
     });

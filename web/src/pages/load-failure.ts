@@ -52,7 +52,7 @@ export function saveFailureMessage(failure: Failure, target = 'タスク'): stri
  * タスクを追加できなかった理由ごとの知らせ(計画 task-create)。
  * 届かない・混み合っている・時間切れでは DevOps で作れていることがあるので、リストを確かめてから送り直してもらう(計画の D10)
  */
-export function createFailureMessage(failure: Failure, target = 'タスク', where = 'リスト'): string {
+export function createFailureMessage(failure: Failure, listName = 'リスト', target = 'タスク'): string {
   switch (failure.kind) {
     case 'forbidden':
       return '書き込む権限がありません。PIM で writer を有効にしてから、もう一度追加してください';
@@ -62,6 +62,6 @@ export function createFailureMessage(failure: Failure, target = 'タスク', whe
     case 'notImplemented':
       return `この接続では、まだ${withWo(target)}追加できません(DevOps 版は準備中です)`;
     default:
-      return `${withWo(target)}追加できたか確かめられませんでした。${where}を確かめてから、もう一度追加してください`;
+      return `${withWo(target)}追加できたか確かめられませんでした。${listName}を確かめてから、もう一度追加してください`;
   }
 }

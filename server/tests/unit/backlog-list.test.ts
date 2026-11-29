@@ -155,3 +155,50 @@ describe('バックログの一覧', () => {
     });
   });
 });
+
+describe('バックログの一覧の、タスクを足す先のスプリント', () => {
+  const 足す先 = (pbis: PbiDto[], tasks: TaskDto[], planningSprintPath: string | null) =>
+    一覧(pbis, tasks, planningSprintPath).map((r) => [r.id, r.newTaskSprint]);
+
+  it('BACKLOG-TASK-ADD-1 子タスクが 1 件でも計画するスプリントに入っている PBI は、完了したタスクだけでも、足す先を計画するスプリントにする', () => {
+    // why: 計画するスプリントにもう入っている PBI を分解したタスクが、スプリントから漏れないようにするため。一覧のバッジ(計画するスプリントを青く出す)と同じ決まりにし、案内と見た目を食い違わせない(計画の D2)
+    expect(
+      足す先(
+        [pbi(1), pbi(2)],
+        [task(10, 1, 'todo', S12.path), task(11, 1, 'done', S11.path), task(20, 2, 'done', S12.path), task(21, 2, 'todo', ルート)],
+        S12.path,
+      ),
+    ).toEqual([
+      [1, { id: S12.id, name: 'スプリント 12' }],
+      [2, { id: S12.id, name: 'スプリント 12' }],
+    ]);
+  });
+
+  it('BACKLOG-TASK-ADD-2 子タスクがルートや別のスプリントにしか無い PBI と、子タスクの無い PBI は、足す先をスプリント未設定にする', () => {
+    // why: Issue のとおり、計画するスプリントに入っていない PBI のタスクは未設定で作り、スプリント計画で選ぶまでスプリントに入れないため
+    expect(
+      足す先(
+        [pbi(1), pbi(2), pbi(3)],
+        [
+          task(10, 1, 'todo', ルート),
+          task(11, 1, 'done', S11.path),
+          task(20, 2, 'todo', S13.path),
+          task(21, 2, 'todo', 'P\\他のチーム\\スプリント 12'),
+        ],
+        S12.path,
+      ),
+    ).toEqual([
+      [1, null],
+      [2, null],
+      [3, null],
+    ]);
+  });
+
+  it('BACKLOG-TASK-ADD-3 計画するスプリントが無ければ、どの PBI も足す先をスプリント未設定にする', () => {
+    // why: スプリントが全部終わっている、日付が無いなどで計画するスプリントが決まらないときも、タスクを足せるようにするため
+    expect(足す先([pbi(1), pbi(2)], [task(10, 1, 'todo', S12.path), task(20, 2, 'todo', ルート)], null)).toEqual([
+      [1, null],
+      [2, null],
+    ]);
+  });
+});
