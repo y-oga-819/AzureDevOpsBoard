@@ -86,7 +86,11 @@ export interface Plan {
   cards: PlanCard[];
   teamTasks: PlanTask[];
   /** 前のスプリントが終わっていて、未完了のタスクが残っていれば、その名前と件数 */
-  previous: { name: string; openCount: number } | null;
+  previous: {
+    name: string;
+    openCount: number;
+  } | null; /** 選んだスプリントのゴール(Wiki のスプリントページ)。無ければ ''。Wiki を読めなかったら null(計画 sprint-goal) */
+  goal: string | null;
 }
 
 export type Backlog = { kind: 'found'; pbis: BacklogRow[]; teamTasks: TeamTask[]; plan: Plan } | { kind: 'notConfigured' };

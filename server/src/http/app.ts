@@ -54,13 +54,13 @@ export function createApp(options: AppOptions): Hono {
   api.use('*', sessionGuard(options.sessionToken));
   api.get('/health', (c) => c.json({ status: 'ok', dataSource: options.dataSource }));
   api.route('/connection', connectionRoutes(options.connection, options.settings));
+  const log = options.log ?? ((line: string) => console.error(line));
   const today = options.today ?? (() => new Date().toLocaleDateString('sv-SE'));
   // どの API から保存しても、このアプリで保存した版を覚える(計画 external-changes-sync の D2)
   const { data, ownSaves } = recordOwnSaves(options.data);
   api.route('/sprint-board', sprintBoardRoutes(data, options.settings, today));
-  api.route('/backlog', backlogRoutes(data, options.settings, today));
+  api.route('/backlog', backlogRoutes(data, options.settings, today, log));
   api.route('/me', meRoutes(data, options.settings));
-  const log = options.log ?? ((line: string) => console.error(line));
   api.route('/tasks', taskRoutes(data, options.settings, log));
   api.route('/pbis', pbiRoutes(data, options.settings));
   api.route('/plan', planRoutes(data, options.settings, today, log));

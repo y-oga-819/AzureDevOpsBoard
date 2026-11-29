@@ -27,28 +27,36 @@ export type TextSave =
   | { kind: 'invalid'; reason: 'empty' }
   | { kind: 'invalid'; reason: 'tooLong'; maxLength: number }
   | { kind: 'conflict'; latest: string; rev: number | null; both: string | null; by: string | null }
+  /** サーバーが理由を返して受けなかった。message をそのまま出す(ゴールの「##」。計画 sprint-goal) */
+  | { kind: 'rejected'; message: string }
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
 
 /** タスクと PBI で違うところ(項目、送り先、読み取りへの入れ方、読み直す先) */
-export interface TextEditsOptions<F extends string> {
+/** K は書きかけを分けるキー(作業項目の番号。ゴールはスプリントの id。計画 sprint-goal) */
+export interface TextEditsOptions<F extends string, K extends string | number = number> {
   /** 項目の名前(知らせに使う)。並びがパネルの知らせの順 */
   labels: Record<F, string>;
   /** 比較パネルが残っている作業項目の知らせ(詳細を閉じたあと) */
   conflictReminder: string;
   /** 送れなかった(通信の失敗、DevOps の失敗)ときの知らせ */
   failureMessage: (err: unknown) => string;
-  send: (id: number, field: F, base: string, value: string) => Promise<TextSave>;
+  send: (id: K, field: F, base: string, value: string) => Promise<TextSave>;
   /** 送っている途中の読み取り(取り込みの読み直し)を止める。古い読み取りで、保存した内容を戻さないため(計画 external-changes-sync) */
-  cancelReads: (id: number) => Promise<void>;
+  cancelReads: (id: K) => Promise<void>;
   /** 読み取りに、保存できた値か DevOps の最新を入れる */
-  setServer: (id: number, field: F, value: string, rev: number | null) => void;
+  setServer: (id: K, field: F, value: string, rev: number | null) => void;
   /** 保存できた(一覧のタイトルを変えるために読み直すなど) */
-  onSaved: (id: number, field: F) => void;
+  onSaved: (id: K, field: F) => void;
   /** 作業項目が見つからなかった(消された、取り下げられた) */
-  onNotFound: (id: number) => void;
+  onNotFound: (id: K) => void;
   /** 接続設定が無い(画面を読み直すと接続設定へ移る) */
   onNotConfigured: () => void;
+  /**
+   * サーバーが受けたときの形にそろえる(ゴールは前後の空白を除く。計画 sprint-goal)。既定は何もしない。
+   * そろえた値が元にした値と同じなら、送らず、閉じるときの確認にも数えない
+   */
+  normalize?: (value: string) => string;
 }
 
 /** 12:06。保存できた時刻を PC の時刻の時:分で出す(計画 task-assignee の D8) */
@@ -58,14 +66,14 @@ export const clock = (date: Date) => `${String(date.getHours()).padStart(2, '0')
  * 書きかけと、作業項目ごとの保存の列(計画 task-text-autosave の D3、D4。PBI にも使う。計画 pbi-detail)。
  * 画面の枠の側に 1 つずつ持ち、詳細を閉じても、画面を移っても消さない。表示と送り方だけで、業務ルールは持たない
  */
-export class TextEdits<F extends string> {
-  private items = new Map<number, TextEditState<F>>();
-  private queues = new Map<number, Promise<void>>();
+export class TextEdits<F extends string, K extends string | number = number> {
+  private items = new Map<K, TextEditState<F>>();
+  private queues = new Map<K, Promise<void>>();
   private listeners = new Set<() => void>();
   private version = 0;
   private readonly empty: TextEditState<F> = { drafts: {}, conflicts: {}, error: null, pending: 0, savedAt: null };
 
-  constructor(private readonly options: TextEditsOptions<F>) {}
+  constructor(private readonly options: TextEditsOptions<F, K>) {}
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -73,7 +81,7 @@ export class TextEdits<F extends string> {
   };
   getVersion = () => this.version;
 
-  of(id: number): TextEditState<F> {
+  of(id: K): TextEditState<F> {
     return this.items.get(id) ?? this.empty;
   }
 
@@ -81,7 +89,7 @@ export class TextEdits<F extends string> {
   hasUnsaved(): boolean {
     for (const state of this.items.values()) {
       if (state.pending > 0) return true;
-      if (Object.values<Draft | undefined>(state.drafts).some((d) => d !== undefined && d.value !== d.base)) return true;
+      if (Object.values<Draft | undefined>(state.drafts).some((d) => d !== undefined && this.normalize(d.value) !== d.base)) return true;
     }
     return false;
   }
@@ -91,7 +99,7 @@ export class TextEdits<F extends string> {
   }
 
   /** 保存できなかった作業項目と知らせ。パネルが残っている作業項目も出す(詳細を閉じても気づけるように) */
-  errors(): { id: number; message: string }[] {
+  errors(): { id: K; message: string }[] {
     return [...this.items].flatMap(([id, s]) => {
       if (s.error !== null) return [{ id, message: s.error }];
       if (this.hasConflict(s)) return [{ id, message: this.options.conflictReminder }];
@@ -100,7 +108,7 @@ export class TextEdits<F extends string> {
   }
 
   /** 詳細に出すパネルの知らせ。パネルが無ければ null */
-  conflictMessage(id: number): string | null {
+  conflictMessage(id: K): string | null {
     const fields = (Object.keys(this.options.labels) as F[]).filter((f) => this.of(id).conflicts[f] !== undefined);
     if (fields.length === 0) return null;
     return `先に${fields.map((f) => this.options.labels[f]).join('と')}が変わっていました。競合のパネルで、残す内容を選んでください`;
@@ -110,7 +118,7 @@ export class TextEdits<F extends string> {
    * パネルで選んだ(計画 conflict-resolution)。どれを選んでも、元にした値は競合したときの最新にする。
    * 「両方を残して編集」は入力欄に入れるだけで、離れたときに送る。「自分の内容で上書き」はすぐ送る
    */
-  resolve(id: number, field: F, choice: ConflictChoice) {
+  resolve(id: K, field: F, choice: ConflictChoice) {
     const conflict = this.of(id).conflicts[field];
     if (conflict === undefined) return;
     const value = this.of(id).drafts[field]?.value;
@@ -131,15 +139,15 @@ export class TextEdits<F extends string> {
   }
 
   /** 入力した。読んだ値(serverValue)は、書き始めたときだけ元にした値になる */
-  edit(id: number, field: F, serverValue: string, value: string) {
+  edit(id: K, field: F, serverValue: string, value: string) {
     this.update(id, (s) => ({ ...s, drafts: { ...s.drafts, [field]: { base: s.drafts[field]?.base ?? serverValue, value } } }));
   }
 
   /** 入力欄から離れた。元にした値と違えば、その作業項目の保存の列に入れる(D2)。パネルがある間は何もしない */
-  leave(id: number, field: F) {
+  leave(id: K, field: F) {
     const draft = this.of(id).drafts[field];
     if (draft === undefined || this.of(id).conflicts[field] !== undefined) return;
-    if (draft.value === draft.base) {
+    if (this.normalize(draft.value) === draft.base) {
       this.setDraft(id, field, undefined);
       return;
     }
@@ -147,19 +155,35 @@ export class TextEdits<F extends string> {
     this.enqueue(id, () => this.saveText(id, field, value));
   }
 
+  /**
+   * 離れずに送る(ゴールの 3 秒止まったとき。計画 sprint-goal)。leave と違い、送るものが無くても入力欄の書きかけは消さない。
+   * パネルがある間は何もしない
+   */
+  saveNow(id: K, field: F) {
+    const draft = this.of(id).drafts[field];
+    if (draft === undefined || this.of(id).conflicts[field] !== undefined) return;
+    if (this.normalize(draft.value) === draft.base) return;
+    const value = draft.value;
+    this.enqueue(id, () => this.saveText(id, field, value));
+  }
+
+  private normalize(value: string): string {
+    return this.options.normalize === undefined ? value : this.options.normalize(value);
+  }
+
   /** 担当や状態を保存できた */
-  markSaved(id: number) {
+  markSaved(id: K) {
     this.update(id, (s) => ({ ...s, savedAt: clock(new Date()) }));
   }
 
   /** 作業項目の書きかけと知らせを捨てる(取り下げた PBI、一覧から消えた PBI。計画 pbi-detail の D5) */
-  discard(id: number) {
+  discard(id: K) {
     if (!this.items.has(id)) return;
     this.items.delete(id);
     this.notify();
   }
 
-  private enqueue(id: number, run: () => Promise<void>) {
+  private enqueue(id: K, run: () => Promise<void>) {
     this.update(id, (s) => ({ ...s, pending: s.pending + 1 }));
     const previous = this.queues.get(id) ?? Promise.resolve();
     // 先頭が失敗しても次を止めない(D3)
@@ -168,9 +192,9 @@ export class TextEdits<F extends string> {
   }
 
   /** 送る時点の元にした値で送る。前の保存の結果が元にした値になっている(D3)。パネルがある間は送らない(計画 conflict-resolution) */
-  private async saveText(id: number, field: F, value: string) {
+  private async saveText(id: K, field: F, value: string) {
     const base = this.of(id).drafts[field]?.base;
-    if (base === undefined || base === value || this.of(id).conflicts[field] !== undefined) return;
+    if (base === undefined || this.normalize(value) === base || this.of(id).conflicts[field] !== undefined) return;
     this.update(id, (s) => ({ ...s, error: null }));
     let result: TextSave;
     try {
@@ -184,9 +208,16 @@ export class TextEdits<F extends string> {
     switch (result.kind) {
       case 'saved': {
         this.options.setServer(id, field, result.value, result.rev);
-        // 保存中に続けて入力していれば、入力を残し、保存できた値を元にした値にする(D8)
+        // 保存中に続けて入力していれば、入力を残し、保存できた値を元にした値にする(D8)。
+        // そろえる関数があるとき、入力が送った値のままでもサーバーがそろえた値と違えば、打っている途中の入力を書き換えない(計画 sprint-goal)
         const now = this.of(id).drafts[field];
-        this.setDraft(id, field, now === undefined || now.value === value ? undefined : { base: result.value, value: now.value });
+        this.setDraft(
+          id,
+          field,
+          now === undefined || (now.value === value && (this.options.normalize === undefined || value === result.value))
+            ? undefined
+            : { base: result.value, value: now.value },
+        );
         this.update(id, (s) => ({ ...s, savedAt: clock(new Date()) }));
         this.options.onSaved(id, field);
         break;
@@ -207,6 +238,9 @@ export class TextEdits<F extends string> {
         this.update(id, (s) => ({ ...s, conflicts: { ...s.conflicts, [field]: conflict } }));
         break;
       }
+      case 'rejected':
+        this.setError(id, result.message);
+        break;
       case 'notFound':
         this.update(id, () => this.empty);
         this.options.onNotFound(id);
@@ -217,15 +251,15 @@ export class TextEdits<F extends string> {
     }
   }
 
-  private setDraft(id: number, field: F, draft: Draft | undefined) {
+  private setDraft(id: K, field: F, draft: Draft | undefined) {
     this.update(id, (s) => ({ ...s, drafts: { ...s.drafts, [field]: draft } }));
   }
 
-  private setError(id: number, error: string) {
+  private setError(id: K, error: string) {
     this.update(id, (s) => ({ ...s, error }));
   }
 
-  private update(id: number, change: (state: TextEditState<F>) => TextEditState<F>) {
+  private update(id: K, change: (state: TextEditState<F>) => TextEditState<F>) {
     this.items.set(id, change(this.of(id)));
     this.notify();
   }
