@@ -25,6 +25,11 @@ export interface TaskDetail {
   parent: { id: number; title: string | null } | null;
   /** メモ(DevOps の説明)。テキストとして扱い、画面は HTML として出さない(計画 task-text-autosave の D7) */
   memo: string;
+  /**
+   * 最後に変えた人と時刻(計画 external-change-notice)。by は表示名(読めなければ null)、byMe はそれが自分か(ID で比べる)、at は ISO 8601。
+   * 画面は開いている間の読み直しで、他の人の変更を「外部で更新」で知らせるのに使う
+   */
+  lastChange: { by: string | null; byMe: boolean; at: string };
 }
 
 export type TaskDetailView = { kind: 'found'; task: TaskDetail } | { kind: 'notFound' } | { kind: 'notConfigured' };
@@ -41,7 +46,8 @@ export type ChangeTitleResult =
   | { kind: 'invalidTitle'; reason: 'empty' }
   | { kind: 'invalidTitle'; reason: 'tooLong'; maxLength: number }
   /** 他の人が同じ項目を先に変えていた。何も保存していない */
-  | { kind: 'conflict'; latest: { rev: number; title: string } }
+  /** changedBy は最新を書いた人の表示名。読めないか、読む前にさらに変わったら null */
+  | { kind: 'conflict'; latest: { rev: number; title: string; changedBy: string | null } }
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
 
@@ -49,7 +55,7 @@ export type ChangeMemoResult =
   | { kind: 'saved'; task: { id: number; rev: number; memo: string } }
   | { kind: 'invalidMemo'; reason: 'tooLong'; maxLength: number }
   /** both は「両方を残して編集」の内容(計画 conflict-resolution) */
-  | { kind: 'conflict'; latest: { rev: number; memo: string }; both: string }
+  | { kind: 'conflict'; latest: { rev: number; memo: string; changedBy: string | null }; both: string }
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
 
@@ -73,13 +79,22 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
   const saveText = (id: number, base: string, mine: string, valueOf: (task: Task) => string, apply: (task: Task) => Task) =>
     saveField(data, id, (latest) => mergeField({ base, mine, latest: valueOf(latest) }), apply);
 
+  /**
+   * 競合した最新を書いた人の表示名。集約は変えた人を持たないので、クエリで読み直す(計画 external-change-notice)。
+   * 読み直すまでにさらに変わっていたら、競合した最新を書いた人ではないので null
+   */
+  const editorOf = async (latest: Task): Promise<string | null> => {
+    const found = await data.query.getTask(latest.id);
+    return found !== null && found.task.rev === latest.rev ? (found.changedBy?.displayName ?? null) : null;
+  };
+
   return {
     getDetail: (id: number): Promise<TaskDetailView> =>
       withSettings(async () => {
         const found = await data.query.getTask(id);
         if (found === null) return { kind: 'notFound' as const };
         const [me, { sprints }] = await Promise.all([data.query.whoAmI(), data.query.listSprints()]);
-        const { task, parent } = found;
+        const { task, parent, changedBy } = found;
         return {
           kind: 'found' as const,
           task: {
@@ -92,6 +107,7 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
             assignedToMe: Task.fromDto(task).isAssignedTo(me),
             parent: task.parentId === null ? null : { id: task.parentId, title: parent?.title ?? null },
             memo: task.description,
+            lastChange: { by: changedBy?.displayName ?? null, byMe: changedBy?.id === me.id, at: task.changedAt },
           },
         };
       }),
@@ -140,7 +156,10 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
           case 'saved':
             return { kind: 'saved' as const, task: { id: outcome.task.id, rev: outcome.task.rev, title: outcome.task.fields.title } };
           case 'conflict':
-            return { kind: 'conflict' as const, latest: { rev: outcome.latest.rev, title: outcome.latest.fields.title } };
+            return {
+              kind: 'conflict' as const,
+              latest: { rev: outcome.latest.rev, title: outcome.latest.fields.title, changedBy: await editorOf(outcome.latest) },
+            };
           case 'notFound':
             return outcome;
         }
@@ -165,7 +184,7 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
           case 'conflict':
             return {
               kind: 'conflict' as const,
-              latest: { rev: outcome.latest.rev, memo: outcome.latest.fields.description },
+              latest: { rev: outcome.latest.rev, memo: outcome.latest.fields.description, changedBy: await editorOf(outcome.latest) },
               both: keepBoth({ mine: check.memo, latest: outcome.latest.fields.description }),
             };
           case 'notFound':
