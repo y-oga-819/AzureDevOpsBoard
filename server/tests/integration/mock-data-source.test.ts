@@ -42,13 +42,13 @@ describe('モック版は取り下げたタスクを読み取りに返さない'
     expect({
       スプリント12に137: ids(スプリント12.tasks).includes(137),
       バックログの子に160: ids(バックログ.tasks).includes(160),
-      置き場に172: ids(バックログ.parkedTasks).includes(172),
+      チームタスクに172: ids(バックログ.teamTasks).includes(172),
       '#122の子タスク': ids(await data.query.listChildTasks(122)),
       '#172の詳細': await data.query.getTask(172),
     }).toEqual({
       スプリント12に137: false,
       バックログの子に160: false,
-      置き場に172: false,
+      チームタスクに172: false,
       '#122の子タスク': [135, 136],
       '#172の詳細': null,
     });

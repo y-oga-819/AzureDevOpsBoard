@@ -30,10 +30,10 @@ export interface BoardQuery {
    */
   listSprintWorkItems(iterationPath: string): Promise<{ tasks: TaskDto[]; parents: PbiDto[] }>;
   /**
-   * 完了・取り下げを除いた PBI を優先順に、その子タスク全部(スプリントの内と外。タスクの順)、タスク置き場(親が無くルートにあるタスク)。
+   * 完了・取り下げを除いた PBI を優先順に、その子タスク全部(スプリントの内と外。タスクの順)、未完了のチームタスク(親が無く、完了・取り下げでないタスク。スプリントの内と外)。
    * 取り下げたタスクは含めない(PBI の状態を listChildTasks と同じタスクで計算するため。計画 backlog-list)
    */
-  listBacklog(): Promise<{ pbis: PbiDto[]; tasks: TaskDto[]; parkedTasks: TaskDto[] }>;
+  listBacklog(): Promise<{ pbis: PbiDto[]; tasks: TaskDto[]; teamTasks: TaskDto[] }>;
   /** その PBI の子タスク全部(スプリントの内と外)。取り下げたタスクは含めない。PBI の状態とスプリントの計算に使う(計画 task-state) */
   listChildTasks(pbiId: number): Promise<TaskDto[]>;
   /**

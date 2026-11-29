@@ -1,4 +1,4 @@
-import { attachDecision, removeDecision } from '../../domain/work-item/parking.js';
+import { attachDecision, iterationAfterAttach, removeDecision } from '../../domain/work-item/parking.js';
 import { Task } from '../../domain/work-item/task.js';
 import type { SettingsStore } from '../../ports/connection.js';
 import { DataSourceError, type DataSource } from '../../ports/data-source.js';
@@ -8,8 +8,8 @@ export type AttachTaskResult =
   | { kind: 'saved'; task: { id: number } }
   /** タスクが無いか、取り下げてある */
   | { kind: 'notFound' }
-  /** 置き場にもう無い(他の人が別の PBI に付けたか、スプリントに入れた) */
-  | { kind: 'notParked' }
+  /** 未完了のチームタスクではもう無い(他の人が別の PBI に付けたか、完了にした) */
+  | { kind: 'notTeamTask' }
   /** PBI が無いか、完了か取り下げてある(一覧に無い PBI。完了の PBI に未完了のタスクを足すと、状態が黙って戻るため) */
   | { kind: 'parentNotFound' }
   /** スプリントがチームのスプリントに無い */
@@ -17,14 +17,14 @@ export type AttachTaskResult =
   | { kind: 'notConfigured' };
 
 /** notFound はタスクが無いとき。もう取り下げてあれば removed を返す(二重に届いたとき) */
-export type RemoveTaskResult = { kind: 'removed' } | { kind: 'notFound' } | { kind: 'notParked' } | { kind: 'notConfigured' };
+export type RemoveTaskResult = { kind: 'removed' } | { kind: 'notFound' } | { kind: 'notTeamTask' } | { kind: 'notConfigured' };
 
 /** 保存の直前に他の更新が入ったとき、読み直して確かめ直す回数(計画 task-parking の D6) */
 const SAVE_ATTEMPTS = 2;
 
 /**
- * タスク置き場のタスクを動かすユースケース(計画 task-parking)。
- * どちらの操作も、最新のタスクがまだ置き場にあるときだけ行う。画面で見たあとに他の人が動かしたタスクは、黙って変えない(D4)
+ * バックログ画面のチームタスクを動かすユースケース(計画 task-parking)。
+ * どちらの操作も、最新のタスクがまだ未完了のチームタスクのときだけ行う。画面で見たあとに他の人が動かしたタスクは、黙って変えない(D4)
  */
 export function createTaskParkingService(data: DataSource, settings: SettingsStore, log: (line: string) => void) {
   /**
@@ -45,7 +45,7 @@ export function createTaskParkingService(data: DataSource, settings: SettingsSto
   const configured = async () => (await settings.load()).kind === 'saved';
 
   return {
-    /** 置き場のタスクに親の PBI を付け、sprintId があればそのスプリントに入れる。付けたら親の PBI を書き戻す */
+    /** チームタスクに親の PBI を付ける。スプリント未設定なら sprintId のスプリントに入れる。付けたら親の PBI を書き戻す */
     attach: async (id: number, parentId: number, sprintId: string | null): Promise<AttachTaskResult> => {
       if (!(await configured())) return { kind: 'notConfigured' };
       try {
@@ -62,12 +62,12 @@ export function createTaskParkingService(data: DataSource, settings: SettingsSto
         const result = await saveLatest<AttachTaskResult>(
           id,
           (latest) => {
-            const decision = attachDecision(latest?.fields ?? null, parentId, rootPath);
+            const decision = attachDecision(latest?.fields ?? null, parentId);
             if (latest === null || decision.kind === 'notFound') return { kind: 'notFound' };
-            if (decision.kind === 'notParked') return { kind: 'notParked' };
+            if (decision.kind === 'notTeamTask') return { kind: 'notTeamTask' };
             // 二重に届いたときは、失敗に見せずに付けたと返す(D5)
             if (decision.kind === 'alreadyAttached') return { kind: 'saved', task: { id } };
-            return latest.attachTo(parentId).moveToIteration(iterationPath);
+            return latest.attachTo(parentId).moveToIteration(iterationAfterAttach(latest.fields.iterationPath, rootPath, iterationPath));
           },
           (saved) => ({ kind: 'saved', task: { id: saved.id } }),
         );
@@ -81,18 +81,17 @@ export function createTaskParkingService(data: DataSource, settings: SettingsSto
       }
     },
 
-    /** 置き場のタスクを取り下げる。親が無いので、書き戻す PBI は無い */
+    /** チームタスクを取り下げる。親が無いので、書き戻す PBI は無い */
     remove: async (id: number): Promise<RemoveTaskResult> => {
       if (!(await configured())) return { kind: 'notConfigured' };
       try {
-        const { rootPath } = await data.query.listSprints();
         return await saveLatest<RemoveTaskResult>(
           id,
           (latest) => {
-            const decision = removeDecision(latest?.fields ?? null, rootPath);
+            const decision = removeDecision(latest?.fields ?? null);
             if (latest === null || decision.kind === 'notFound') return { kind: 'notFound' };
             if (decision.kind === 'alreadyRemoved') return { kind: 'removed' };
-            if (decision.kind === 'notParked') return { kind: 'notParked' };
+            if (decision.kind === 'notTeamTask') return { kind: 'notTeamTask' };
             return latest.remove();
           },
           () => ({ kind: 'removed' }),

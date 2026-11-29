@@ -69,7 +69,7 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
         return {
           pbis: clone(open),
           tasks: clone(all.filter((t) => t.parentId !== null && openIds.has(t.parentId))),
-          parkedTasks: clone(all.filter((t) => t.parentId === null && t.iterationPath === seed.rootPath)),
+          teamTasks: clone(all.filter((t) => t.parentId === null && t.state !== 'done')),
         };
       },
       getTask: async (id) => {

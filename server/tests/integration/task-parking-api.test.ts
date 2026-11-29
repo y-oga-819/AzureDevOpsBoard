@@ -22,7 +22,11 @@ const ルート = 'スクラムアプリ';
 const スプリント12 = 'スクラムアプリ\\スプリント 12';
 
 type Row = { id: number; tasks: { id: number; title: string; state: string; sprint: { name: string } | null }[] };
-type Backlog = { kind: string; pbis: Row[]; parked: { id: number; title: string }[] };
+type Backlog = {
+  kind: string;
+  pbis: Row[];
+  teamTasks: { id: number; title: string; sprint: { name: string; isPlanning: boolean } | null }[];
+};
 
 /** モック版とアプリ。包むでデータソースの呼び出しに割り込める */
 function 準備({
@@ -59,29 +63,32 @@ const タスク = async (data: DataSource, id: number) => {
   return { rev: task.rev, parentId: task.fields.parentId, iterationPath: task.fields.iterationPath, state: task.fields.state };
 };
 
-describe('タスク置き場を読む', () => {
-  it('PARKING-API-1 バックログは、親が無くスプリントにも入っていないタスクを、置き場として id とタイトルだけで返す', async () => {
-    // why: PBI にしないが忘れたくない作業を、バックログ画面で見えるようにするため。rev などの内部の値は画面に出さない(CLAUDE.md)
+describe('バックログのチームタスクを読む', () => {
+  it('PARKING-API-1 バックログは、親が無い未完了のタスクを、チームタスクとして id とタイトルと入っているスプリントで返す', async () => {
+    // why: PBI にしないチームの作業を、スプリントに入っているものも含めてバックログ画面で見えるようにするため(プロダクトバックログに無い作業がスプリントにあることが分かるように。2026-11-29 Yuki)。完了した #140 は出さない。rev などの内部の値は画面に出さない(CLAUDE.md)
     const { 読む } = 準備();
     const backlog = await 読む();
-    expect(backlog.parked).toEqual([
-      { id: 170, title: 'READMEのセットアップ手順を直す' },
-      { id: 171, title: '開発用の証明書を更新する' },
-      { id: 172, title: 'Lintのルールを見直す' },
+    const s12 = { name: 'スプリント 12', isPlanning: true };
+    expect(backlog.teamTasks).toEqual([
+      { id: 141, title: 'PIM申請の手順をWikiに書く', sprint: s12 },
+      { id: 142, title: '依存ライブラリの脆弱性対応', sprint: s12 },
+      { id: 170, title: 'READMEのセットアップ手順を直す', sprint: null },
+      { id: 171, title: '開発用の証明書を更新する', sprint: null },
+      { id: 172, title: 'Lintのルールを見直す', sprint: null },
     ]);
   });
 
-  it('PARKING-API-2 親もスプリントも付けずにタスクを作ると、次に読んだ置き場の最後に出る', async () => {
-    // why: 置き場の入力欄は、タスクを作る API に親もスプリントも付けずに送る。それで置き場に入ることを確かめるため
+  it('PARKING-API-2 親もスプリントも付けずにタスクを作ると、次に読んだチームタスクの最後に出る', async () => {
+    // why: チームタスクの入力欄は、タスクを作る API に親もスプリントも付けずに送る。それでチームタスクに入ることを確かめるため
     const { 作る, 読む } = 準備();
     const res = await 作る({ title: 'ログの保存期間を決める', parentId: null, sprintId: null });
     const backlog = await 読む();
-    expect({ 結果: res.body.kind, 最後: backlog.parked.at(-1)?.title }).toEqual({ 結果: 'created', 最後: 'ログの保存期間を決める' });
+    expect({ 結果: res.body.kind, 最後: backlog.teamTasks.at(-1)?.title }).toEqual({ 結果: 'created', 最後: 'ログの保存期間を決める' });
   });
 });
 
-describe('置き場のタスクを PBI のタスクにする', () => {
-  it('PARKING-API-3 置き場のタスクに親を付けると、置き場から消えてその PBI のタスクとして未設定で出て、PBI の状態が書き戻される', async () => {
+describe('チームタスクを PBI のタスクにする', () => {
+  it('PARKING-API-3 スプリント未設定のチームタスクに親を付けると、チームタスクから消えてその PBI のタスクとして未設定で出て、PBI の状態が書き戻される', async () => {
     // why: リファインメントで「この作業はこの PBI のものだ」と分かったときに、番号やメモを残したまま PBI の作業にするため。タスクが入った PBI の状態(新規 → 未着手)も DevOps の上で正しくする
     const { data, 親を付ける, 読む } = 準備();
     const res = await 親を付ける(170, { parentId: 127, sprintId: null });
@@ -89,28 +96,44 @@ describe('置き場のタスクを PBI のタスクにする', () => {
     const pbi = must(backlog.pbis.find((r) => r.id === 127));
     expect({
       結果: res.body,
-      置き場: backlog.parked.map((t) => t.id),
+      チームタスク: backlog.teamTasks.map((t) => t.id),
       PBIのタスク: pbi.tasks.map((t) => [t.id, t.state, t.sprint]),
       タスク: await タスク(data, 170),
       PBIの保存された状態: must(await data.pbis.get(127)).fields.state,
     }).toEqual({
       結果: { kind: 'saved', task: { id: 170 } },
-      置き場: [171, 172],
+      チームタスク: [141, 142, 171, 172],
       PBIのタスク: [[170, 'todo', null]],
       タスク: { rev: 2, parentId: 127, iterationPath: ルート, state: 'todo' },
       PBIの保存された状態: 'approved',
     });
   });
 
-  it('PARKING-API-4 親を付けるときにスプリントを渡すと、そのスプリントに入る', async () => {
+  it('PARKING-API-4 スプリント未設定のチームタスクに、スプリントを渡して親を付けると、そのスプリントに入る', async () => {
     // why: 計画するスプリントに入っている PBI に移したタスクが、スプリントから漏れないようにするため(一覧のタスクの追加と同じ決まり)
     const { data, 親を付ける } = 準備();
     await 親を付ける(171, { parentId: 122, sprintId: sprintId(12) });
     expect(await タスク(data, 171)).toEqual({ rev: 2, parentId: 122, iterationPath: スプリント12, state: 'todo' });
   });
 
+  it('PARKING-API-19 スプリントに入っているチームタスクに親を付けると、そのスプリントのまま PBI のタスクになる', async () => {
+    // why: スプリントで進めている作業を PBI に移したときに、スプリントから黙って外さないため(2026-11-29 Yuki。計画 task-parking の D14)
+    const { data, 親を付ける, 読む } = 準備();
+    const res = await 親を付ける(142, { parentId: 127, sprintId: null });
+    const backlog = await 読む();
+    expect({
+      結果: res.body.kind,
+      タスク: await タスク(data, 142),
+      チームタスク: backlog.teamTasks.map((t) => t.id),
+    }).toEqual({
+      結果: 'saved',
+      タスク: { rev: 2, parentId: 127, iterationPath: スプリント12, state: 'todo' },
+      チームタスク: [141, 170, 171, 172],
+    });
+  });
+
   it('PARKING-API-5 タスクが無いか取り下げてあれば、見つからないと返す', async () => {
-    // why: 取り下げたタスクを置き場から PBI へ戻して、黙って生き返らせないため(計画 task-parking の D4)
+    // why: 取り下げたタスクを PBI へ移して、黙って生き返らせないため(計画 task-parking の D4)
     const { data, 親を付ける } = 準備();
     await data.tasks.save(must(await data.tasks.get(172)).remove());
     const 前 = await タスク(data, 172);
@@ -122,8 +145,8 @@ describe('置き場のタスクを PBI のタスクにする', () => {
   });
 
   it.each([
-    { id: 'PARKING-API-6 別の PBI の子になっていれば、置き場に無いと返す', 最新のタスク: 160, 結果: 'notParked' },
-    { id: 'PARKING-API-7 チームタスクとしてスプリントに入っていれば、置き場に無いと返す', 最新のタスク: 142, 結果: 'notParked' },
+    { id: 'PARKING-API-6 別の PBI の子になっていれば、チームタスクでないと返す', 最新のタスク: 160, 結果: 'notTeamTask' },
+    { id: 'PARKING-API-7 完了したチームタスクなら、チームタスクでないと返す', 最新のタスク: 140, 結果: 'notTeamTask' },
   ])('$id', async ({ 最新のタスク, 結果 }) => {
     // why: 画面で見たあとに他の人が動かしたタスクに、黙って親を付けないため(計画 task-parking の D4)
     const { data, 親を付ける } = 準備();
@@ -166,7 +189,7 @@ describe('置き場のタスクを PBI のタスクにする', () => {
   });
 
   it('PARKING-API-11 読んでから保存するまでに他の人がタイトルを変えても、親を付ける', async () => {
-    // why: タイトルなど別の項目の変更で、親を付ける操作を失敗させないため。読み直して置き場にあるかを確かめ直してから当て直す(計画 task-parking の D6)
+    // why: タイトルなど別の項目の変更で、親を付ける操作を失敗させないため。読み直して未完了のチームタスクかを確かめ直してから当て直す(計画 task-parking の D6)
     let 割り込んだ = false;
     const { data, 親を付ける } = 準備({
       包む: (d) => ({
@@ -193,15 +216,15 @@ describe('置き場のタスクを PBI のタスクにする', () => {
   });
 });
 
-describe('置き場のタスクを取り下げる', () => {
-  it('PARKING-API-12 置き場のタスクを取り下げると、DevOps で取り下げになり、置き場から消える', async () => {
-    // why: 要らなくなった作業を置き場から片付けるため。削除ではなく取り下げにして、DevOps の画面で戻せるようにする(計画 task-parking の Q1)
+describe('チームタスクを取り下げる', () => {
+  it('PARKING-API-12 チームタスクを取り下げると、DevOps で取り下げになり、チームタスクから消える', async () => {
+    // why: 要らなくなった作業をチームタスクから片付けるため。削除ではなく取り下げにして、DevOps の画面で戻せるようにする(計画 task-parking の Q1)
     const { data, 取り下げる, 読む } = 準備();
     const res = await 取り下げる(171);
     const backlog = await 読む();
-    expect({ 結果: res.body, 置き場: backlog.parked.map((t) => t.id), 状態: (await タスク(data, 171)).state }).toEqual({
+    expect({ 結果: res.body, チームタスク: backlog.teamTasks.map((t) => t.id), 状態: (await タスク(data, 171)).state }).toEqual({
       結果: { kind: 'removed' },
-      置き場: [170, 172],
+      チームタスク: [141, 142, 170, 172],
       状態: 'removed',
     });
   });
@@ -212,11 +235,11 @@ describe('置き場のタスクを取り下げる', () => {
     expect((await 取り下げる(999)).body.kind).toBe('notFound');
   });
 
-  it('PARKING-API-14 別の PBI の子になっていれば、取り下げずに置き場に無いと返す', async () => {
+  it('PARKING-API-14 別の PBI の子になっていれば、取り下げずにチームタスクでないと返す', async () => {
     // why: 画面で見たあとに他の人が PBI に付けたタスクを、黙って取り下げないため(計画 task-parking の D4)
     const { data, 取り下げる } = 準備();
     const res = await 取り下げる(160);
-    expect({ 結果: res.body.kind, 状態: (await タスク(data, 160)).state }).toEqual({ 結果: 'notParked', 状態: 'todo' });
+    expect({ 結果: res.body.kind, 状態: (await タスク(data, 160)).state }).toEqual({ 結果: 'notTeamTask', 状態: 'todo' });
   });
 
   it('PARKING-API-15 もう取り下げてあれば、何も保存せずに取り下げたと返す', async () => {
@@ -229,7 +252,7 @@ describe('置き場のタスクを取り下げる', () => {
   });
 });
 
-describe('タスク置き場の API の入口', () => {
+describe('チームタスクの API の入口', () => {
   it('PARKING-API-16 id や PBI やスプリントの形が誤っていれば、要求の誤りと返す', async () => {
     // why: 画面以外から届いた形の誤った値で、DevOps を読みにいかないため
     const { 親を付ける, 取り下げる } = 準備();

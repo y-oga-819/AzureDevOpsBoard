@@ -184,11 +184,11 @@ for (const { create } of allMethods) {
       expect({ pbis: pbis.map((p) => p.id), tasks: ids(tasks) }).toEqual({ pbis: [201, 204, 205], tasks: [301, 302, 305] });
     });
 
-    it('PORT-CONTRACT-4 バックログは、親が無くルートにあるタスクをタスク置き場として返す', async () => {
-      // why: 親が無くスプリントに入っているタスクはチームタスクで、置き場には出さないため
+    it('PORT-CONTRACT-4 バックログは、親が無い未完了のタスクを、スプリントの有無を問わずチームタスクとして返す', async () => {
+      // why: プロダクトバックログに無い作業がスプリントにあることを、バックログ画面で見えるようにするため(2026-11-29 Yuki)
       const ds = await create(seed, () => T1);
-      const { parkedTasks } = await ds.query.listBacklog();
-      expect(ids(parkedTasks)).toEqual([304]);
+      const { teamTasks } = await ds.query.listBacklog();
+      expect(ids(teamTasks)).toEqual([303, 304]);
     });
 
     it('PORT-CONTRACT-20 PBI の子タスクを、スプリントの内と外の両方から返す', async () => {
