@@ -6,6 +6,7 @@ import { fetchBacklog, type BacklogRow, type BacklogState } from '../api/backlog
 import type { TaskState } from '../api/sprint-board';
 import { AddTask } from './AddTask';
 import { failureMessage } from './load-failure';
+import { ParkingLot, ParkingNoticeBar, useParking, type Parking } from './ParkingLot';
 
 export const BACKLOG_QUERY = ['backlog'] as const;
 
@@ -15,7 +16,8 @@ const TASK_STATE_LABELS: Record<TaskState, string> = { todo: '未着手', inProg
 /**
  * バックログ画面(画面イメージのバックログ画面の左の一覧)。サーバーが返したリードモデルを出すだけにする。
  * 開いた PBI の中でタスクを追加できる(計画 backlog-task-add)。
- * 並べ替え(#13)、タスク置き場(#15)、右のペイン(#16、#17)は、作るストーリーまで出さない(計画 backlog-list の Q7)
+ * 一覧の下にタスク置き場を出し、置き場のタスクを PBI の行へドラッグできる(計画 task-parking)。
+ * 並べ替え(#13)、右のペイン(#16、#17)は、作るストーリーまで出さない(計画 backlog-list の Q7)
  */
 export function BacklogPage() {
   const query = useQuery({ queryKey: BACKLOG_QUERY, queryFn: fetchBacklog });
@@ -32,6 +34,8 @@ export function BacklogPage() {
       else next.add(id);
       return next;
     });
+  // 置き場のタスクを PBI に付けたら、その PBI を開く(計画 task-parking の D7)
+  const parking = useParking({ onChanged: reload, onAttached: (id) => setOpen((current) => new Set(current).add(id)) });
 
   if (query.isPending) {
     return (
@@ -71,6 +75,7 @@ export function BacklogPage() {
           {`#${gone} が見つかりません。DevOps で消されたか取り下げられた可能性があります`}
         </div>
       )}
+      <ParkingNoticeBar notice={parking.notice} />
       {backlog.pbis.length === 0 ? (
         <div className="notice is-info">未完了の PBI はありません</div>
       ) : (
@@ -91,11 +96,13 @@ export function BacklogPage() {
                 onToggle={() => toggle(pbi.id)}
                 onChanged={reload}
                 onGone={() => setGone(pbi.id)}
+                parking={parking}
               />
             ))}
           </ol>
         </div>
       )}
+      <ParkingLot tasks={backlog.parked} parking={parking} onChanged={reload} />
     </div>
   );
 }
@@ -106,16 +113,19 @@ function PbiRow({
   onToggle,
   onChanged,
   onGone,
+  parking,
 }: {
   pbi: BacklogRow;
   open: boolean;
   onToggle: () => void;
   onChanged: () => void;
   onGone: () => void;
+  parking: Parking;
 }) {
   const name = `#${pbi.id} ${pbi.title}`;
+  const { isOver, ...dropHandlers } = parking.dropTarget(pbi);
   return (
-    <li className="backlog-item" aria-label={name}>
+    <li className={isOver ? 'backlog-item is-drop-target' : 'backlog-item'} aria-label={name} {...dropHandlers}>
       <div className="backlog-row">
         <button
           type="button"
