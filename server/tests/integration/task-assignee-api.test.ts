@@ -129,7 +129,10 @@ describe('タスクの詳細を読む API', () => {
     const data = mockData();
     await 他の人が担当になる(data, 142);
     const text = JSON.stringify([(await 詳細を読む(data, 133)).body, (await 詳細を読む(data, 142)).body]);
-    expect({ dev1のID: text.includes('"id":"dev1"'), dev2のID: text.includes('"id":"dev2"') }).toEqual({ dev1のID: false, dev2のID: false });
+    expect({ dev1のID: text.includes('"id":"dev1"'), dev2のID: text.includes('"id":"dev2"') }).toEqual({
+      dev1のID: false,
+      dev2のID: false,
+    });
   });
 
   it('TASK-DETAIL-API-9 自分が誰かを読めなければ、DevOps の失敗として返す', async () => {
@@ -140,12 +143,60 @@ describe('タスクの詳細を読む API', () => {
 
 describe('担当を自分にする・外す API', () => {
   it.each([
-    { id: 'TASK-ASSIGN-API-1 担当が無いタスクを自分にすると、ログインしている人を担当にして保存し、新しい rev を返す', タスク: 142, 今の担当: null, 操作: 'me', 結果: 'saved', 保存後の担当: 'dev1', 保存後のrev: 2 },
-    { id: 'TASK-ASSIGN-API-2 他の人が担当のタスクも、自分にできる', タスク: 135, 今の担当: 'dev2', 操作: 'me', 結果: 'saved', 保存後の担当: 'dev1', 保存後のrev: 2 },
-    { id: 'TASK-ASSIGN-API-3 既に自分が担当なら、自分にしても何も保存しない', タスク: 133, 今の担当: 'dev1', 操作: 'me', 結果: 'saved', 保存後の担当: 'dev1', 保存後のrev: 1 },
-    { id: 'TASK-ASSIGN-API-4 自分の担当を外すと、担当を無しにして保存する', タスク: 133, 今の担当: 'dev1', 操作: null, 結果: 'saved', 保存後の担当: null, 保存後のrev: 2 },
-    { id: 'TASK-ASSIGN-API-5 他の人の担当は外さず、競合と返す', タスク: 135, 今の担当: 'dev2', 操作: null, 結果: 'conflict', 保存後の担当: 'dev2', 保存後のrev: 1 },
-    { id: 'TASK-ASSIGN-API-6 担当の無いタスクを外しても、何も保存しない', タスク: 142, 今の担当: null, 操作: null, 結果: 'saved', 保存後の担当: null, 保存後のrev: 1 },
+    {
+      id: 'TASK-ASSIGN-API-1 担当が無いタスクを自分にすると、ログインしている人を担当にして保存し、新しい rev を返す',
+      タスク: 142,
+      今の担当: null,
+      操作: 'me',
+      結果: 'saved',
+      保存後の担当: 'dev1',
+      保存後のrev: 2,
+    },
+    {
+      id: 'TASK-ASSIGN-API-2 他の人が担当のタスクも、自分にできる',
+      タスク: 135,
+      今の担当: 'dev2',
+      操作: 'me',
+      結果: 'saved',
+      保存後の担当: 'dev1',
+      保存後のrev: 2,
+    },
+    {
+      id: 'TASK-ASSIGN-API-3 既に自分が担当なら、自分にしても何も保存しない',
+      タスク: 133,
+      今の担当: 'dev1',
+      操作: 'me',
+      結果: 'saved',
+      保存後の担当: 'dev1',
+      保存後のrev: 1,
+    },
+    {
+      id: 'TASK-ASSIGN-API-4 自分の担当を外すと、担当を無しにして保存する',
+      タスク: 133,
+      今の担当: 'dev1',
+      操作: null,
+      結果: 'saved',
+      保存後の担当: null,
+      保存後のrev: 2,
+    },
+    {
+      id: 'TASK-ASSIGN-API-5 他の人の担当は外さず、競合と返す',
+      タスク: 135,
+      今の担当: 'dev2',
+      操作: null,
+      結果: 'conflict',
+      保存後の担当: 'dev2',
+      保存後のrev: 1,
+    },
+    {
+      id: 'TASK-ASSIGN-API-6 担当の無いタスクを外しても、何も保存しない',
+      タスク: 142,
+      今の担当: null,
+      操作: null,
+      結果: 'saved',
+      保存後の担当: null,
+      保存後のrev: 1,
+    },
   ])('$id', async ({ タスク: id, 今の担当, 操作, 結果, 保存後の担当, 保存後のrev }) => {
     // why: 担当は自分にするか、自分の担当を外すかだけにする。他人への割り当ては writer の権限の外で、他の人の担当を外すのも同じ扱いにする(計画 task-assignee の D11)
     const data = mockData();

@@ -9,10 +9,7 @@ test.describe('タスク詳細で担当を自分にする', () => {
     await drawer.getByRole('button', { name: '自分にする' }).click();
     await expect(drawer.getByRole('button', { name: '外す' })).toBeVisible();
     await page.reload();
-    const card = page
-      .getByRole('region', { name: 'チームタスク(PBIなし)' })
-      .getByRole('listitem')
-      .filter({ hasText: '#142 ' });
+    const card = page.getByRole('region', { name: 'チームタスク(PBIなし)' }).getByRole('listitem').filter({ hasText: '#142 ' });
     await expect(card).toContainText('dev1');
   });
 });

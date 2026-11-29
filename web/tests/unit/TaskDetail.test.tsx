@@ -96,7 +96,16 @@ afterEach(() => {
 describe('タスク詳細を開く', () => {
   it('TASK-DETAIL-SCREEN-1 カンバンのカードのタスク名を押すと、タスク詳細が開き、番号、タイトル、状態、スプリント、担当、親 PBI が出る', async () => {
     // why: デイリースクラムで、タスクを開いて誰の担当か、どの PBI のタスクかを、DevOps に切り替えずに確かめるため(計画 task-assignee)
-    開く({ 'GET /api/tasks/133': 詳細({ id: 133, rev: 3, title: 'ACSでアサーションを検証する', state: 'inProgress', assignee: { displayName: 'dev1' }, assignedToMe: true }) });
+    開く({
+      'GET /api/tasks/133': 詳細({
+        id: 133,
+        rev: 3,
+        title: 'ACSでアサーションを検証する',
+        state: 'inProgress',
+        assignee: { displayName: 'dev1' },
+        assignedToMe: true,
+      }),
+    });
     await 準備();
     const drawer = await 詳細を開く('#133 ACSでアサーションを検証する');
     await 読み終わる(drawer);
@@ -181,7 +190,9 @@ describe('タスク詳細を開く', () => {
     開く({ 'GET /api/tasks/134': { status: 502, body: { error: 'unavailable' } } });
     await 準備();
     const drawer = await 詳細を開く('#134 ログイン失敗時のエラー画面');
-    expect(await within(drawer).findByRole('alert')).toHaveTextContent('DevOps に接続できません。ネットワークを確かめてから画面を開き直してください');
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent(
+      'DevOps に接続できません。ネットワークを確かめてから画面を開き直してください',
+    );
   });
 });
 
@@ -226,7 +237,10 @@ describe('タスク詳細で担当を自分にする・外す', () => {
     // why: 自分ではやらないと決めたタスクを、DevOps に切り替えずに手放せるようにするため
     開く({
       'GET /api/tasks/134': 詳細({ assignee: { displayName: 'dev1' }, assignedToMe: true }),
-      'PATCH /api/tasks/134/assignee': { status: 200, body: { kind: 'saved', task: { id: 134, rev: 5, assignee: null, assignedToMe: false } } },
+      'PATCH /api/tasks/134/assignee': {
+        status: 200,
+        body: { kind: 'saved', task: { id: 134, rev: 5, assignee: null, assignedToMe: false } },
+      },
     });
     await 準備();
     const drawer = await 詳細を開く('#134 ログイン失敗時のエラー画面');
