@@ -75,43 +75,136 @@ const 割り込む = (data: DataSource, times: number, 他の人の変更?: (n: 
 };
 
 describe('タスクの状態を変える API', () => {
-  it('TASK-STATE-API-1 rev が合えば状態だけを保存し、新しい rev を返す', async () => {
+  it('TASK-STATE-API-1 画面で見た状態から変えると、状態だけを保存し、新しい rev を返す', async () => {
     // why: デイリースクラムでカードを動かした結果を DevOps に残し、他の項目(題名など)は送らないため(ADR-0009)
     const data = mockData();
-    const res = await 状態を変える(data, 134, { rev: 1, state: 'inProgress' });
+    const res = await 状態を変える(data, 134, { base: 'todo', state: 'inProgress' });
     expect({ res, 保存後: await タスク(data, 134) }).toEqual({
       res: { status: 200, body: { kind: 'saved', task: { id: 134, rev: 2, state: 'inProgress' } } },
       保存後: { rev: 2, state: 'inProgress', title: 'ログイン失敗時のエラー画面' },
     });
   });
 
-  it('TASK-STATE-API-2 画面が読んだ後に他の更新が入っていれば、何も保存せずに競合と返す', async () => {
-    // why: 他の人や AI の変更を、古い画面の操作で黙って上書きしないため(ADR-0009)
+  it('TASK-STATE-API-2 他の人が先に状態を変えていたら、何も保存せずに競合と最新の状態を返す', async () => {
+    // why: 他の人や AI の変更を、古い画面の操作で黙って上書きしないため。何に変わっていたかを画面で知らせるため(ADR-0009、計画 conflict-resolution)
     const data = mockData();
     await 他の人が完了にする(data, 134);
-    const res = await 状態を変える(data, 134, { rev: 1, state: 'inProgress' });
+    const res = await 状態を変える(data, 134, { base: 'todo', state: 'inProgress' });
     expect({ res, 保存後: await タスク(data, 134) }).toEqual({
-      res: { status: 200, body: { kind: 'conflict' } },
+      res: { status: 200, body: { kind: 'conflict', latest: { state: 'done' } } },
       保存後: { rev: 2, state: 'done', title: 'ログイン失敗時のエラー画面' },
+    });
+  });
+
+  it('TASK-STATE-API-18 画面で見た後に他の人が別の項目を変えていたら、状態だけを当てる', async () => {
+    // why: 他の人がメモやタイトルを変えただけで、カードの移動をやり直させないため(ADR-0009)
+    const data = mockData();
+    await data.tasks.save(must(await data.tasks.get(134)).rename('他の人が変えたタイトル'));
+    const res = await 状態を変える(data, 134, { base: 'todo', state: 'inProgress' });
+    expect({ res, 保存後: await タスク(data, 134) }).toEqual({
+      res: { status: 200, body: { kind: 'saved', task: { id: 134, rev: 3, state: 'inProgress' } } },
+      保存後: { rev: 3, state: 'inProgress', title: '他の人が変えたタイトル' },
+    });
+  });
+
+  it('TASK-STATE-API-19 保存の直前に他の人が変えたら、比べ直して、状態なら競合、別の項目なら当てる', async () => {
+    // why: 最新を読んでから保存するまでの間の変更も、上書きせずに比べ直すため(保存は rev 付きで送る)
+    const 割り込ませる = (data: DataSource, 他の人の変更: (id: number) => Promise<void>): DataSource => {
+      let left = 1;
+      return {
+        ...data,
+        tasks: {
+          ...data.tasks,
+          save: async (task) => {
+            if (left > 0) {
+              left -= 1;
+              await 他の人の変更(task.id);
+            }
+            return data.tasks.save(task);
+          },
+        },
+      };
+    };
+    const 状態 = mockData();
+    const タイトル = mockData();
+    const 状態のとき = await 状態を変える(
+      割り込ませる(状態, (id) => 他の人が完了にする(状態, id)),
+      134,
+      { base: 'todo', state: 'inProgress' },
+    );
+    const タイトルのとき = await 状態を変える(
+      割り込ませる(タイトル, async (id) => {
+        await タイトル.tasks.save(must(await タイトル.tasks.get(id)).rename('他の人が変えたタイトル'));
+      }),
+      134,
+      { base: 'todo', state: 'inProgress' },
+    );
+    expect({
+      状態のとき: { res: 状態のとき, 保存後: await タスク(状態, 134) },
+      タイトルのとき: { res: タイトルのとき, 保存後: await タスク(タイトル, 134) },
+    }).toEqual({
+      状態のとき: {
+        res: { status: 200, body: { kind: 'conflict', latest: { state: 'done' } } },
+        保存後: { rev: 2, state: 'done', title: 'ログイン失敗時のエラー画面' },
+      },
+      タイトルのとき: {
+        res: { status: 200, body: { kind: 'saved', task: { id: 134, rev: 3, state: 'inProgress' } } },
+        保存後: { rev: 3, state: 'inProgress', title: '他の人が変えたタイトル' },
+      },
+    });
+  });
+
+  it('TASK-STATE-API-20 他の人が先に同じ状態にしていたら、タスクは保存せずに保存できたと返し、親の PBI は計算し直して書き戻す', async () => {
+    // why: 同じ値を書いても DevOps の履歴が増えるだけなので送らないため。他の人が DevOps の画面で変えた場合は PBI がまだ書き戻されていないので、計算し直す(計画 conflict-resolution)
+    const data = mockData();
+    await 他の人が完了にする(data, 133);
+    await 他の人が完了にする(data, 134);
+    const res = await 状態を変える(data, 134, { base: 'todo', state: 'done' });
+    expect({ res, 保存後: await タスク(data, 134), PBI: await PBI(data, 121) }).toEqual({
+      res: { status: 200, body: { kind: 'saved', task: { id: 134, rev: 2, state: 'done' } } },
+      保存後: { rev: 2, state: 'done', title: 'ログイン失敗時のエラー画面' },
+      PBI: { rev: 2, state: 'done', title: 'SAMLでログインできる', iterationPath: 'スクラムアプリ\\スプリント 12' },
+    });
+  });
+
+  it('TASK-STATE-API-21 保存の直前の他の更新が続き、比べ直しても状態は変わっていなければ、DevOps の失敗として返す', async () => {
+    // why: 状態は変わっていないのに「先に変わっていた」と知らせると事実と違うため。混み合っているので少し待ってもらう
+    const data = mockData();
+    let n = 0;
+    const 割り込み続ける: DataSource = {
+      ...data,
+      tasks: {
+        ...data.tasks,
+        save: async (task) => {
+          n += 1;
+          await data.tasks.save(must(await data.tasks.get(task.id)).rename(`他の人が変えたタイトル ${n}`));
+          return data.tasks.save(task);
+        },
+      },
+    };
+    const res = await 状態を変える(割り込み続ける, 134, { base: 'todo', state: 'inProgress' });
+    expect({ res, 保存後: await タスク(data, 134) }).toEqual({
+      res: { status: 502, body: { error: 'unavailable' } },
+      保存後: { rev: 3, state: 'todo', title: '他の人が変えたタイトル 2' },
     });
   });
 
   it('TASK-STATE-API-3 タスクが無ければ、無いと返す', async () => {
     // why: DevOps で消されたタスクのカードを動かしたときに、エラーではなく、画面を読み直すよう伝えるため
-    expect(await 状態を変える(mockData(), 9999, { rev: 1, state: 'done' })).toEqual({ status: 200, body: { kind: 'notFound' } });
+    expect(await 状態を変える(mockData(), 9999, { base: 'todo', state: 'done' })).toEqual({ status: 200, body: { kind: 'notFound' } });
   });
 
   it('TASK-STATE-API-4 要求の形が違えば拒否する', async () => {
     // why: 画面以外から来た形の違う要求で、知らない状態や壊れた値を保存しないため
     const data = mockData();
     const results = await Promise.all([
-      状態を変える(data, 'abc', { rev: 1, state: 'done' }),
+      状態を変える(data, 'abc', { base: 'todo', state: 'done' }),
       状態を変える(data, 134, { state: 'done' }),
-      状態を変える(data, 134, { rev: 1, state: 'removed' }),
+      状態を変える(data, 134, { base: 'todo', state: 'removed' }),
       状態を変える(data, 134, 'done'),
-      状態を変える(data, 134, { rev: -1, state: 'done' }),
-      状態を変える(data, 134, { rev: 1.5, state: 'done' }),
-      状態を変える(data, '-134', { rev: 1, state: 'done' }),
+      状態を変える(data, 134, { base: 'removed', state: 'done' }),
+      状態を変える(data, 134, { rev: 1, state: 'done' }),
+      状態を変える(data, '-134', { base: 'todo', state: 'done' }),
     ]);
     expect({ results, 保存後: await タスク(data, 134) }).toEqual({
       results: Array(7).fill({ status: 400, body: { error: 'invalidRequest' } }),
@@ -121,13 +214,16 @@ describe('タスクの状態を変える API', () => {
 
   it('TASK-STATE-API-5 接続設定が無ければ、設定が無いと返す', async () => {
     // why: 接続設定が無いまま書き込まないため。スプリント画面の API と同じ扱いにする
-    expect(await 状態を変える(mockData(), 134, { rev: 1, state: 'done' }, null)).toEqual({ status: 200, body: { kind: 'notConfigured' } });
+    expect(await 状態を変える(mockData(), 134, { base: 'todo', state: 'done' }, null)).toEqual({
+      status: 200,
+      body: { kind: 'notConfigured' },
+    });
   });
 
   it('TASK-STATE-API-6 状態が変わらなければ何も保存しない', async () => {
     // why: 同じ列に落としたなど、変わらない操作で DevOps の履歴を増やさないため
     const data = mockData();
-    const res = await 状態を変える(data, 134, { rev: 1, state: 'todo' });
+    const res = await 状態を変える(data, 134, { base: 'todo', state: 'todo' });
     expect({ res, 保存後: await タスク(data, 134) }).toEqual({
       res: { status: 200, body: { kind: 'saved', task: { id: 134, rev: 1, state: 'todo' } } },
       保存後: { rev: 1, state: 'todo', title: 'ログイン失敗時のエラー画面' },
@@ -140,7 +236,7 @@ describe('タスクの状態を変えたら、親の PBI の状態とスプリ�
     // why: DevOps の画面や AI が見る PBI の状態を、タスクとずらさないため(データ設計書の「PBI の状態」)
     const data = mockData();
     await 他の人が完了にする(data, 133);
-    await 状態を変える(data, 134, { rev: 1, state: 'done' });
+    await 状態を変える(data, 134, { base: 'todo', state: 'done' });
     expect(await PBI(data, 121)).toEqual({
       rev: 2,
       state: 'done',
@@ -152,7 +248,7 @@ describe('タスクの状態を変えたら、親の PBI の状態とスプリ�
   it('TASK-STATE-API-8 親の PBI の状態とスプリントが変わらなければ、書き戻さない', async () => {
     // why: 値が同じ書き込みで、DevOps の履歴と呼び出しを増やさないため
     const data = mockData();
-    await 状態を変える(data, 134, { rev: 1, state: 'inProgress' });
+    await 状態を変える(data, 134, { base: 'todo', state: 'inProgress' });
     expect(await PBI(data, 121)).toEqual({
       rev: 1,
       state: 'committed',
@@ -166,7 +262,7 @@ describe('タスクの状態を変えたら、親の PBI の状態とスプリ�
     const data = mockData();
     await 他の人が完了にする(data, 133);
     const { wrapped, saves } = 割り込む(data, 1);
-    const res = await 状態を変える(wrapped, 134, { rev: 1, state: 'done' });
+    const res = await 状態を変える(wrapped, 134, { base: 'todo', state: 'done' });
     expect({ 結果: (res.body as { kind: string }).kind, PBI: await PBI(data, 121), 保存の回数: saves.count }).toEqual({
       結果: 'saved',
       PBI: { rev: 3, state: 'done', title: '他の人が変えた題名 1', iterationPath: 'スクラムアプリ\\スプリント 12' },
@@ -179,7 +275,7 @@ describe('タスクの状態を変えたら、親の PBI の状態とスプリ�
     const data = mockData();
     await 他の人が完了にする(data, 133);
     const { wrapped, saves } = 割り込む(data, 2);
-    const res = await 状態を変える(wrapped, 134, { rev: 1, state: 'done' });
+    const res = await 状態を変える(wrapped, 134, { base: 'todo', state: 'done' });
     expect({ res, PBI: await PBI(data, 121), 保存の回数: saves.count }).toEqual({
       res: { status: 200, body: { kind: 'saved', task: { id: 134, rev: 2, state: 'done' } } },
       PBI: { rev: 3, state: 'committed', title: '他の人が変えた題名 2', iterationPath: 'スクラムアプリ\\スプリント 12' },
@@ -199,7 +295,7 @@ describe('タスクの状態を変えたら、親の PBI の状態とスプリ�
         },
       },
     };
-    expect(await 状態を変える(読めない, 134, { rev: 1, state: 'done' })).toEqual({
+    expect(await 状態を変える(読めない, 134, { base: 'todo', state: 'done' })).toEqual({
       status: 200,
       body: { kind: 'saved', task: { id: 134, rev: 2, state: 'done' } },
     });
@@ -210,7 +306,7 @@ describe('タスクの状態を変えたら、親の PBI の状態とスプリ�
     const data = mockData();
     await data.pbis.save(must(await data.pbis.get(121)).remove());
     await 他の人が完了にする(data, 133);
-    await 状態を変える(data, 134, { rev: 1, state: 'done' });
+    await 状態を変える(data, 134, { base: 'todo', state: 'done' });
     expect(await PBI(data, 121)).toEqual({
       rev: 2,
       state: 'removed',
@@ -222,7 +318,7 @@ describe('タスクの状態を変えたら、親の PBI の状態とスプリ�
   it('TASK-STATE-API-13 チームタスクの状態を変えても、どの PBI にも書き戻さない', async () => {
     // why: 親の無いタスクは、どの PBI の状態にも関係しないため
     const { wrapped, saves } = 割り込む(mockData(), 0);
-    const res = await 状態を変える(wrapped, 142, { rev: 1, state: 'done' });
+    const res = await 状態を変える(wrapped, 142, { base: 'todo', state: 'done' });
     expect({ res, 保存の回数: saves.count }).toEqual({
       res: { status: 200, body: { kind: 'saved', task: { id: 142, rev: 2, state: 'done' } } },
       保存の回数: 0,
@@ -236,7 +332,7 @@ describe('タスクの状態を変えたら、親の PBI の状態とスプリ�
     const { wrapped, saves } = 割り込む(data, 1, async () => {
       await data.pbis.save(must(await data.pbis.get(121)).applyComputed({ state: 'done', iterationPath: 'スクラムアプリ\\スプリント 12' }));
     });
-    await 状態を変える(wrapped, 134, { rev: 1, state: 'done' });
+    await 状態を変える(wrapped, 134, { base: 'todo', state: 'done' });
     expect({ PBI: await PBI(data, 121), 保存の回数: saves.count }).toEqual({
       PBI: { rev: 2, state: 'done', title: 'SAMLでログインできる', iterationPath: 'スクラムアプリ\\スプリント 12' },
       保存の回数: 1,
@@ -252,7 +348,7 @@ describe('タスクの状態を変えたら、親の PBI の状態とスプリ�
       await data.tasks.save(must(await data.tasks.get(133)).changeState('inProgress'));
       await data.pbis.save(must(await data.pbis.get(121)).rename('他の人が変えた題名'));
     });
-    await 状態を変える(wrapped, 134, { rev: 1, state: 'done' });
+    await 状態を変える(wrapped, 134, { base: 'todo', state: 'done' });
     expect({ PBI: await PBI(data, 121), 保存の回数: saves.count }).toEqual({
       PBI: { rev: 2, state: 'committed', title: '他の人が変えた題名', iterationPath: 'スクラムアプリ\\スプリント 12' },
       保存の回数: 1,
@@ -263,7 +359,7 @@ describe('タスクの状態を変えたら、親の PBI の状態とスプリ�
     // why: DevOps の画面で PBI のスプリントが変えられていても、タスクを動かしたときにタスクから決めた値に戻すため。題名や説明は送らない(ADR-0009)
     const data = mockData();
     await data.pbis.save(must(await data.pbis.get(122)).applyComputed({ state: 'committed', iterationPath: 'スクラムアプリ' }));
-    await 状態を変える(data, 136, { rev: 1, state: 'inProgress' });
+    await 状態を変える(data, 136, { base: 'todo', state: 'inProgress' });
     const pbi = must(await data.pbis.get(122));
     expect({ rev: pbi.rev, ...pbi.fields }).toEqual({
       rev: 3,
@@ -281,7 +377,12 @@ describe('タスクの状態を変える API は状態だけを受け取る', ()
   it('TASK-STATE-API-17 状態のほかに担当などを送っても、状態だけを変える', async () => {
     // why: 状態を変える API で、他人への割り当てのような許していない変更を受け付けないため(ADR-0011)
     const data = mockData();
-    await 状態を変える(data, 134, { rev: 1, state: 'inProgress', assignedTo: { id: 'dev2', displayName: 'dev2' }, title: '書き換え' });
+    await 状態を変える(data, 134, {
+      base: 'todo',
+      state: 'inProgress',
+      assignedTo: { id: 'dev2', displayName: 'dev2' },
+      title: '書き換え',
+    });
     const task = must(await data.tasks.get(134));
     expect({ state: task.fields.state, assignedTo: task.fields.assignedTo, title: task.fields.title }).toEqual({
       state: 'inProgress',
