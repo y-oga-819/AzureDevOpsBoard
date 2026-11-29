@@ -9,7 +9,7 @@ import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
 import type { DataSource } from '../../src/ports/data-source.js';
 import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
-import { sampleSeed } from '../../src/ports/mock/sample-seed.js';
+import { sampleSeed, sprintId } from '../../src/ports/mock/sample-seed.js';
 import type { DataSourceSeed } from '../../src/ports/seed.js';
 import { FakeAz } from '../support/fake-az.js';
 import { startFakeDevOps } from '../support/fake-devops.js';
@@ -34,7 +34,8 @@ async function getSprintBoard(
     settings = チームAの設定,
     settingsStore = createMemorySettingsStore(settings),
     today = TODAY,
-  }: { settings?: ConnectionSettings | null; settingsStore?: SettingsStore; today?: string } = {},
+    sprint,
+  }: { settings?: ConnectionSettings | null; settingsStore?: SettingsStore; today?: string; sprint?: string } = {},
 ) {
   const app = createApp({
     port: PORT,
@@ -47,7 +48,8 @@ async function getSprintBoard(
     today: () => today,
     log: () => {},
   });
-  const res = await app.request('/api/sprint-board', { headers });
+  const path = sprint === undefined ? '/api/sprint-board' : `/api/sprint-board?sprint=${encodeURIComponent(sprint)}`;
+  const res = await app.request(path, { headers });
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
 
@@ -127,6 +129,8 @@ describe('スプリント画面の API', () => {
         kind: 'noCurrentSprint',
         today: '2027-06-01',
         reason: { kind: 'ended', last: { name: 'スプリント 13', startDate: '2026-12-09', finishDate: '2026-12-22' } },
+        previous: { id: sprintId(13) },
+        next: null,
       },
     });
   });
@@ -155,5 +159,64 @@ describe('スプリント画面の API', () => {
     // why: 壊れた設定のファイルでも、エラーの画面ではなく接続設定の画面へ案内し、保存し直してもらうため(計画の D9)
     const 読めない: SettingsStore = { load: async () => ({ kind: 'unreadable' }), save: async () => {} };
     expect(await getSprintBoard(mockData(), { settingsStore: 読めない })).toEqual({ status: 200, body: { kind: 'notConfigured' } });
+  });
+});
+
+describe('スプリント画面の API で前後のスプリントへ移る', () => {
+  /** スプリントの名前と、前後と、今日のスプリントか */
+  const 見出しと前後 = (body: Record<string, unknown>) => ({
+    kind: body.kind,
+    name: (body.sprint as { name: string } | undefined)?.name,
+    previous: body.previous,
+    next: body.next,
+    isCurrent: body.isCurrent,
+  });
+
+  it('SPRINT-BOARD-API-8 前のスプリントを指定すると、そのスプリントの中身と前後を返し、今日のスプリントではなく今日の線も無いと返す', async () => {
+    // why: 終わったスプリントを振り返るときに、そのスプリントのゴールと進捗を同じ画面で見られるようにするため(計画 sprint-navigation の D8、D10)
+    const { status, body } = await getSprintBoard(mockData(), { sprint: sprintId(11) });
+    expect({ status, ...見出しと前後(body), todayRatio: (body.progress as { todayRatio: number | null }).todayRatio }).toEqual({
+      status: 200,
+      kind: 'found',
+      name: 'スプリント 11',
+      previous: null,
+      next: { id: sprintId(12) },
+      isCurrent: false,
+      todayRatio: null,
+    });
+  });
+
+  it('SPRINT-BOARD-API-9 指定しなければ、今日を含むスプリントの前後と、今日のスプリントだと返す', async () => {
+    // why: 開いた直後の今日のスプリントからも、前後のスプリントへ移れるようにするため
+    const { body } = await getSprintBoard(mockData());
+    expect(見出しと前後(body)).toEqual({
+      kind: 'found',
+      name: 'スプリント 12',
+      previous: { id: sprintId(11) },
+      next: { id: sprintId(13) },
+      isCurrent: true,
+    });
+  });
+
+  it('SPRINT-BOARD-API-10 今日を含むスプリントを指定すると、今日のスプリントだと返す', async () => {
+    // why: 前に移ってから次で今日のスプリントに戻ったときに、「今日のスプリントへ」を消せるようにするため(計画の D8)
+    const { body } = await getSprintBoard(mockData(), { sprint: sprintId(12) });
+    expect(見出しと前後(body)).toEqual({
+      kind: 'found',
+      name: 'スプリント 12',
+      previous: { id: sprintId(11) },
+      next: { id: sprintId(13) },
+      isCurrent: true,
+    });
+  });
+
+  it('SPRINT-BOARD-API-11 一覧に無いスプリントを指定すると、見つからないと返す', async () => {
+    // why: 見ている間に DevOps でスプリントが消されても、エラーではなく案内を出せるようにするため(計画の D5)
+    expect(await getSprintBoard(mockData(), { sprint: sprintId(99) })).toEqual({ status: 200, body: { kind: 'sprintNotFound' } });
+  });
+
+  it('SPRINT-BOARD-API-12 スプリントの指定が空なら、指定しないときと同じに返す', async () => {
+    // why: 指定の無い要求と空の指定で、違う画面を出さないため(計画の D9)
+    expect(await getSprintBoard(mockData(), { sprint: '' })).toEqual(await getSprintBoard(mockData()));
   });
 });
