@@ -62,7 +62,8 @@ const ME_QUERY = ['me'] as const;
  */
 function MeAvatar() {
   const query = useQuery({ queryKey: ME_QUERY, queryFn: fetchMe });
-  if (query.data?.kind !== 'found') return null;
+  // 読み直しに失敗したときに前の値を残さない(計画 header-me の D4)
+  if (query.isError || query.data?.kind !== 'found') return null;
   const { displayName } = query.data;
   const text = initials(displayName);
   if (text === '') return null;
@@ -79,7 +80,8 @@ function ConnectRoute() {
   const queryClient = useQueryClient();
   const onSaved = () => {
     queryClient.removeQueries({ queryKey: SPRINT_BOARD_QUERY });
-    void queryClient.invalidateQueries({ queryKey: ME_QUERY });
+    // ヘッダーは付いたままなので、前の値を捨てて取り直す(計画 header-me の D4)
+    void queryClient.resetQueries({ queryKey: ME_QUERY });
     void navigate('/');
   };
   return <ConnectPage onSaved={onSaved} />;
