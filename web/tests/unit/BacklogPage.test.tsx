@@ -59,7 +59,9 @@ describe('バックログ画面の一覧', () => {
     開く();
     await 一覧();
     const badges = within(行('#122 案件一覧を表示できる')).getAllByRole('img');
-    expect(badges.map((b) => [b.textContent, b.getAttribute('aria-label'), b.getAttribute('title'), b.classList.contains('is-planning')])).toEqual([
+    expect(
+      badges.map((b) => [b.textContent, b.getAttribute('aria-label'), b.getAttribute('title'), b.classList.contains('is-planning')]),
+    ).toEqual([
       ['11', 'スプリント 11', 'スプリント 11', false],
       ['12', 'スプリント 12(計画するスプリント)', 'スプリント 12', true],
     ]);
@@ -69,7 +71,10 @@ describe('バックログ画面の一覧', () => {
     // why: リファインメントで PBI の中のタスクを見て、分解が足りているかを話すため。閉じれば一覧を見渡せる
     開く();
     await 一覧();
-    const 閉じているとき = { 文字: 開閉('#124 案件の詳細画面').textContent, 開いている: 開閉('#124 案件の詳細画面').getAttribute('aria-expanded') };
+    const 閉じているとき = {
+      文字: 開閉('#124 案件の詳細画面').textContent,
+      開いている: 開閉('#124 案件の詳細画面').getAttribute('aria-expanded'),
+    };
     fireEvent.click(開閉('#124 案件の詳細画面'));
     const tasks = within(行('#124 案件の詳細画面')).getByRole('list', { name: '#124 のタスク' });
     const 開いたとき = {
@@ -77,7 +82,11 @@ describe('バックログ画面の一覧', () => {
       開いている: 開閉('#124 案件の詳細画面').getAttribute('aria-expanded'),
       タスク: within(tasks)
         .getAllByRole('listitem')
-        .map((li) => [within(li).getByTestId('state').textContent, within(li).getByTestId('title').textContent, within(li).getByTestId('sprint').textContent]),
+        .map((li) => [
+          within(li).getByTestId('state').textContent,
+          within(li).getByTestId('title').textContent,
+          within(li).getByTestId('sprint').textContent,
+        ]),
     };
     fireEvent.click(開閉('#124 案件の詳細画面'));
     expect({
@@ -157,11 +166,14 @@ describe('バックログ画面を読み直す', () => {
   it('BACKLOG-SCREEN-5 読み直しても、開いていた PBI は開いたまま', async () => {
     // why: リファインメントの最中に他の人の変更を取り込んでも、話している PBI のタスクが閉じないようにするため(計画の 3-2 の展開の表)
     let n = 0;
-    開く(() => {
-      n += 1;
-      const rows = backlogRows();
-      return { status: 200, body: backlog(n === 1 ? rows : rows.map((r) => (r.id === 124 ? { ...r, title: '案件の詳細画面(改)' } : r))) };
-    }, { 'GET /api/sync': 二回目に変更あり() });
+    開く(
+      () => {
+        n += 1;
+        const rows = backlogRows();
+        return { status: 200, body: backlog(n === 1 ? rows : rows.map((r) => (r.id === 124 ? { ...r, title: '案件の詳細画面(改)' } : r))) };
+      },
+      { 'GET /api/sync': 二回目に変更あり() },
+    );
     await 一覧();
     fireEvent.click(開閉('#124 案件の詳細画面'));
     await vi.advanceTimersByTimeAsync(30_000);

@@ -7,8 +7,20 @@ import type { Backlog, BacklogRow, BacklogTask } from '../../src/api/backlog';
 const s12 = { name: 'スプリント 12', isPlanning: true };
 const s11 = { name: 'スプリント 11', isPlanning: false };
 const badge12 = { label: '12', ...s12 };
-const t = (id: number, title: string, state: BacklogTask['state'], sprint: BacklogTask['sprint'] = null): BacklogTask => ({ id, title, state, sprint });
-const row = (rank: number, id: number, title: string, state: BacklogRow['state'], tasks: BacklogTask[], sprints: BacklogRow['sprints'] = []): BacklogRow => ({
+const t = (id: number, title: string, state: BacklogTask['state'], sprint: BacklogTask['sprint'] = null): BacklogTask => ({
+  id,
+  title,
+  state,
+  sprint,
+});
+const row = (
+  rank: number,
+  id: number,
+  title: string,
+  state: BacklogRow['state'],
+  tasks: BacklogTask[],
+  sprints: BacklogRow['sprints'] = [],
+): BacklogRow => ({
   id,
   title,
   rank,

@@ -91,7 +91,13 @@ describe('バックログの API', () => {
     expect({
       status,
       kind: body.kind,
-      一覧: rows.map((r) => [r.rank, r.id, r.state, `${r.doneCount}/${r.totalCount}`, r.sprints.map((b) => `${b.label}${b.isPlanning ? '*' : ''}`)]),
+      一覧: rows.map((r) => [
+        r.rank,
+        r.id,
+        r.state,
+        `${r.doneCount}/${r.totalCount}`,
+        r.sprints.map((b) => `${b.label}${b.isPlanning ? '*' : ''}`),
+      ]),
       '#122': rows.find((r) => r.id === 122),
     }).toEqual({
       status: 200,
@@ -163,7 +169,10 @@ describe('バックログの API', () => {
       () => devops.close(),
       () => az.restore(),
     );
-    const data = createAdoDataSource({ settings: createMemorySettingsStore(チームAの設定), organizationBaseUrl: devops.organizationBaseUrl });
+    const data = createAdoDataSource({
+      settings: createMemorySettingsStore(チームAの設定),
+      organizationBaseUrl: devops.organizationBaseUrl,
+    });
     const { status, body } = await バックログを読む(data);
     expect({ status, body }).toEqual({ status: 501, body: { error: 'notImplemented' } });
   });

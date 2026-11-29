@@ -40,7 +40,8 @@ const task = (id: number, parentId: number, state: TaskState, iterationPath: str
   predecessorIds: [],
   tags,
 });
-const 分解 = (id: number, parentId: number, state: TaskState, iterationPath: string) => task(id, parentId, state, iterationPath, ['app-decompose']);
+const 分解 = (id: number, parentId: number, state: TaskState, iterationPath: string) =>
+  task(id, parentId, state, iterationPath, ['app-decompose']);
 
 const 一覧 = (pbis: PbiDto[], tasks: TaskDto[], planningSprintPath: string | null = null) =>
   backlogList({ pbis, tasks, sprints: スプリント一覧, rootPath: ルート, planningSprintPath });
@@ -60,7 +61,7 @@ describe('バックログの一覧', () => {
     ]);
   });
 
-  it('BACKLOG-LIST-2 状態は、保存されている状態ではなく、子タスクから計算した状態にする', () => {
+  it('BACKLOG-LIST-2 状態は、保存されている状態ではなく、子タスクから計算した状態にする(全部完了なら完了)', () => {
     // why: DevOps の画面でタスクを動かして保存された状態がずれていても、タスクの進み具合のとおりに見せるため。全部完了なら、その回は「完了」で出す(計画の Q6)
     expect(
       一覧(
