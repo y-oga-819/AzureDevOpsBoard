@@ -1,6 +1,7 @@
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { BrowserRouter, NavLink, Route, Routes, useNavigate } from 'react-router';
+import { fetchMe, initials } from './api/me';
 import { ConnectPage } from './pages/ConnectPage';
 import { SPRINT_BOARD_QUERY, SprintPage } from './pages/SprintPage';
 
@@ -27,6 +28,8 @@ function Shell() {
     <div className="app">
       <header className="app-header">
         <div className="app-title">バックログ</div>
+        <div className="spacer" />
+        <MeAvatar />
       </header>
       <div className="app-body">
         <nav aria-label="メインメニュー" className="app-nav">
@@ -51,12 +54,32 @@ function Shell() {
   );
 }
 
-/** 接続設定を保存したら、前のチームの中身を捨ててからスプリント画面へ移る(計画の D10) */
+const ME_QUERY = ['me'] as const;
+
+/**
+ * ヘッダーの右端の自分(計画 header-me)。押しても何も出さず、名前は重ねたときと読み上げで出す(D2)。
+ * 読み込めないときは出さない。失敗の案内は各画面が出す(D4)
+ */
+function MeAvatar() {
+  const query = useQuery({ queryKey: ME_QUERY, queryFn: fetchMe });
+  if (query.data?.kind !== 'found') return null;
+  const { displayName } = query.data;
+  const text = initials(displayName);
+  if (text === '') return null;
+  return (
+    <span className="avatar" role="img" aria-label={`ログイン中: ${displayName}`} title={displayName}>
+      {text}
+    </span>
+  );
+}
+
+/** 接続設定を保存したら、前のチームの中身を捨ててからスプリント画面へ移る(計画の D10)。組織が変わると自分も変わりうるので読み直す(計画 header-me) */
 function ConnectRoute() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const onSaved = () => {
     queryClient.removeQueries({ queryKey: SPRINT_BOARD_QUERY });
+    void queryClient.invalidateQueries({ queryKey: ME_QUERY });
     void navigate('/');
   };
   return <ConnectPage onSaved={onSaved} />;
