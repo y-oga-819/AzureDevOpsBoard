@@ -7,6 +7,9 @@ import type { Backlog, BacklogRow, BacklogTask } from '../../src/api/backlog';
 const s12 = { name: 'スプリント 12', isPlanning: true };
 const s11 = { name: 'スプリント 11', isPlanning: false };
 const badge12 = { label: '12', ...s12 };
+/** 計画するスプリント(スプリント 12)の id。足す先として送り返すだけで、画面には出さない */
+export const S12_ID = 's12';
+const 計画するスプリントへ = { id: S12_ID, name: 'スプリント 12' };
 const t = (id: number, title: string, state: BacklogTask['state'], sprint: BacklogTask['sprint'] = null): BacklogTask => ({
   id,
   title,
@@ -21,6 +24,8 @@ const row = (
   tasks: BacklogTask[],
   sprints: BacklogRow['sprints'] = [],
 ): BacklogRow => ({
+  // 足す先は、計画するスプリントのバッジがあればそのスプリント、無ければ未設定(サーバーが決める)
+  newTaskSprint: sprints.some((b) => b.isPlanning) ? 計画するスプリントへ : null,
   id,
   title,
   rank,
