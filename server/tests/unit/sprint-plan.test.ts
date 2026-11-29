@@ -85,9 +85,9 @@ describe('チェックの付け外しで、タスクをどうするか', () => {
       結果: { kind: 'notFound' },
     },
     { id: 'SPRINT-PLAN-13 そのスプリントの進行中のタスクは外さない', 場合: [[進行中(S13.path), false]], 結果: { kind: 'inProgress' } },
-  ] as { id: string; 場合: [場所 | null, boolean][]; 結果: unknown }[])('$id', ({ 場合, 結果 }) => {
+  ])('$id', ({ 場合, 結果 }) => {
     // why: 画面で見たあとに他の人が別のスプリントへ動かしたタスクや、終わったタスクを、チェックの付け外しで黙って動かさないため。前のスプリントの残りを締めずに次へ移さない(計画 sprint-planning-tab の D2)。手を付けている作業をスプリントから黙って外さない(D17)
-    for (const [最新, 入れる] of 場合) expect(planChange(最新, 入れる, S13.path, ルート)).toEqual(結果);
+    for (const [最新, 入れる] of 場合 as [場所 | null, boolean][]) expect(planChange(最新, 入れる, S13.path, ルート)).toEqual(結果);
   });
 });
 
