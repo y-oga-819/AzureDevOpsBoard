@@ -239,6 +239,20 @@ select {
   background: var(--warning-soft);
   color: var(--warning);
 }
+/* タスク詳細の「外部で更新」(画面イメージのタスク詳細。計画 external-change-notice) */
+.notice.is-info {
+  display: flex;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid #b9ccf5;
+  border-radius: 10px;
+  background: #eef3fd;
+  color: var(--ink);
+}
+.notice.is-info b {
+  color: var(--primary);
+  white-space: nowrap;
+}
 .permissions {
   margin: 0;
   padding: 0;

@@ -45,6 +45,8 @@ export interface TaskDetail {
   parent: { id: number; title: string | null } | null;
   /** メモ。テキストとして出し、HTML として出さない */
   memo: string;
+  /** 最後に変えた人の表示名(読めなければ null)と、それが自分か(サーバーが決める)と、時刻(ISO 8601) */
+  lastChange: { by: string | null; byMe: boolean; at: string };
 }
 
 export type TaskDetailView = { kind: 'found'; task: TaskDetail } | { kind: 'notFound' } | { kind: 'notConfigured' };
@@ -93,7 +95,8 @@ export type ChangeTitleResult =
   | { kind: 'invalidTitle'; reason: 'empty' }
   | { kind: 'invalidTitle'; reason: 'tooLong'; maxLength: number }
   /** 他の人が同じ項目を先に変えていた。何も保存していない */
-  | { kind: 'conflict'; latest: { rev: number; title: string } }
+  /** changedBy は最新を書いた人の表示名。分からなければ null */
+  | { kind: 'conflict'; latest: { rev: number; title: string; changedBy: string | null } }
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
 
@@ -102,7 +105,7 @@ export type ChangeMemoResult =
   | { kind: 'saved'; task: { id: number; rev: number; memo: string } }
   | { kind: 'invalidMemo'; reason: 'tooLong'; maxLength: number }
   /** both は「両方を残して編集」で入力欄に入れる内容。まとめ方はサーバーが決める */
-  | { kind: 'conflict'; latest: { rev: number; memo: string }; both: string }
+  | { kind: 'conflict'; latest: { rev: number; memo: string; changedBy: string | null }; both: string }
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
 
