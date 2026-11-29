@@ -1,0 +1,36 @@
+import type { Backlog, BacklogRow, BacklogTask } from '../../src/api/backlog';
+
+/**
+ * バックログの API の応答(GET /api/backlog)。モック版のサンプルデータ(今日はスプリント 12 の中)と同じ 1 組のデータ。
+ * 状態、件数、バッジ、計画するスプリントかは、サーバーが決めたものとして書く(画面は計算し直さない)。
+ */
+const s12 = { name: 'スプリント 12', isPlanning: true };
+const s11 = { name: 'スプリント 11', isPlanning: false };
+const badge12 = { label: '12', ...s12 };
+const t = (id: number, title: string, state: BacklogTask['state'], sprint: BacklogTask['sprint'] = null): BacklogTask => ({ id, title, state, sprint });
+const row = (rank: number, id: number, title: string, state: BacklogRow['state'], tasks: BacklogTask[], sprints: BacklogRow['sprints'] = []): BacklogRow => ({
+  id,
+  title,
+  rank,
+  state,
+  doneCount: tasks.filter((x) => x.state === 'done').length,
+  totalCount: tasks.length,
+  sprints,
+  tasks,
+});
+
+export const backlogRows = (): BacklogRow[] => [
+  row(
+    1,
+    122,
+    '案件一覧を表示できる',
+    'committed',
+    [t(135, '一覧APIをWIQLで実装', 'done', s11), t(136, '一覧画面のテーブル', 'todo', s12), t(137, '並べ替えAPIの呼び出し', 'todo', s12)],
+    [{ label: '11', ...s11 }, badge12],
+  ),
+  row(2, 126, '担当者で案件を絞り込む', 'new', [t(138, 'タスク分解', 'todo', s12)], [badge12]),
+  row(3, 124, '案件の詳細画面', 'approved', [t(150, '詳細APIを作る', 'todo'), t(151, '詳細画面のレイアウト', 'inProgress')]),
+  row(4, 127, 'ログアウトできる', 'new', []),
+];
+
+export const backlog = (pbis: BacklogRow[] = backlogRows()): Backlog => ({ kind: 'found', pbis });
