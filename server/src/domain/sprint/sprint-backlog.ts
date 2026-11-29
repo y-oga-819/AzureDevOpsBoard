@@ -3,6 +3,9 @@ import type { PbiDto, Person, TaskDto, TaskState } from '../../ports/types.js';
 /** 「タスク分解」のタスクに付けるタグ(データの置き場所) */
 export const DECOMPOSE_TAG = 'app-decompose';
 
+/** 「タスク分解」のタスクか。実タスクは、これに当たらないタスク(データの置き場所の用語) */
+export const isDecomposeTask = (task: { tags: readonly string[] }) => task.tags.includes(DECOMPOSE_TAG);
+
 export interface TaskCard {
   id: number;
   /** 読んだときの rev。画面は状態を変えるときに送り返すだけで、出さない(計画 task-state) */
@@ -113,7 +116,7 @@ function cardsOf(list: readonly TaskDto[]): { tasks: TaskCard[]; columns: Column
     title: t.title,
     state: t.state,
     assignee: t.assignedTo,
-    isDecompose: t.tags.includes(DECOMPOSE_TAG),
+    isDecompose: isDecomposeTask(t),
   }));
   return {
     tasks: cards,
