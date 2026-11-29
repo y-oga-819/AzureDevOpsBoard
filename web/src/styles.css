@@ -1129,3 +1129,29 @@ select {
 .add-task-notice.is-error {
   color: var(--error);
 }
+
+/* バックログの一覧の開いた中の、出したままの追加欄(計画 backlog-task-add の D1。画面イメージのバックログ画面) */
+.add-task.is-inline {
+  padding: 6px 14px 8px 82px;
+}
+.add-task.is-inline .add-task-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.add-task.is-inline .add-task-input {
+  flex: 1;
+  min-width: 0;
+  max-width: 420px;
+  width: auto;
+  height: 32px;
+  margin: 0;
+  background: #ffffff;
+}
+.add-task-hint {
+  font-size: 11px;
+  color: var(--sub);
+}
+.add-task.is-inline .add-task-notice {
+  margin: 4px 0 0;
+}
