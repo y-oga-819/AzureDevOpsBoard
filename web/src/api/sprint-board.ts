@@ -84,7 +84,7 @@ export type NoCurrentSprintReason =
 export type SprintBoard =
   | {
       kind: 'found';
-      sprint: { name: string; startDate: string; finishDate: string; businessDays: { elapsed: number; total: number } };
+      sprint: { id: string; name: string; startDate: string; finishDate: string; businessDays: { elapsed: number; total: number } };
       goal: string | null;
       progress: { planned: ProgressBar; unplanned: ProgressBar; todayRatio: number | null };
       people: Person[];

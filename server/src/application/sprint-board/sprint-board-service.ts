@@ -15,7 +15,7 @@ import { sprintGoal, sprintPagePath } from '../../domain/wiki/sprint-page.js';
 export type SprintBoardView =
   | {
       kind: 'found';
-      sprint: { name: string; startDate: string; finishDate: string; businessDays: BusinessDays };
+      sprint: { id: string; name: string; startDate: string; finishDate: string; businessDays: BusinessDays };
       /** Wiki のスプリントページのゴール。無ければ null */
       goal: string | null;
       progress: SprintProgress;
@@ -73,7 +73,7 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
         const backlog = sprintBacklog({ tasks: workItems.tasks, parents: workItems.parents, members });
         return {
           kind: 'found',
-          sprint: { name: sprint.name, startDate, finishDate, businessDays: days },
+          sprint: { id: sprint.id, name: sprint.name, startDate, finishDate, businessDays: days },
           goal: page === null ? null : sprintGoal(page.content),
           progress: sprintProgress(workItems.tasks, days, startDate <= today && today <= finishDate),
           ...backlog,

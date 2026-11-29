@@ -38,3 +38,21 @@ export function saveFailureMessage(failure: Failure): string {
       return 'タスクを変えられませんでした。少し待ってから、もう一度操作してください';
   }
 }
+
+/**
+ * タスクを追加できなかった理由ごとの知らせ(計画 task-create)。
+ * 届かない・混み合っている・時間切れでは DevOps で作れていることがあるので、リストを確かめてから送り直してもらう(計画の D10)
+ */
+export function createFailureMessage(failure: Failure): string {
+  switch (failure.kind) {
+    case 'forbidden':
+      return '書き込む権限がありません。PIM で writer を有効にしてから、もう一度追加してください';
+    case 'signInRequired':
+    case 'sessionExpired':
+      return failureMessage(failure);
+    case 'notImplemented':
+      return 'この接続では、まだタスクを追加できません(DevOps 版は準備中です)';
+    default:
+      return 'タスクを追加できたか確かめられませんでした。リストを確かめてから、もう一度追加してください';
+  }
+}
