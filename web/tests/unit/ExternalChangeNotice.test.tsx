@@ -138,8 +138,21 @@ describe('外部で更新のお知らせ', () => {
     const 読み取り = 順に(
       詳細(),
       詳細({ rev: 5, state: 'done', lastChange: dev2が(時刻(10, 45)) }),
-      詳細({ rev: 7, state: 'done', assignee: { displayName: 'dev1' }, assignedToMe: true, lastChange: { by: 'dev1', byMe: true, at: 時刻(10, 46) } }),
-      詳細({ rev: 8, state: 'done', assignee: { displayName: 'dev1' }, assignedToMe: true, memo: '他の人のメモ', lastChange: dev2が(時刻(10, 47)) }),
+      詳細({
+        rev: 7,
+        state: 'done',
+        assignee: { displayName: 'dev1' },
+        assignedToMe: true,
+        lastChange: { by: 'dev1', byMe: true, at: 時刻(10, 46) },
+      }),
+      詳細({
+        rev: 8,
+        state: 'done',
+        assignee: { displayName: 'dev1' },
+        assignedToMe: true,
+        memo: '他の人のメモ',
+        lastChange: dev2が(時刻(10, 47)),
+      }),
     );
     開く({
       'GET /api/sync': 取り込み(),
