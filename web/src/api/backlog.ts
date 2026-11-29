@@ -36,7 +36,13 @@ export interface BacklogRow {
   tasks: BacklogTask[];
   /** タスクを足したときに入るスプリント。null ならスプリント未設定。id は作る API に送り返すだけで、画面には出さない */
   newTaskSprint: { id: string; name: string } | null;
+  /** 説明(なぜ・誰のため)と完了条件。右のペインの詳細に出す(計画 pbi-detail) */
+  description: string;
+  acceptanceCriteria: string;
 }
+
+/** バックログの一覧の読み取りのキー。右のペインの PBI の詳細もここから出す(計画 pbi-detail の D1) */
+export const BACKLOG_QUERY = ['backlog'] as const;
 
 /** タスク置き場のタスク(親の PBI が無く、スプリントにも入っていない、未完了のタスク。計画 task-parking) */
 export interface ParkedTask {

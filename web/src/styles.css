@@ -1155,6 +1155,205 @@ select {
 .add-task.is-inline .add-task-notice {
   margin: 4px 0 0;
 }
+/* バックログ画面の左の一覧と右のペイン(画面イメージのバックログ画面の詳細タブ。計画 pbi-detail) */
+.backlog-page {
+  max-width: 1240px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+}
+.backlog-page .backlog {
+  flex: 3 1 560px;
+  min-width: 0;
+}
+.backlog-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.backlog-title-row .button {
+  height: 36px;
+  font-size: 13px;
+}
+.backlog-item.is-selected > .backlog-row {
+  background: var(--primary-soft);
+}
+.link-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.link-button:hover {
+  color: var(--primary);
+}
+.pbi-title.link-button {
+  font-weight: 500;
+}
+.backlog-pane {
+  flex: 2 1 380px;
+  min-width: 0;
+  padding: 16px 20px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.pane-empty {
+  padding: 24px 0;
+  color: var(--sub);
+  font-size: 13px;
+  text-align: center;
+}
+.pbi-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pbi-detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.pbi-detail-title {
+  flex: 1;
+  min-width: 0;
+}
+.pbi-detail-title .sub {
+  font-size: 12px;
+}
+.pbi-detail-head .icon-button:disabled {
+  color: var(--disabled);
+  cursor: default;
+}
+/* 画面イメージのタイトルは枠の無い大きな文字。触ったときだけ枠を出す */
+.title-input.is-plain {
+  height: auto;
+  margin: 2px 0 0 -6px;
+  padding: 4px 6px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 19px;
+}
+.title-input.is-plain:hover,
+.title-input.is-plain:focus {
+  border-color: var(--field-line);
+  background: var(--surface);
+}
+.field-label {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.pbi-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.pbi-detail-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+.pbi-detail-value .pbi-state {
+  padding: 1px 10px;
+}
+.pbi-detail-value .small {
+  height: 30px;
+  color: var(--sub);
+}
+.muted {
+  font-size: 13px;
+  color: var(--disabled);
+}
+.pbi-remove-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid #f1c7c2;
+  border-radius: 10px;
+  background: var(--error-soft);
+  font-size: 13px;
+}
+.pbi-remove-actions {
+  display: flex;
+  gap: 8px;
+}
+.danger-button {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--error);
+  color: #ffffff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.danger-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pbi-detail-tasks {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.pbi-detail-tasks-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  background: #fafaf8;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 600;
+}
+.pbi-detail-tasks-head .pbi-count {
+  font-weight: 400;
+}
+.pbi-detail-tasks ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pbi-detail-task {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-bottom: 1px solid #f0f0ec;
+  font-size: 13px;
+}
+.pbi-detail-task .state {
+  min-width: 52px;
+  text-align: center;
+  font-size: 11px;
+}
+.pbi-detail-task-title {
+  flex: 1;
+  min-width: 0;
+}
+.pbi-detail-task .backlog-task-sprint {
+  width: auto;
+}
+.pbi-detail-tasks .add-task.is-inline {
+  padding: 8px 14px;
+  border-top: 0;
+}
+.pbi-detail-tasks .add-task.is-inline .add-task-field {
+  flex-wrap: wrap;
+}
+.pbi-detail-tasks .add-task.is-inline .add-task-input {
+  flex: 1 1 240px;
+  max-width: none;
+}
 
 /* タスク置き場(計画 task-parking。画面イメージのバックログ画面の、一覧の下の破線の枠) */
 .backlog-item.is-drop-target {

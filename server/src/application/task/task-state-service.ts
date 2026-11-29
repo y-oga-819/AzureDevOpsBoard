@@ -3,7 +3,8 @@ import type { SettingsStore } from '../../ports/connection.js';
 import { DataSourceError, type DataSource } from '../../ports/data-source.js';
 import type { MovableTaskState, TaskState } from '../../ports/types.js';
 import { writeBackParent } from './parent-write-back.js';
-import { saveField } from './save-field.js';
+import { saveField } from '../work-item/save-field.js';
+import { liveTasks } from './live-tasks.js';
 
 export type ChangeTaskStateResult =
   | { kind: 'saved'; task: { id: number; rev: number; state: TaskState } }
@@ -24,14 +25,14 @@ export function createTaskStateService(data: DataSource, settings: SettingsStore
       if (load.kind !== 'saved') return { kind: 'notConfigured' };
       try {
         const outcome = await saveField(
-          data,
+          liveTasks(data.tasks),
           id,
           (latest) => mergeField({ base, mine: state, latest: latest.fields.state }),
           (latest) => latest.changeState(state),
         );
         if (outcome.kind === 'notFound') return outcome;
         if (outcome.kind === 'conflict') return { kind: 'conflict', latest: { state: outcome.latest.fields.state } };
-        const saved = outcome.task;
+        const saved = outcome.value;
         // 書き戻すのは、この操作で保存したときと、最新が見た状態と違っていたとき(他の人が DevOps の画面で変えていれば、PBI はまだ書き戻されていない)
         const recompute = outcome.written || saved.fields.state !== base;
         if (saved.fields.parentId !== null && recompute) await writeBackParent(data, saved.fields.parentId, log);

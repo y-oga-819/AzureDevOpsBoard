@@ -1,30 +1,56 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router';
 import { ApiFailure, type Failure } from '../api/connection';
-import { fetchBacklog, type BacklogRow, type BacklogState } from '../api/backlog';
-import type { TaskState } from '../api/sprint-board';
+import { BACKLOG_QUERY, fetchBacklog, type BacklogRow } from '../api/backlog';
 import { AddTask } from './AddTask';
+import { PBI_STATE_LABELS, SprintBadges, TASK_STATE_LABELS } from './backlog-parts';
 import { failureMessage } from './load-failure';
 import { ParkingLot, ParkingNoticeBar, useParking, type Parking } from './ParkingLot';
+import { AddPbi, PbiDetail } from './PbiDetail';
+import { usePbiEdits } from './pbi-edits';
+import { SPRINT_BOARD_QUERY } from './SprintPage';
+import { TaskDetail } from './TaskDetail';
+import { useTaskEdits } from './task-edits';
 
-export const BACKLOG_QUERY = ['backlog'] as const;
+export { BACKLOG_QUERY } from '../api/backlog';
 
-const PBI_STATE_LABELS: Record<BacklogState, string> = { new: '新規', approved: '未着手', committed: '進行中', done: '完了' };
-const TASK_STATE_LABELS: Record<TaskState, string> = { todo: '未着手', inProgress: '進行中', done: '完了' };
+/**
+ * 右のペインの様子(計画 pbi-detail の右のペインの表)。
+ * none は PBI を選んでいない(message は取り下げた・一覧からなくなったときの知らせ)、adding は「＋ PBIを追加」のタイトルの入力中
+ */
+type Pane =
+  { kind: 'none'; message: string | null; discard: number | null } | { kind: 'detail'; id: number } | { kind: 'adding'; previous: Pane };
 
 /**
  * バックログ画面(画面イメージのバックログ画面の左の一覧)。サーバーが返したリードモデルを出すだけにする。
+ * 右のペインには、選んだ PBI の詳細を出す(計画 pbi-detail)。タブ(スプリント計画｜詳細)は #17 まで出さない(D2)。
  * 開いた PBI の中でタスクを追加できる(計画 backlog-task-add)。
  * 一覧の下にタスク置き場を出し、置き場のタスクを PBI の行へドラッグできる(計画 task-parking)。
- * 並べ替え(#13)、右のペイン(#16、#17)は、作るストーリーまで出さない(計画 backlog-list の Q7)
+ * 並べ替え(#13)は、作るストーリーまで出さない(計画 backlog-list の Q7)
  */
 export function BacklogPage() {
   const query = useQuery({ queryKey: BACKLOG_QUERY, queryFn: fetchBacklog });
   const queryClient = useQueryClient();
+  const pbiEdits = usePbiEdits();
+  const taskEdits = useTaskEdits();
+  // 右のペイン。画面の中だけで覚え、読み直しでは残す
+  const [pane, setPane] = useState<Pane>({ kind: 'none', message: null, discard: null });
+  // バックログから開いたタスク詳細(計画 pbi-detail の D8)
+  const [openTaskId, setOpenTaskId] = useState<number | null>(null);
   const reload = () => void queryClient.invalidateQueries({ queryKey: BACKLOG_QUERY });
   // タスクを足そうとして見つからないと返された PBI。読み直した一覧から消えたら、一覧の上に知らせる(計画 backlog-task-add の D8)
   const [gone, setGone] = useState<number | null>(null);
+  const rows = query.data?.kind === 'found' ? query.data.pbis : null;
+  const selectedId = pane.kind === 'detail' ? pane.id : null;
+  // 選んだ PBI が読み直しで一覧から消えたら(他の人が完了・取り下げにした)、詳細を閉じて知らせ、書きかけを捨てる(D5)
+  if (rows !== null && selectedId !== null && !rows.some((r) => r.id === selectedId)) {
+    setPane({ kind: 'none', message: `#${selectedId} は一覧からなくなりました`, discard: selectedId });
+  }
+  const discardId = pane.kind === 'none' ? pane.discard : null;
+  useEffect(() => {
+    if (discardId !== null) pbiEdits.discard(discardId);
+  }, [discardId, pbiEdits]);
   // 開いている PBI。画面の中だけで覚え、読み直しでは残す(計画の 3-5 の 9)
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
   const toggle = (id: number) =>
@@ -63,46 +89,124 @@ export function BacklogPage() {
   }
   const backlog = query.data;
   if (backlog.kind === 'notConfigured') return <Navigate to="/connect" replace />;
+  const index = selectedId === null ? -1 : backlog.pbis.findIndex((p) => p.id === selectedId);
+  const selected = backlog.pbis[index];
+  const previous = index > 0 ? backlog.pbis[index - 1] : undefined;
+  const next = index >= 0 ? backlog.pbis[index + 1] : undefined;
+  const select = (id: number) => setPane({ kind: 'detail', id });
   const goneNotice = gone !== null && !backlog.pbis.some((pbi) => pbi.id === gone);
+  // 出していない PBI とタスクの、保存できなかった知らせと残っている比較パネル(計画 pbi-detail の D15、右のペインの表)
+  const unsaved = [
+    ...pbiEdits
+      .errors()
+      .filter((e) => e.id !== selectedId)
+      .map((e) => ({ key: `pbi-${e.id}`, text: `PBI #${e.id}: ${e.message}` })),
+    ...taskEdits
+      .errors()
+      .filter((e) => e.id !== openTaskId)
+      .map((e) => ({ key: `task-${e.id}`, text: `タスク #${e.id}: ${e.message}` })),
+  ];
   return (
-    <div className="backlog">
-      <div>
-        <h1>プロダクトバックログ</h1>
-        <div className="sub">上ほど優先。▶ でタスクを表示・追加(リファインメントでの分解もここで)</div>
-      </div>
-      {goneNotice && (
-        <div className="notice is-error" role="alert" data-testid="backlog-notice">
-          {`#${gone} が見つかりません。DevOps で消されたか取り下げられた可能性があります`}
-        </div>
-      )}
-      <ParkingNoticeBar notice={parking.notice} />
-      {backlog.pbis.length === 0 ? (
-        <div className="notice is-info">未完了の PBI はありません</div>
-      ) : (
-        <div className="backlog-table">
-          <div className="backlog-columns" aria-hidden="true">
-            <span className="col-toggle" />
-            <span className="col-rank">順</span>
-            <span className="col-title">タイトル</span>
-            <span className="col-state">状態(自動)</span>
-            <span className="col-sprints">スプリント</span>
+    <div className="backlog-page">
+      <div className="backlog">
+        <div className="backlog-title-row">
+          <div>
+            <h1>プロダクトバックログ</h1>
+            <div className="sub">上ほど優先。▶ でタスクを表示・追加(リファインメントでの分解もここで)</div>
           </div>
-          <ol className="backlog-list" aria-label="PBI の一覧">
-            {backlog.pbis.map((pbi) => (
-              <PbiRow
-                key={pbi.id}
-                pbi={pbi}
-                open={open.has(pbi.id)}
-                onToggle={() => toggle(pbi.id)}
-                onChanged={reload}
-                onGone={() => setGone(pbi.id)}
-                parking={parking}
-              />
-            ))}
-          </ol>
+          <div className="spacer" />
+          <button
+            type="button"
+            className="button is-primary"
+            onClick={() => setPane((current) => (current.kind === 'adding' ? current : { kind: 'adding', previous: current }))}
+          >
+            ＋ PBIを追加
+          </button>
         </div>
+        {goneNotice && (
+          <div className="notice is-error" role="alert" data-testid="backlog-notice">
+            {`#${gone} が見つかりません。DevOps で消されたか取り下げられた可能性があります`}
+          </div>
+        )}
+        {unsaved.map((e) => (
+          <div key={e.key} className="notice is-error" role="alert">
+            {e.text}
+          </div>
+        ))}
+        <ParkingNoticeBar notice={parking.notice} />
+        {backlog.pbis.length === 0 ? (
+          <div className="notice is-info">未完了の PBI はありません</div>
+        ) : (
+          <div className="backlog-table">
+            <div className="backlog-columns" aria-hidden="true">
+              <span className="col-toggle" />
+              <span className="col-rank">順</span>
+              <span className="col-title">タイトル</span>
+              <span className="col-state">状態(自動)</span>
+              <span className="col-sprints">スプリント</span>
+            </div>
+            <ol className="backlog-list" aria-label="PBI の一覧">
+              {backlog.pbis.map((pbi) => (
+                <PbiRow
+                  key={pbi.id}
+                  pbi={pbi}
+                  open={open.has(pbi.id)}
+                  selected={pbi.id === selectedId}
+                  onToggle={() => toggle(pbi.id)}
+                  onSelect={() => select(pbi.id)}
+                  onChanged={reload}
+                  onGone={() => setGone(pbi.id)}
+                  parking={parking}
+                />
+              ))}
+            </ol>
+          </div>
+        )}
+        <ParkingLot tasks={backlog.parked} parking={parking} onChanged={reload} />
+      </div>
+      <aside className="backlog-pane" aria-label="PBI の詳細">
+        {pane.kind === 'adding' ? (
+          <AddPbi
+            onCreated={async (id) => {
+              // 一覧に入ってから詳細を出す(先に出すと「一覧からなくなりました」になる)
+              await queryClient.refetchQueries({ queryKey: BACKLOG_QUERY });
+              select(id);
+            }}
+            onFailed={reload}
+            onCancel={() => setPane(pane.previous)}
+          />
+        ) : selected !== undefined ? (
+          <PbiDetail
+            key={selected.id}
+            pbi={selected}
+            onPrevious={previous === undefined ? null : () => select(previous.id)}
+            onNext={next === undefined ? null : () => select(next.id)}
+            onRemoved={(message) => {
+              setPane({ kind: 'none', message, discard: null });
+              reload();
+            }}
+            onOpenTask={setOpenTaskId}
+            onChanged={reload}
+          />
+        ) : pane.kind === 'none' && pane.message !== null ? (
+          <div className="pane-empty" role="status">
+            {pane.message}
+          </div>
+        ) : (
+          <div className="pane-empty">PBI のタイトルを押すと、ここに詳細を出します</div>
+        )}
+      </aside>
+      {openTaskId !== null && (
+        <TaskDetail
+          id={openTaskId}
+          onClose={() => setOpenTaskId(null)}
+          onSaved={() => {
+            // タスクの状態を変えると PBI の状態とバッジも変わる(計画 pbi-detail の D15)
+            reload();
+            void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY });
+          }}
+        />
       )}
-      <ParkingLot tasks={backlog.parked} parking={parking} onChanged={reload} />
     </div>
   );
 }
@@ -110,22 +214,27 @@ export function BacklogPage() {
 function PbiRow({
   pbi,
   open,
+  selected,
   onToggle,
+  onSelect,
   onChanged,
   onGone,
   parking,
 }: {
   pbi: BacklogRow;
   open: boolean;
+  selected: boolean;
   onToggle: () => void;
+  onSelect: () => void;
   onChanged: () => void;
   onGone: () => void;
   parking: Parking;
 }) {
   const name = `#${pbi.id} ${pbi.title}`;
   const { isOver, ...dropHandlers } = parking.dropTarget(pbi);
+  const className = ['backlog-item', selected ? 'is-selected' : '', isOver ? 'is-drop-target' : ''].filter((c) => c !== '').join(' ');
   return (
-    <li className={isOver ? 'backlog-item is-drop-target' : 'backlog-item'} aria-label={name} {...dropHandlers}>
+    <li className={className} aria-label={name} {...dropHandlers}>
       <div className="backlog-row">
         <button
           type="button"
@@ -140,7 +249,10 @@ function PbiRow({
           {pbi.rank}
         </span>
         <span className="col-title">
-          <span className="pbi-title">{name}</span>
+          {/* 押すと右のペインに詳細を出す(画面イメージではタイトルがリンク。計画 pbi-detail) */}
+          <button type="button" className="pbi-title link-button" onClick={onSelect}>
+            {name}
+          </button>
           {pbi.totalCount > 0 && <span className="pbi-count" data-testid="count">{`(${pbi.doneCount}/${pbi.totalCount})`}</span>}
         </span>
         <span className="col-state">
@@ -149,19 +261,7 @@ function PbiRow({
           </span>
         </span>
         <span className="col-sprints" data-testid="sprints">
-          {pbi.sprints.length === 0
-            ? '—'
-            : pbi.sprints.map((sprint) => (
-                <span
-                  key={sprint.name}
-                  role="img"
-                  className={sprint.isPlanning ? 'sprint-badge is-planning' : 'sprint-badge'}
-                  aria-label={sprint.isPlanning ? `${sprint.name}(計画するスプリント)` : sprint.name}
-                  title={sprint.name}
-                >
-                  {sprint.label}
-                </span>
-              ))}
+          {pbi.sprints.length === 0 ? '—' : <SprintBadges sprints={pbi.sprints} />}
         </span>
       </div>
       {open && (

@@ -1,0 +1,139 @@
+import { mergeField } from '../../domain/work-item/field-merge.js';
+import { keepBoth } from '../../domain/work-item/keep-both.js';
+import type { Pbi } from '../../domain/work-item/pbi.js';
+import { MEMO_MAX_LENGTH, TITLE_MAX_LENGTH, memoOf, titleOf } from '../../domain/work-item/task-text.js';
+import type { SettingsStore } from '../../ports/connection.js';
+import { DataSourceError, type DataSource } from '../../ports/data-source.js';
+import type { PbiFields } from '../../ports/types.js';
+import { saveField } from '../work-item/save-field.js';
+
+export type CreatePbiResult =
+  | { kind: 'created'; pbi: { id: number } }
+  | { kind: 'invalidTitle'; reason: 'empty' }
+  | { kind: 'invalidTitle'; reason: 'tooLong'; maxLength: number }
+  | { kind: 'notConfigured' };
+
+export type ChangePbiTitleResult =
+  | { kind: 'saved'; pbi: { id: number; title: string } }
+  | { kind: 'invalidTitle'; reason: 'empty' }
+  | { kind: 'invalidTitle'; reason: 'tooLong'; maxLength: number }
+  /** 他の人が同じ項目を先に変えていた。何も保存していない */
+  | { kind: 'conflict'; latest: { title: string } }
+  | { kind: 'notFound' }
+  | { kind: 'notConfigured' };
+
+/** 説明と完了条件 */
+export type PbiTextField = 'description' | 'acceptanceCriteria';
+
+export type ChangePbiTextResult<F extends PbiTextField> =
+  | { kind: 'saved'; pbi: { id: number } & Record<F, string> }
+  | { kind: 'invalidText'; reason: 'tooLong'; maxLength: number }
+  /** both は「両方を残して編集」の内容(計画 conflict-resolution) */
+  | { kind: 'conflict'; latest: Record<F, string>; both: string }
+  | { kind: 'notFound' }
+  | { kind: 'notConfigured' };
+
+export type RemovePbiResult = { kind: 'removed'; pbi: { id: number } } | { kind: 'notFound' } | { kind: 'notConfigured' };
+
+/**
+ * PBI を作る・タイトルと説明と完了条件を書く・取り下げるユースケース(計画 pbi-detail)。
+ * 状態とスプリントはタスクから自動で決まるので、人が変えられる状態は取り下げだけにする。
+ * 受け取った値は応答の中だけで返し、ログには出さない。
+ */
+export function createPbiEditService(data: DataSource, settings: SettingsStore) {
+  /** 接続設定を確かめてから処理する。読んでいる途中で接続設定が消されたら notConfigured(DevOps 版は要求のたびに接続設定を読む) */
+  const withSettings = async <T>(run: () => Promise<T>): Promise<T | { kind: 'notConfigured' }> => {
+    const load = await settings.load();
+    if (load.kind !== 'saved') return { kind: 'notConfigured' };
+    try {
+      return await run();
+    } catch (err) {
+      if (err instanceof DataSourceError && err.kind === 'notConfigured') return { kind: 'notConfigured' };
+      throw err;
+    }
+  };
+
+  /**
+   * 1 つの項目を、元にした値(base)と自分の値と最新の値で比べて保存する。
+   * 取り下げてある PBI は書き換えない(一覧から消えた PBI に黙って書き込まない。タスクを作るときと同じ扱い。計画の D12)
+   */
+  const saveText = (id: number, base: string, mine: string, field: keyof Pick<PbiFields, 'title' | PbiTextField>, apply: (p: Pbi) => Pbi) =>
+    saveField(
+      data.pbis,
+      id,
+      (latest) => (latest.fields.state === 'removed' ? 'notFound' : mergeField({ base, mine, latest: latest.fields[field] })),
+      apply,
+    );
+
+  const changeText = <F extends PbiTextField>(field: F, apply: (p: Pbi, value: string) => Pbi) => {
+    return (id: number, base: string, input: string): Promise<ChangePbiTextResult<F>> =>
+      withSettings(async () => {
+        const check = memoOf(input);
+        if (check.kind === 'tooLong') return { kind: 'invalidText' as const, reason: 'tooLong' as const, maxLength: MEMO_MAX_LENGTH };
+        const outcome = await saveText(id, base, check.memo, field, (p) => apply(p, check.memo));
+        const valueOf = (p: Pbi) => ({ [field]: p.fields[field] }) as Record<F, string>;
+        switch (outcome.kind) {
+          case 'saved':
+            return { kind: 'saved' as const, pbi: { id: outcome.value.id, ...valueOf(outcome.value) } };
+          case 'conflict':
+            return {
+              kind: 'conflict' as const,
+              latest: valueOf(outcome.latest),
+              both: keepBoth({ mine: check.memo, latest: outcome.latest.fields[field] }),
+            };
+          case 'notFound':
+            return outcome;
+        }
+      });
+  };
+
+  return {
+    /** PBI を作る。新規の状態で、バックログの最後に入る(計画の Q3) */
+    createPbi: (input: string): Promise<CreatePbiResult> =>
+      withSettings(async () => {
+        // タイトルの決まりはタスクと同じ(DevOps の作業項目のタイトル)
+        const check = titleOf(input);
+        if (check.kind === 'empty') return { kind: 'invalidTitle' as const, reason: 'empty' as const };
+        if (check.kind === 'tooLong') return { kind: 'invalidTitle' as const, reason: 'tooLong' as const, maxLength: TITLE_MAX_LENGTH };
+        const pbi = await data.pbis.create({ title: check.title });
+        return { kind: 'created' as const, pbi: { id: pbi.id } };
+      }),
+
+    changeTitle: (id: number, base: string, input: string): Promise<ChangePbiTitleResult> =>
+      withSettings(async () => {
+        const check = titleOf(input);
+        if (check.kind === 'empty') return { kind: 'invalidTitle' as const, reason: 'empty' as const };
+        if (check.kind === 'tooLong') return { kind: 'invalidTitle' as const, reason: 'tooLong' as const, maxLength: TITLE_MAX_LENGTH };
+        const outcome = await saveText(id, base, check.title, 'title', (p) => p.rename(check.title));
+        switch (outcome.kind) {
+          case 'saved':
+            return { kind: 'saved' as const, pbi: { id: outcome.value.id, title: outcome.value.fields.title } };
+          case 'conflict':
+            return { kind: 'conflict' as const, latest: { title: outcome.latest.fields.title } };
+          case 'notFound':
+            return outcome;
+        }
+      }),
+
+    /** 説明と完了条件は、前後の空白も改行もそのまま残す */
+    changeDescription: changeText('description', (p, value) => p.editDescription(value)),
+    changeAcceptanceCriteria: changeText('acceptanceCriteria', (p, value) => p.editAcceptanceCriteria(value)),
+
+    /**
+     * 取り下げる。今の状態がどれでも(子タスクが進行中でも)取り下げ、子タスクは変えない(計画の Q2)。
+     * 保存されている状態が完了の PBI は一覧に無く、取り下げると過去の集計が変わるので、見つからないと返す(計画の D11)。
+     * 他の人の変更と比べる値は無いので、保存の直前に他の更新が入ったら読み直して当て直す
+     */
+    remove: (id: number): Promise<RemovePbiResult> =>
+      withSettings(async () => {
+        const outcome = await saveField(
+          data.pbis,
+          id,
+          (latest) => (latest.fields.state === 'done' ? 'notFound' : latest.fields.state === 'removed' ? 'unchanged' : 'apply'),
+          (latest) => latest.remove(),
+        );
+        if (outcome.kind === 'notFound') return outcome;
+        return { kind: 'removed' as const, pbi: { id } };
+      }),
+  };
+}
