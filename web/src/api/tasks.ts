@@ -4,20 +4,23 @@ import type { TaskState } from './sprint-board';
 /** タスクの状態を変えた結果(PATCH /api/tasks/:id/state。計画 task-state) */
 export type ChangeStateResult =
   | { kind: 'saved'; task: { id: number; rev: number; state: TaskState } }
-  /** 画面が読んだ後に、他の人がこのタスクを変えた */
-  | { kind: 'conflict' }
+  /** 先に状態が変わっていた。latest は今の状態 */
+  | { kind: 'conflict'; latest: { state: TaskState } }
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
 
-/** タスクの状態を変える。rev はスプリント画面で読んだもの。失敗したら、理由を持った ApiFailure を throw する */
-export async function changeTaskState(id: number, rev: number, state: TaskState): Promise<ChangeStateResult> {
+/**
+ * タスクの状態を変える。base は画面で見た状態で、サーバーが最新と比べて競合を決める(計画 conflict-resolution)。
+ * 失敗したら、理由を持った ApiFailure を throw する
+ */
+export async function changeTaskState(id: number, base: TaskState, state: TaskState): Promise<ChangeStateResult> {
   let response: Response;
   try {
     response = await fetch(`/api/tasks/${id}/state`, {
       method: 'PATCH',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ rev, state }),
+      body: JSON.stringify({ base, state }),
     });
   } catch {
     throw new ApiFailure({ kind: 'failed' });
@@ -27,7 +30,7 @@ export async function changeTaskState(id: number, rev: number, state: TaskState)
   return body as ChangeStateResult;
 }
 
-/** タスク詳細(GET /api/tasks/:id。計画 task-assignee)。rev は担当や状態を変えるときに送り返すだけで、出さない */
+/** タスク詳細(GET /api/tasks/:id。計画 task-assignee)。rev は保存の結果のどちらが新しいかを比べるだけで、出さない */
 export interface TaskDetail {
   id: number;
   rev: number;
@@ -49,7 +52,8 @@ export type TaskDetailView = { kind: 'found'; task: TaskDetail } | { kind: 'notF
 /** 担当を変えた結果(PATCH /api/tasks/:id/assignee) */
 export type ChangeAssigneeResult =
   | { kind: 'saved'; task: { id: number; rev: number; assignee: { displayName: string } | null; assignedToMe: boolean } }
-  | { kind: 'conflict' }
+  /** 先に担当が変わっていた。latest は今の担当 */
+  | { kind: 'conflict'; latest: { assignee: { displayName: string } | null; assignedToMe: boolean } }
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
 
@@ -70,12 +74,15 @@ export function fetchTaskDetail(id: number): Promise<TaskDetailView> {
   return call<TaskDetailView>(`/api/tasks/${id}`);
 }
 
-/** 担当を自分にする('me')か、自分の担当を外す(null)。担当にする人はサーバーが決める */
-export function changeTaskAssignee(id: number, rev: number, assignee: 'me' | null): Promise<ChangeAssigneeResult> {
+/** 画面で見た担当。DevOps の利用者の ID は持たないので、他の人は表示名で表す */
+export type SeenAssignee = 'me' | 'none' | { other: string };
+
+/** 担当を自分にする('me')か、自分の担当を外す(null)。担当にする人はサーバーが決める。base は画面で見た担当 */
+export function changeTaskAssignee(id: number, base: SeenAssignee, assignee: 'me' | null): Promise<ChangeAssigneeResult> {
   return call<ChangeAssigneeResult>(`/api/tasks/${id}/assignee`, {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ rev, assignee }),
+    body: JSON.stringify({ base, assignee }),
   });
 }
 
@@ -94,7 +101,8 @@ export type ChangeTitleResult =
 export type ChangeMemoResult =
   | { kind: 'saved'; task: { id: number; rev: number; memo: string } }
   | { kind: 'invalidMemo'; reason: 'tooLong'; maxLength: number }
-  | { kind: 'conflict'; latest: { rev: number; memo: string } }
+  /** both は「両方を残して編集」で入力欄に入れる内容。まとめ方はサーバーが決める */
+  | { kind: 'conflict'; latest: { rev: number; memo: string }; both: string }
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
 

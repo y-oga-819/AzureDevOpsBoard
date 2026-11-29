@@ -521,7 +521,7 @@ function useTaskMoves() {
       else next.set(id, value);
       return next;
     });
-  // タスク詳細を開いていれば、それも読み直す(新しい rev を出し、自分の操作どうしで競合しないため。計画 task-assignee)
+  // タスク詳細を開いていれば、それも読み直す(新しい状態を出し、古い状態を見た値として送って自分の操作どうしで競合しないため。計画 task-assignee)
   const reload = () => {
     void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY });
     void queryClient.invalidateQueries({ queryKey: TASK_DETAIL_QUERY });
@@ -531,7 +531,7 @@ function useTaskMoves() {
     if (card.saving || card.state === to) return;
     setNotice(null);
     setOverride(card.id, { state: to, rev: card.rev, saving: true });
-    changeTaskState(card.id, card.rev, to).then(
+    changeTaskState(card.id, card.state, to).then(
       (result) => {
         switch (result.kind) {
           case 'saved':
@@ -539,7 +539,10 @@ function useTaskMoves() {
             break;
           case 'conflict':
             setOverride(card.id, null);
-            setNotice('他の人が先にこのタスクを変えていたので、最新の内容を読み直しました。もう一度動かしてください');
+            // 自分が別のタブや DevOps で変えた場合もあるので「他の人が」とは書かない(計画 conflict-resolution)
+            setNotice(
+              `先に #${card.id} の状態が「${STATE_LABELS[result.latest.state]}」に変わっていたので、最新の内容を読み直しました。動かすときは、もう一度動かしてください`,
+            );
             break;
           case 'notFound':
             setOverride(card.id, null);

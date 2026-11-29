@@ -810,8 +810,7 @@ select {
   font-size: 12px;
   color: var(--sub);
 }
-.memo textarea,
-.latest textarea {
+.memo textarea {
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--field-line);
@@ -822,24 +821,68 @@ select {
   line-height: 1.6;
   resize: vertical;
 }
-/* 他の人が同じ項目を先に変えていたときの DevOps の最新。読み取り専用 */
-.latest {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--warning-soft);
+.memo textarea[readonly],
+.title-input[readonly] {
+  background: var(--code-bg);
 }
-.latest-label {
+/* 同じ項目が先に変わっていたときの比較パネル(画面イメージのタスク詳細の「メモが競合しています」。計画 conflict-resolution) */
+.conflict {
+  margin: 8px 0;
+  border: 1px solid #e8b98e;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.conflict-head {
+  padding: 8px 12px;
+  background: #fdf3ea;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--warning);
+}
+.conflict-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.conflict-col {
+  padding: 10px 12px;
   font-size: 12px;
-  font-weight: 700;
+}
+.conflict-col + .conflict-col {
+  border-left: 1px solid #f0e2d4;
+}
+.conflict-label {
+  margin-bottom: 4px;
   color: var(--sub);
 }
-.latest textarea {
-  background: transparent;
-  resize: none;
+.conflict-text {
+  font-size: 13px;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid #f0e2d4;
+}
+.conflict-actions button {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.conflict-actions button.is-primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #ffffff;
 }
 /* ヘッダーの同期の表示と「今すぐ同期」(計画 external-changes-sync) */
 .sync {

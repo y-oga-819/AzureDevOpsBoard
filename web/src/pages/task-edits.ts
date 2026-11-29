@@ -10,13 +10,19 @@ export const TASK_DETAIL_QUERY = ['task'] as const;
 export type TextField = 'title' | 'memo';
 /** 書きかけの入力。base は書き始めたときに元にした値(読んだ値か、前に保存できた値か、競合のときの DevOps の最新) */
 type Draft = { base: string; value: string };
+type Conflict = { latest: string; both: string | null };
+/** パネルで選ぶこと。両方を残して編集・DevOps の内容を使う・自分の内容で上書き */
+export type ConflictChoice = 'both' | 'latest' | 'mine';
 
 /** 1 つのタスクの、書きかけと保存の様子 */
 export interface TaskEditState {
   drafts: Partial<Record<TextField, Draft>>;
-  /** 他の人が同じ項目を先に変えていたときの DevOps の最新。読み取り専用で並べて出す(計画 task-text-autosave の D6) */
-  latest: Partial<Record<TextField, string>>;
-  /** 保存できなかった知らせ。詳細を閉じていれば、スプリント画面にタスクの番号付きで出す(D10) */
+  /**
+   * 同じ項目が先に変わっていたときの比較パネル(計画 conflict-resolution)。latest は競合したときの DevOps の最新、
+   * both は「両方を残して編集」で入力欄に入れる内容(タイトルは null)。パネルがある間は、その項目を送らない
+   */
+  conflicts: Partial<Record<TextField, Conflict>>;
+  /** 保存できなかった知らせ。詳細を閉じていれば、スプリント画面にタスクの番号付きで出す(D10)。パネルの知らせとは分けて持つ */
   error: string | null;
   /** 送っている途中と、送るのを待っている保存の数 */
   pending: number;
@@ -24,8 +30,9 @@ export interface TaskEditState {
   savedAt: string | null;
 }
 
-const EMPTY: TaskEditState = { drafts: {}, latest: {}, error: null, pending: 0, savedAt: null };
+const EMPTY: TaskEditState = { drafts: {}, conflicts: {}, error: null, pending: 0, savedAt: null };
 const LABELS: Record<TextField, string> = { title: 'タイトル', memo: 'メモ' };
+const hasConflict = (state: TaskEditState) => Object.values(state.conflicts).some((c) => c !== undefined);
 
 /** 12:06。保存できた時刻を PC の時刻の時:分で出す(計画 task-assignee の D8) */
 export const clock = (date: Date) => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
@@ -67,9 +74,44 @@ export class TaskEdits {
     return false;
   }
 
-  /** 保存できなかったタスクと知らせ */
+  /** 保存できなかったタスクと知らせ。パネルが残っているタスクも出す(詳細を閉じても気づけるように) */
   errors(): { id: number; message: string }[] {
-    return [...this.tasks].flatMap(([id, s]) => (s.error === null ? [] : [{ id, message: s.error }]));
+    return [...this.tasks].flatMap(([id, s]) => {
+      if (s.error !== null) return [{ id, message: s.error }];
+      if (hasConflict(s)) return [{ id, message: '先に DevOps で変わっていた内容があります。タスクを開いて、残す内容を選んでください' }];
+      return [];
+    });
+  }
+
+  /** 詳細に出すパネルの知らせ。パネルが無ければ null */
+  conflictMessage(id: number): string | null {
+    const fields = (['title', 'memo'] as const).filter((f) => this.of(id).conflicts[f] !== undefined);
+    if (fields.length === 0) return null;
+    return `先に${fields.map((f) => LABELS[f]).join('と')}が変わっていました。下のパネルで、残す内容を選んでください`;
+  }
+
+  /**
+   * パネルで選んだ(計画 conflict-resolution)。どれを選んでも、元にした値は競合したときの最新にする。
+   * 「両方を残して編集」は入力欄に入れるだけで、離れたときに送る。「自分の内容で上書き」はすぐ送る
+   */
+  resolve(id: number, field: TextField, choice: ConflictChoice) {
+    const conflict = this.of(id).conflicts[field];
+    if (conflict === undefined) return;
+    const value = this.of(id).drafts[field]?.value;
+    this.update(id, (s) => ({ ...s, conflicts: { ...s.conflicts, [field]: undefined } }));
+    switch (choice) {
+      case 'both':
+        this.setDraft(id, field, { base: conflict.latest, value: conflict.both ?? value ?? conflict.latest });
+        break;
+      case 'latest':
+        this.setDraft(id, field, undefined);
+        break;
+      case 'mine':
+        if (value === undefined) return;
+        this.setDraft(id, field, { base: conflict.latest, value });
+        this.enqueue(id, () => this.saveText(id, field, value));
+        break;
+    }
   }
 
   /** 入力した。読んだ値(serverValue)は、書き始めたときだけ元にした値になる */
@@ -77,10 +119,10 @@ export class TaskEdits {
     this.update(id, (s) => ({ ...s, drafts: { ...s.drafts, [field]: { base: s.drafts[field]?.base ?? serverValue, value } } }));
   }
 
-  /** 入力欄から離れた。元にした値と違えば、そのタスクの保存の列に入れる(D2) */
+  /** 入力欄から離れた。元にした値と違えば、そのタスクの保存の列に入れる(D2)。パネルがある間は何もしない */
   leave(id: number, field: TextField) {
     const draft = this.of(id).drafts[field];
-    if (draft === undefined) return;
+    if (draft === undefined || this.of(id).conflicts[field] !== undefined) return;
     if (draft.value === draft.base) {
       this.setDraft(id, field, undefined);
       return;
@@ -102,10 +144,10 @@ export class TaskEdits {
     this.queues.set(id, next);
   }
 
-  /** 送る時点の元にした値で送る。前の保存の結果が元にした値になっている(D3) */
+  /** 送る時点の元にした値で送る。前の保存の結果が元にした値になっている(D3)。パネルがある間は送らない(計画 conflict-resolution) */
   private async saveText(id: number, field: TextField, value: string) {
     const base = this.of(id).drafts[field]?.base;
-    if (base === undefined || base === value) return;
+    if (base === undefined || base === value || this.of(id).conflicts[field] !== undefined) return;
     this.update(id, (s) => ({ ...s, error: null }));
     let result: TextResult;
     try {
@@ -123,7 +165,7 @@ export class TaskEdits {
         // 保存中に続けて入力していれば、入力を残し、保存できた値を元にした値にする(D8)
         const now = this.of(id).drafts[field];
         this.setDraft(id, field, now === undefined || now.value === value ? undefined : { base: saved, value: now.value });
-        this.update(id, (s) => ({ ...s, latest: { ...s.latest, [field]: undefined }, savedAt: clock(new Date()) }));
+        this.update(id, (s) => ({ ...s, savedAt: clock(new Date()) }));
         if (field === 'title') this.reloadBoard();
         break;
       }
@@ -143,11 +185,9 @@ export class TaskEdits {
       case 'conflict': {
         const latest = 'title' in result.latest ? result.latest.title : result.latest.memo;
         this.setServer(id, field, result.latest.rev, latest);
-        // 入力は残し、元にした値を最新にする。もう一度離れると、最新を見た上での自分の内容として保存する(D6)
-        const now = this.of(id).drafts[field];
-        if (now !== undefined) this.setDraft(id, field, { base: latest, value: now.value });
-        this.update(id, (s) => ({ ...s, latest: { ...s.latest, [field]: latest } }));
-        this.setError(id, `他の人が先に${LABELS[field]}を変えていました。DevOps の最新を見て、残す内容に直してから入力欄を離れてください`);
+        // 入力は残し、元にした値は変えない。変えるのはパネルで選んだときだけ(列で待っている保存を黙って当てないため)
+        const conflict: Conflict = { latest, both: 'both' in result ? result.both : null };
+        this.update(id, (s) => ({ ...s, conflicts: { ...s.conflicts, [field]: conflict } }));
         break;
       }
       case 'notFound':

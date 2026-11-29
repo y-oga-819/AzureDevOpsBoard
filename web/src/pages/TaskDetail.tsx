@@ -1,15 +1,32 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ApiFailure, type Failure } from '../api/connection';
 import type { TaskState } from '../api/sprint-board';
-import { changeTaskAssignee, changeTaskState, fetchTaskDetail, type TaskDetail as Detail, type TaskDetailView } from '../api/tasks';
+import {
+  changeTaskAssignee,
+  changeTaskState,
+  fetchTaskDetail,
+  type SeenAssignee,
+  type TaskDetail as Detail,
+  type TaskDetailView,
+} from '../api/tasks';
 import { failureMessage, saveFailureMessage } from './load-failure';
-import { TASK_DETAIL_QUERY, useTaskEdits, type TextField } from './task-edits';
+import { TASK_DETAIL_QUERY, useTaskEdits, type ConflictChoice, type TextField } from './task-edits';
 
 const STATE_LABELS: Record<TaskState, string> = { todo: '未着手', inProgress: '進行中', done: '完了' };
 const STATES: readonly TaskState[] = ['todo', 'inProgress', 'done'];
 
-type SaveResult = { kind: 'saved'; change: Partial<Detail> } | { kind: 'conflict' } | { kind: 'notFound' } | { kind: 'notConfigured' };
+type SaveResult =
+  | { kind: 'saved'; change: Partial<Detail> }
+  /** 先に同じ項目が変わっていた。what は「担当が「dev2」」のように、何に変わっていたか */
+  | { kind: 'conflict'; what: string }
+  | { kind: 'notFound' }
+  | { kind: 'notConfigured' };
+
+/** 画面で見た担当。他の人は表示名で送る(計画 conflict-resolution) */
+const seenAssignee = (task: Detail): SeenAssignee =>
+  task.assignee === null ? 'none' : task.assignedToMe ? 'me' : { other: task.assignee.displayName };
+const assigneeLabel = (latest: { assignee: { displayName: string } | null }) => latest.assignee?.displayName ?? '未割当';
 
 /**
  * タスク詳細(画面イメージのタスク詳細ドロワー)。担当を自分にする・外すこと、状態を変えること、タイトルとメモを書くことができる。
@@ -35,6 +52,7 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
   const [notice, setNotice] = useState<string | null>(null);
   const stateId = useId();
   const memoId = useId();
+  const memoRef = useRef<HTMLTextAreaElement>(null);
   // 担当と状態は、タイトルやメモの保存中も押せない(rev がずれて自分の保存どうしで競合しないため。計画 task-text-autosave の D8)
   const busy = saving || text.pending > 0;
 
@@ -54,7 +72,8 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
             edits.markSaved(id);
             break;
           case 'conflict':
-            setNotice('他の人が先にこのタスクを変えていたので、最新の内容を読み直しました。もう一度操作してください');
+            // 自分が別のタブや DevOps で変えた場合もあるので「他の人が」とは書かない(計画 conflict-resolution)
+            setNotice(`先に${result.what}に変わっていたので、最新の内容を読み直しました。変えるときは、もう一度操作してください`);
             void queryClient.invalidateQueries({ queryKey });
             break;
           case 'notFound':
@@ -76,7 +95,8 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
 
   const assign = (task: Detail, assignee: 'me' | null) =>
     save(async () => {
-      const result = await changeTaskAssignee(task.id, task.rev, assignee);
+      const result = await changeTaskAssignee(task.id, seenAssignee(task), assignee);
+      if (result.kind === 'conflict') return { kind: 'conflict', what: `担当が「${assigneeLabel(result.latest)}」` };
       if (result.kind !== 'saved') return result;
       const { rev, assignee: saved, assignedToMe } = result.task;
       return { kind: 'saved', change: { rev, assignee: saved, assignedToMe } };
@@ -84,7 +104,8 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
   const changeState = (task: Detail, state: TaskState) => {
     if (state === task.state) return;
     save(async () => {
-      const result = await changeTaskState(task.id, task.rev, state);
+      const result = await changeTaskState(task.id, task.state, state);
+      if (result.kind === 'conflict') return { kind: 'conflict', what: `状態が「${STATE_LABELS[result.latest.state]}」` };
       if (result.kind !== 'saved') return result;
       return { kind: 'saved', change: { rev: result.task.rev, state: result.task.state } };
     });
@@ -95,18 +116,29 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
   const shown = (task: Detail, field: TextField) => text.drafts[field]?.value ?? task[field];
   const textInput = (task: Detail, field: TextField) => ({
     value: shown(task, field),
+    // 比較パネルがある間は直せない。直せると「両方を残して編集」の内容が直した分を消すため(計画 conflict-resolution)
+    readOnly: text.conflicts[field] !== undefined,
     onChange: (e: { target: { value: string } }) => edits.edit(task.id, field, task[field], e.target.value),
     onBlur: () => edits.leave(task.id, field),
   });
-  const latest = (field: TextField, label: string) =>
-    text.latest[field] === undefined ? null : (
-      <div className="latest">
-        <span className="latest-label">DevOps の最新</span>
-        {/* 利用者の入力なので、HTML にせず読み取り専用の欄の値として出す(セキュリティで守ること) */}
-        <textarea readOnly aria-label={`DevOps の最新の${label}`} value={text.latest[field]} rows={field === 'title' ? 1 : 4} />
-      </div>
+  const choose = (field: TextField, choice: ConflictChoice) => {
+    edits.resolve(id, field, choice);
+    if (choice === 'both') memoRef.current?.focus();
+  };
+  const conflictPanel = (task: Detail, field: TextField) => {
+    const conflict = text.conflicts[field];
+    if (conflict === undefined) return null;
+    return (
+      <ConflictPanel
+        label={field === 'title' ? 'タイトル' : 'メモ'}
+        mine={shown(task, field)}
+        latest={conflict.latest}
+        canKeepBoth={conflict.both !== null}
+        onChoose={(choice) => choose(field, choice)}
+      />
     );
-  const message = notice ?? text.error;
+  };
+  const message = notice ?? text.error ?? edits.conflictMessage(id);
   return (
     <>
       <div className="drawer-head">
@@ -116,7 +148,7 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
               <div className="sub">タスク #{found.id}</div>
               {/* 入力中も止めない。止めると入力中の文字が失われる(計画 task-text-autosave の D8) */}
               <input className="title-input" aria-label="タイトル" {...textInput(found, 'title')} />
-              {latest('title', 'タイトル')}
+              {conflictPanel(found, 'title')}
             </>
           )}
         </div>
@@ -192,8 +224,8 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
           </dl>
           <div className="memo">
             <label htmlFor={memoId}>メモ</label>
-            <textarea id={memoId} rows={6} {...textInput(found, 'memo')} />
-            {latest('memo', 'メモ')}
+            {conflictPanel(found, 'memo')}
+            <textarea id={memoId} ref={memoRef} rows={6} {...textInput(found, 'memo')} />
           </div>
           <div className="save-status">
             <span className="dot" aria-hidden="true" />
@@ -217,4 +249,64 @@ function loadFailureMessage(failure: Failure): string {
     default:
       return failureMessage(failure);
   }
+}
+
+/**
+ * 同じ項目が先に変わっていたときの比較パネル(画面イメージのタスク詳細「メモが競合しています」。計画 conflict-resolution)。
+ * 内容は利用者の入力なので、HTML にせずテキストとして出す(セキュリティで守ること)
+ */
+function ConflictPanel({
+  label,
+  mine,
+  latest,
+  canKeepBoth,
+  onChoose,
+}: {
+  label: string;
+  mine: string;
+  latest: string;
+  canKeepBoth: boolean;
+  onChoose: (choice: ConflictChoice) => void;
+}) {
+  const headId = useId();
+  const mineId = useId();
+  const latestId = useId();
+  return (
+    <div className="conflict" role="group" aria-labelledby={headId}>
+      <div id={headId} className="conflict-head">
+        {label}が競合しています
+      </div>
+      <div className="conflict-cols">
+        <div className="conflict-col">
+          <div id={mineId} className="conflict-label">
+            あなたの編集
+          </div>
+          <div className="conflict-text" aria-labelledby={mineId}>
+            {mine}
+          </div>
+        </div>
+        <div className="conflict-col">
+          <div id={latestId} className="conflict-label">
+            DevOps の最新
+          </div>
+          <div className="conflict-text" aria-labelledby={latestId}>
+            {latest}
+          </div>
+        </div>
+      </div>
+      <div className="conflict-actions">
+        {canKeepBoth && (
+          <button type="button" className="is-primary" onClick={() => onChoose('both')}>
+            両方を残して編集
+          </button>
+        )}
+        <button type="button" onClick={() => onChoose('latest')}>
+          DevOps の内容を使う
+        </button>
+        <button type="button" onClick={() => onChoose('mine')}>
+          自分の内容で上書き
+        </button>
+      </div>
+    </div>
+  );
 }
