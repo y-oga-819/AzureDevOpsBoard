@@ -13,7 +13,10 @@ test.describe('スプリント画面のリストでタスクを追加する', ()
     await expect(lane.getByRole('status')).toContainText('を追加しました');
     await page.reload();
     await page.getByRole('button', { name: 'リスト' }).click();
-    const row = page.getByRole('region', { name: '#122 案件一覧を表示できる' }).getByRole('listitem').filter({ hasText: '一覧の空の状態を出す' });
+    const row = page
+      .getByRole('region', { name: '#122 案件一覧を表示できる' })
+      .getByRole('listitem')
+      .filter({ hasText: '一覧の空の状態を出す' });
     await expect(row).toContainText('未着手');
   });
 });

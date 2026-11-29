@@ -22,7 +22,10 @@ const スプリント12 = 'スクラムアプリ\\スプリント 12';
 const ルート = 'スクラムアプリ';
 
 /** 時計を進められるモック版とアプリ。モック版の保存の変更時刻と、アプリの「今」は同じ時計を使う */
-function 準備({ settings = チームAの設定, 包む = (d: DataSource) => d }: { settings?: ConnectionSettings | null; 包む?: (data: DataSource) => DataSource } = {}) {
+function 準備({
+  settings = チームAの設定,
+  包む = (d: DataSource) => d,
+}: { settings?: ConnectionSettings | null; 包む?: (data: DataSource) => DataSource } = {}) {
   const clock = { now: new Date('2026-11-27T01:00:00.000Z') };
   const data = createMockDataSource({ seed: sampleSeed(TODAY), now: () => clock.now });
   clock.now = new Date('2026-11-27T01:01:00.000Z');
@@ -56,7 +59,13 @@ function 準備({ settings = チームAの設定, 包む = (d: DataSource) => d 
 /** 作ったタスクの中身(画面に関係する項目) */
 const 作ったタスク = async (data: DataSource, id: number) => {
   const { fields } = must(await data.tasks.get(id));
-  return { title: fields.title, state: fields.state, assignedTo: fields.assignedTo, parentId: fields.parentId, iterationPath: fields.iterationPath };
+  return {
+    title: fields.title,
+    state: fields.state,
+    assignedTo: fields.assignedTo,
+    parentId: fields.parentId,
+    iterationPath: fields.iterationPath,
+  };
 };
 /** 作られたタスクの件数 */
 const タスクの件数 = async (data: DataSource) => (await data.query.listChangedSince(new Date(0))).tasks.length;
@@ -182,7 +191,10 @@ describe('タスクを作る API', () => {
     const { data, 作る } = 準備();
     await 作る({ title: '手順の抜けを直す', parentId: 120, sprintId: sprintId(12) });
     const pbi = must(await data.pbis.get(120));
-    expect({ state: pbi.fields.state, iterationPath: pbi.fields.iterationPath }).toEqual({ state: 'committed', iterationPath: スプリント12 });
+    expect({ state: pbi.fields.state, iterationPath: pbi.fields.iterationPath }).toEqual({
+      state: 'committed',
+      iterationPath: スプリント12,
+    });
   });
 
   it('TASK-CREATE-API-13 親の PBI の書き戻しに失敗しても、タスクは作れたと返す', async () => {
@@ -200,7 +212,12 @@ describe('タスクを作る API', () => {
     });
     const { status, body } = await 作る({ title: '手順の抜けを直す', parentId: 120, sprintId: sprintId(12) });
     const id = (body.task as { id: number }).id;
-    expect({ status, kind: body.kind, 親: (await 作ったタスク(data, id)).parentId, PBI: must(await data.pbis.get(120)).fields.state }).toEqual({
+    expect({
+      status,
+      kind: body.kind,
+      親: (await 作ったタスク(data, id)).parentId,
+      PBI: must(await data.pbis.get(120)).fields.state,
+    }).toEqual({
       status: 200,
       kind: 'created',
       親: 120,

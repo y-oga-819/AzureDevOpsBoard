@@ -299,13 +299,25 @@ describe('スプリント画面の空の状態', () => {
 
 describe('スプリント画面で前後のスプリントへ移る', () => {
   const スプリント11 = sprintBoard({
-    sprint: { id: 's11', name: 'スプリント 11', startDate: '2026-11-11', finishDate: '2026-11-24', businessDays: { elapsed: 10, total: 10 } },
+    sprint: {
+      id: 's11',
+      name: 'スプリント 11',
+      startDate: '2026-11-11',
+      finishDate: '2026-11-24',
+      businessDays: { elapsed: 10, total: 10 },
+    },
     previous: null,
     next: { id: 's12' },
     isCurrent: false,
   });
   const スプリント13 = sprintBoard({
-    sprint: { id: 's13', name: 'スプリント 13', startDate: '2026-12-09', finishDate: '2026-12-22', businessDays: { elapsed: 0, total: 10 } },
+    sprint: {
+      id: 's13',
+      name: 'スプリント 13',
+      startDate: '2026-12-09',
+      finishDate: '2026-12-22',
+      businessDays: { elapsed: 0, total: 10 },
+    },
     previous: { id: 's12' },
     next: null,
     isCurrent: false,
@@ -482,7 +494,13 @@ describe('スプリント画面と接続設定の画面の切り替え', () => {
     チームB.答える?.({
       status: 200,
       body: sprintBoard({
-        sprint: { id: 's7', name: 'スプリント 7', startDate: '2026-11-25', finishDate: '2026-12-08', businessDays: { elapsed: 3, total: 10 } },
+        sprint: {
+          id: 's7',
+          name: 'スプリント 7',
+          startDate: '2026-11-25',
+          finishDate: '2026-12-08',
+          businessDays: { elapsed: 3, total: 10 },
+        },
       }),
     });
     expect({ 待っている間, 新しいチーム: (await screen.findByRole('heading', { level: 1, name: 'スプリント 7' })) !== null }).toEqual({
