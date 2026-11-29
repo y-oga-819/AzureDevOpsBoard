@@ -51,8 +51,8 @@ const 他の人が完了にする = async (data: DataSource, id: number) => {
   await data.tasks.save(must(await data.tasks.get(id)).changeState('done'));
 };
 
-/** PBI の保存の前に、他の人が PBI の題名を変える(times 回まで)。保存の回数も数える */
-const 割り込む = (data: DataSource, times: number) => {
+/** PBI の保存の前に、他の人の変更を差し込む(times 回まで。既定は PBI の題名を変える)。保存の回数も数える */
+const 割り込む = (data: DataSource, times: number, 他の人の変更?: (n: number) => Promise<void>) => {
   let left = times;
   const saves = { count: 0 };
   const wrapped: DataSource = {
@@ -63,7 +63,9 @@ const 割り込む = (data: DataSource, times: number) => {
         saves.count += 1;
         if (left > 0) {
           left -= 1;
-          await data.pbis.save(must(await data.pbis.get(pbi.id)).rename(`他の人が変えた題名 ${times - left}`));
+          const n = times - left;
+          if (他の人の変更 === undefined) await data.pbis.save(must(await data.pbis.get(pbi.id)).rename(`他の人が変えた題名 ${n}`));
+          else await 他の人の変更(n);
         }
         return data.pbis.save(pbi);
       },
@@ -107,9 +109,12 @@ describe('タスクの状態を変える API', () => {
       状態を変える(data, 134, { state: 'done' }),
       状態を変える(data, 134, { rev: 1, state: 'removed' }),
       状態を変える(data, 134, 'done'),
+      状態を変える(data, 134, { rev: -1, state: 'done' }),
+      状態を変える(data, 134, { rev: 1.5, state: 'done' }),
+      状態を変える(data, '-134', { rev: 1, state: 'done' }),
     ]);
     expect({ results, 保存後: await タスク(data, 134) }).toEqual({
-      results: Array(4).fill({ status: 400, body: { error: 'invalidRequest' } }),
+      results: Array(7).fill({ status: 400, body: { error: 'invalidRequest' } }),
       保存後: { rev: 1, state: 'todo', title: 'ログイン失敗時のエラー画面' },
     });
   });
@@ -206,6 +211,67 @@ describe('タスクの状態を変えたら、親の PBI の状態とスプリ�
     expect({ res, 保存の回数: saves.count }).toEqual({
       res: { status: 200, body: { kind: 'saved', task: { id: 142, rev: 2, state: 'done' } } },
       保存の回数: 0,
+    });
+  });
+
+  it('TASK-STATE-API-14 書き戻しが競合し、他の人が先に同じ値を書き戻していたら、当て直さない', async () => {
+    // why: 外の変更を取り込んだ何人もが同じ値を書き戻しに行くとき、2 人目以降は読み直して「もう正しい」で止め、呼び出しを増やさないため(docs/design/sync.md)
+    const data = mockData();
+    await 他の人が完了にする(data, 133);
+    const { wrapped, saves } = 割り込む(data, 1, async () => {
+      await data.pbis.save(must(await data.pbis.get(121)).applyComputed({ state: 'done', iterationPath: 'スクラムアプリ\\スプリント 12' }));
+    });
+    await 状態を変える(wrapped, 134, { rev: 1, state: 'done' });
+    expect({ PBI: await PBI(data, 121), 保存の回数: saves.count }).toEqual({
+      PBI: { rev: 2, state: 'done', title: 'SAMLでログインできる', iterationPath: 'スクラムアプリ\\スプリント 12' },
+      保存の回数: 1,
+    });
+  });
+
+  it('TASK-STATE-API-15 書き戻しが競合したら、子タスクも読み直して計算し直す', async () => {
+    // why: 競合の原因は、多くの場合ほかの人が別のタスクを動かしたことなので、古い子タスクで計算した値を当て直さないため
+    const data = mockData();
+    await 他の人が完了にする(data, 133);
+    const { wrapped, saves } = 割り込む(data, 1, async () => {
+      // 他の人が #133 を進行中に戻し、PBI の題名も変えた
+      await data.tasks.save(must(await data.tasks.get(133)).changeState('inProgress'));
+      await data.pbis.save(must(await data.pbis.get(121)).rename('他の人が変えた題名'));
+    });
+    await 状態を変える(wrapped, 134, { rev: 1, state: 'done' });
+    expect({ PBI: await PBI(data, 121), 保存の回数: saves.count }).toEqual({
+      PBI: { rev: 2, state: 'committed', title: '他の人が変えた題名', iterationPath: 'スクラムアプリ\\スプリント 12' },
+      保存の回数: 1,
+    });
+  });
+
+  it('TASK-STATE-API-16 親の PBI のスプリントが古ければ、状態と一緒にスプリントも書き戻し、他の項目は変えない', async () => {
+    // why: DevOps の画面で PBI のスプリントが変えられていても、タスクを動かしたときにタスクから決めた値に戻すため。題名や説明は送らない(ADR-0009)
+    const data = mockData();
+    await data.pbis.save(must(await data.pbis.get(122)).applyComputed({ state: 'committed', iterationPath: 'スクラムアプリ' }));
+    await 状態を変える(data, 136, { rev: 1, state: 'inProgress' });
+    const pbi = must(await data.pbis.get(122));
+    expect({ rev: pbi.rev, ...pbi.fields }).toEqual({
+      rev: 3,
+      title: '案件一覧を表示できる',
+      state: 'committed',
+      iterationPath: 'スクラムアプリ\\スプリント 12',
+      description: '顧客デモでは、ログイン直後にこの一覧を見せる。\n営業担当が自分の案件をすぐ探せるようにしたい。',
+      acceptanceCriteria:
+        '・ログイン後、自分が見られる案件だけが一覧に出る\n・50件を超えるときはページで切り替えられる\n・一覧はバックログの優先順に並ぶ',
+    });
+  });
+});
+
+describe('タスクの状態を変える API は状態だけを受け取る', () => {
+  it('TASK-STATE-API-17 状態のほかに担当などを送っても、状態だけを変える', async () => {
+    // why: 状態を変える API で、他人への割り当てのような許していない変更を受け付けないため(ADR-0011)
+    const data = mockData();
+    await 状態を変える(data, 134, { rev: 1, state: 'inProgress', assignedTo: { id: 'dev2', displayName: 'dev2' }, title: '書き換え' });
+    const task = must(await data.tasks.get(134));
+    expect({ state: task.fields.state, assignedTo: task.fields.assignedTo, title: task.fields.title }).toEqual({
+      state: 'inProgress',
+      assignedTo: null,
+      title: 'ログイン失敗時のエラー画面',
     });
   });
 });

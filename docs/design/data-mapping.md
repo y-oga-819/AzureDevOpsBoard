@@ -83,5 +83,6 @@ PBI とタスクは、Boards の標準のフィールド・タグ・リンクだ
 | 並べ替え | writer で並べ替えの API が通るか、経路が正しいか | PBI の並べ替えだけ DevOps の画面で行う |
 | Wiki | プロジェクト Wiki が作成済みか、writer で書けるか | 管理者に Wiki を作ってもらう |
 | 依存リンク | writer で Predecessor のリンクを付けられるか | 依存だけメモで代用する |
+| PBI の書き戻し | writer で PBI の State と Iteration Path を書けるか | 書き戻しをやめ、PBI の状態は画面で計算して出すだけにする |
 
 元の資料: データ設計書(claude.ai のアーティファクト「バックログアプリ データ設計書」。写しは `docs/reference/`)。
