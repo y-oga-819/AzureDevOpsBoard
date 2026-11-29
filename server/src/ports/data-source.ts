@@ -34,10 +34,11 @@ export interface BoardQuery {
   /** その PBI の子タスク全部(スプリントの内と外)。取り下げたタスクは含めない。PBI の状態とスプリントの計算に使う(計画 task-state) */
   listChildTasks(pbiId: number): Promise<TaskDto[]>;
   /**
-   * タスク 1 件と、その親の PBI。タスクが無ければ null、親が無いか読めなければ parent は null。タスク詳細に使う(計画 task-assignee)。
+   * タスク 1 件と、その親の PBI と、最後に変えた人(DevOps の System.ChangedBy)。タスクが無ければ null、親が無いか読めなければ parent は null。
+   * タスク詳細に使う(計画 task-assignee、external-change-notice)。最後に変えた人は表示にだけ使うので、集約には持たせない。
    * 取り下げたタスクの扱いは、DevOps 版を作るときに tasks.get と合わせて決める
    */
-  getTask(id: number): Promise<{ task: TaskDto; parent: PbiDto | null } | null>;
+  getTask(id: number): Promise<{ task: TaskDto; parent: PbiDto | null; changedBy: Person | null } | null>;
   /** 指定した時刻より後に変わった作業項目(同じ時刻は含めない) */
   listChangedSince(since: Date): Promise<{ tasks: TaskDto[]; pbis: PbiDto[] }>;
   /** プロジェクト Wiki のページ。無ければ null。読むだけの画面はこれを使い、書く画面は WikiPageRepository を使う(計画 sprint-board の D8) */

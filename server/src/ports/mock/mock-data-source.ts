@@ -3,20 +3,24 @@ import { Task } from '../../domain/work-item/task.js';
 import { WikiPage } from '../../domain/wiki/wiki-page.js';
 import type { DataSource, MovePosition, NewPbi, NewTask, SaveResult } from '../data-source.js';
 import type { DataSourceSeed } from '../seed.js';
-import type { PbiDto, SprintDto, TaskDto } from '../types.js';
+import type { PbiDto, Person, SprintDto, TaskDto } from '../types.js';
 
 export interface MockDataSourceOptions {
   seed: DataSourceSeed;
   /** 保存したときの「変わった時刻」に使う。テストで固定できるよう引数で受け取る */
   now: () => Date;
+  /** 保存した人として残す人。既定はログインしている人(seed.me)。テストで他の人の保存を作れるよう引数で受け取る */
+  editor?: () => Person;
 }
 
 /**
  * モック版(ADR-0008)。seed をメモリに持ち、DevOps と同じように rev と版で競合を返す。
  * データベースもファイルも持たない(ADR-0004)。インスタンスごとに seed の写しから始まる。
  */
-export function createMockDataSource({ seed, now }: MockDataSourceOptions): DataSource {
+export function createMockDataSource({ seed, now, editor = () => seed.me }: MockDataSourceOptions): DataSource {
   const createdAt = now().toISOString();
+  /** タスクを最後に変えた人。サンプルデータには記録が無いので、保存か作成するまでは無い(計画 external-change-notice) */
+  const taskEditors = new Map<number, Person>();
   const tasks = new Map<number, TaskDto>(seed.tasks.map((t) => [t.id, { ...structuredClone(t), rev: 1, changedAt: createdAt }]));
   const pbis = new Map<number, PbiDto>(seed.pbis.map((p) => [p.id, { ...structuredClone(p), rev: 1, changedAt: createdAt }]));
   const backlogOrder = seed.pbis.map((p) => p.id);
@@ -33,6 +37,7 @@ export function createMockDataSource({ seed, now }: MockDataSourceOptions): Data
     if (Object.keys(change).length === 0) return { kind: 'saved', value: Task.fromDto(current) };
     const updated: TaskDto = { ...current, ...change, rev: current.rev + 1, changedAt: now().toISOString() };
     tasks.set(task.id, updated);
+    taskEditors.set(task.id, structuredClone(editor()));
     return { kind: 'saved', value: Task.fromDto(updated) };
   };
 
@@ -68,7 +73,11 @@ export function createMockDataSource({ seed, now }: MockDataSourceOptions): Data
         const task = tasks.get(id);
         if (task === undefined) return null;
         const parent = task.parentId === null ? undefined : pbis.get(task.parentId);
-        return { task: structuredClone(task), parent: parent === undefined ? null : structuredClone(parent) };
+        return {
+          task: structuredClone(task),
+          parent: parent === undefined ? null : structuredClone(parent),
+          changedBy: structuredClone(taskEditors.get(id) ?? null),
+        };
       },
       listChildTasks: async (pbiId) => clone([...tasks.values()].filter((t) => t.parentId === pbiId)),
       listChangedSince: async (since) => {
@@ -103,6 +112,7 @@ export function createMockDataSource({ seed, now }: MockDataSourceOptions): Data
           tags: [...(input.tags ?? [])],
         };
         tasks.set(dto.id, dto);
+        taskEditors.set(dto.id, structuredClone(editor()));
         return Task.fromDto(dto);
       },
     },
