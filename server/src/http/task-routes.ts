@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { createTaskDetailService } from '../application/task/task-detail-service.js';
+import { isSeenAssignee } from '../domain/work-item/assignee-merge.js';
 import { createTaskStateService } from '../application/task/task-state-service.js';
 import type { SettingsStore } from '../ports/connection.js';
 import type { DataSource } from '../ports/data-source.js';
@@ -29,19 +30,21 @@ export function taskRoutes(data: DataSource, settings: SettingsStore, log: (line
     return c.json(await details.getDetail(id));
   });
 
+  // rev は受け取らず、画面で見た状態(base)でサーバーが競合を決める(計画 conflict-resolution)
   routes.patch('/:id/state', async (c) => {
     const id = idOf(c.req.param('id'));
-    const { rev, state } = await bodyOf(c.req);
-    if (!isId(id) || !isId(rev) || !TASK_STATES.includes(state as TaskState)) return c.json({ error: 'invalidRequest' }, 400);
-    return c.json(await states.changeState(id, rev, state as TaskState));
+    const { base, state } = await bodyOf(c.req);
+    const isState = (value: unknown): value is TaskState => TASK_STATES.includes(value as TaskState);
+    if (!isId(id) || !isState(base) || !isState(state)) return c.json({ error: 'invalidRequest' }, 400);
+    return c.json(await states.changeState(id, base, state));
   });
 
-  // 担当にする人は画面から受け取らず、サーバーが決める(計画 task-assignee の D5)
+  // 担当にする人は画面から受け取らず、サーバーが決める(計画 task-assignee の D5)。base は画面で見た担当(自分・未割当・他の人の表示名)
   routes.patch('/:id/assignee', async (c) => {
     const id = idOf(c.req.param('id'));
-    const { rev, assignee } = await bodyOf(c.req);
-    if (!isId(id) || !isId(rev) || (assignee !== 'me' && assignee !== null)) return c.json({ error: 'invalidRequest' }, 400);
-    return c.json(await details.changeAssignee(id, rev, assignee));
+    const { base, assignee } = await bodyOf(c.req);
+    if (!isId(id) || !isSeenAssignee(base) || (assignee !== 'me' && assignee !== null)) return c.json({ error: 'invalidRequest' }, 400);
+    return c.json(await details.changeAssignee(id, base, assignee));
   });
 
   // rev は受け取らず、元にした値(base)でサーバーが競合を決める(計画 task-text-autosave の D9)
