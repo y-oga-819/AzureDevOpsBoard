@@ -180,7 +180,10 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
         );
         switch (outcome.kind) {
           case 'saved':
-            return { kind: 'saved' as const, task: { id: outcome.value.id, rev: outcome.value.rev, memo: outcome.value.fields.description } };
+            return {
+              kind: 'saved' as const,
+              task: { id: outcome.value.id, rev: outcome.value.rev, memo: outcome.value.fields.description },
+            };
           case 'conflict':
             return {
               kind: 'conflict' as const,

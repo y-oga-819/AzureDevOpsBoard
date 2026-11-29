@@ -29,6 +29,9 @@ export interface BacklogRow {
   totalCount: number;
   sprints: SprintBadge[];
   tasks: BacklogTask[];
+  /** 説明(なぜ・誰のため)と完了条件。右のペインの詳細に出す(計画 pbi-detail の D1) */
+  description: string;
+  acceptanceCriteria: string;
 }
 
 export interface BacklogInput {
@@ -92,6 +95,8 @@ export function backlogList({ pbis, tasks, sprints, rootPath, planningSprintPath
                 : { name: lastSegment(t.iterationPath), isPlanning: false },
         };
       }),
+      description: pbi.description,
+      acceptanceCriteria: pbi.acceptanceCriteria,
     };
   });
 }
