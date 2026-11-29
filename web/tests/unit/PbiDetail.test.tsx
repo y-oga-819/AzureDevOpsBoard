@@ -73,7 +73,10 @@ describe('PBI の詳細を見る', () => {
       タスク: within(tasks)
         .getAllByRole('listitem')
         .map((li) => li.textContent),
-      選んだ行: [行('#122 案件一覧を表示できる').classList.contains('is-selected'), 行('#124 案件の詳細画面').classList.contains('is-selected')],
+      選んだ行: [
+        行('#122 案件一覧を表示できる').classList.contains('is-selected'),
+        行('#124 案件の詳細画面').classList.contains('is-selected'),
+      ],
       タブ: within(pane).queryByRole('tab'),
     }).toEqual({
       選ぶ前: 'PBI のタイトルを押すと、ここに詳細を出します',
@@ -84,7 +87,11 @@ describe('PBI の詳細を見る', () => {
       説明,
       完了条件,
       件数: '(1/3)',
-      タスク: ['完了#135 一覧APIをWIQLで実装スプリント 11', '未着手#136 一覧画面のテーブルスプリント 12', '未着手#137 並べ替えAPIの呼び出しスプリント 12'],
+      タスク: [
+        '完了#135 一覧APIをWIQLで実装スプリント 11',
+        '未着手#136 一覧画面のテーブルスプリント 12',
+        '未着手#137 並べ替えAPIの呼び出しスプリント 12',
+      ],
       選んだ行: [true, false],
       タブ: null,
     });
@@ -135,7 +142,10 @@ describe('PBI のタイトル・説明・完了条件を書く', () => {
     開く({
       'PATCH /api/pbis/122/title': { status: 200, body: { kind: 'saved', pbi: { id: 122, title: '案件一覧を見られる' } } },
       'PATCH /api/pbis/122/description': { status: 200, body: { kind: 'saved', pbi: { id: 122, description: `${説明}\n追記` } } },
-      'PATCH /api/pbis/122/acceptance-criteria': { status: 200, body: { kind: 'saved', pbi: { id: 122, acceptanceCriteria: '・一つだけ' } } },
+      'PATCH /api/pbis/122/acceptance-criteria': {
+        status: 200,
+        body: { kind: 'saved', pbi: { id: 122, acceptanceCriteria: '・一つだけ' } },
+      },
     });
     const pane = await 選ぶ('#122 案件一覧を表示できる');
     書いて離れる(欄(pane, 'タイトル'), '案件一覧を見られる');
@@ -160,7 +170,10 @@ describe('PBI のタイトル・説明・完了条件を書く', () => {
       'PATCH /api/pbis/122/description': () => {
         回数 += 1;
         return 回数 === 1
-          ? { status: 200, body: { kind: 'conflict', latest: { description: `${説明}\n他の人の行` }, both: `${説明}\n自分の行\n他の人の行` } }
+          ? {
+              status: 200,
+              body: { kind: 'conflict', latest: { description: `${説明}\n他の人の行` }, both: `${説明}\n自分の行\n他の人の行` },
+            }
           : { status: 200, body: { kind: 'saved', pbi: { id: 122, description: `${説明}\n自分の行\n他の人の行` } } };
       },
     });
@@ -229,7 +242,8 @@ describe('PBI を取り下げる', () => {
     await within(pane).findByText('#124 を取り下げました');
     await waitFor(() => expect(screen.queryByRole('listitem', { name: '#124 案件の詳細画面' })).toBeNull());
     expect({ 確認の文, やめた, 送った: 送った(), 欄: within(pane).queryByRole('textbox', { name: 'タイトル' }) }).toEqual({
-      確認の文: '取り下げると一覧から消えます。タスクは消しませんが、スプリントに入っていないタスクはこのアプリに出なくなります取り下げるやめる',
+      確認の文:
+        '取り下げると一覧から消えます。タスクは消しませんが、スプリントに入っていないタスクはこのアプリに出なくなります取り下げるやめる',
       やめた: { 送った: [], 確認: null },
       送った: [{ path: '/api/pbis/124/remove', body: null }],
       欄: null,
@@ -241,7 +255,12 @@ describe('PBI の詳細のタスク', () => {
   it('PBI-DETAIL-SCREEN-7 タスクの番号とタイトルを押すとタスク詳細を開き、そこで状態を変えるとバックログも読み直す', async () => {
     // why: PBI の中のタスクのメモや担当を、スプリント画面に移らずに確かめるため(画面イメージでタスクの名前がリンクになっている)。状態を変えると PBI の状態とバッジも変わるので一覧を読み直す(計画 pbi-detail の D15)
     開く({
-      'GET /api/tasks/150': タスクの詳細({ id: 150, title: '詳細APIを作る', sprintName: null, parent: { id: 124, title: '案件の詳細画面' } }),
+      'GET /api/tasks/150': タスクの詳細({
+        id: 150,
+        title: '詳細APIを作る',
+        sprintName: null,
+        parent: { id: 124, title: '案件の詳細画面' },
+      }),
       'PATCH /api/tasks/150/state': { status: 200, body: { kind: 'saved', task: { id: 150, rev: 5, state: 'inProgress' } } },
     });
     const pane = await 選ぶ('#124 案件の詳細画面');
