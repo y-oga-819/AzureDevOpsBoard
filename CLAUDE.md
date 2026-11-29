@@ -19,7 +19,8 @@ Azure DevOps(Boards と Wiki)にデータを置いたまま、スクラムのイ
 
 ## 進め方
 
-- ストーリーは `/planning` から始める。計画 → ゲート 1(計画のドラフト PR を AI がレビューして直す。人間は待たない)→ テストを先に書く → ゲート 2(人間が計画とテストを見る)→ 実装 → CI が通れば AI がマージ、の順。ゲート 2 を飛ばさない([開発の進め方](docs/development-flow.md)、[ADR-0015](docs/adr/0015-merge-by-ai-and-ratify-later.md))。
+- ストーリーは `/planning` から始める。計画 → ゲート 1(計画のドラフト PR を AI がレビューして直す。人間は待たない)→ テストを先に書く → 実装 → CI が通れば AI がマージ、の順([開発の進め方](docs/development-flow.md)、[ADR-0015](docs/adr/0015-merge-by-ai-and-ratify-later.md)、[ADR-0016](docs/adr/0016-gate2-only-for-risky-stories.md))。
+- 下の「その場で止まって聞くこと」に当たるストーリーだけ、テストを書いたあとにゲート 2(人間が計画とテストを見る)で止まる。迷ったら止まる。
 - ADR を足す・変える PR と、下の「その場で止まって聞くこと」を含む PR は、人間がマージする。
 - 依存の無いストーリーは 2 本まで並べて進める。
 - テストの書き方は [テスト戦略](docs/testing-strategy.md) の 5 章(Vitest、テスト ID、`// why:`)。
