@@ -191,6 +191,16 @@ for (const { create } of allMethods) {
       expect(ids(parkedTasks)).toEqual([304]);
     });
 
+    it('PORT-CONTRACT-20 PBI の子タスクを、スプリントの内と外の両方から返す', async () => {
+      // why: PBI の状態は、スプリントの外(バックログ)に残った子タスクも見て決めるため(計画 task-state)
+      const ds = await create(seed, () => T1);
+      const outside = await ds.tasks.create({ title: 'バックログに残ったタスク', parentId: 201, iterationPath: 'P' });
+      expect({ 201: ids(await ds.query.listChildTasks(201)), 205: ids(await ds.query.listChildTasks(205)) }).toEqual({
+        201: [301, 302, outside.id],
+        205: [],
+      });
+    });
+
     it('PORT-CONTRACT-5 変わった作業項目は、指定した時刻より後に変わったものだけを返し、同じ時刻のものは含めない', async () => {
       // why: 30 秒ごとの取り込みで、前回取り込んだ時刻のものをもう一度取り込まないため
       let now = T1;
