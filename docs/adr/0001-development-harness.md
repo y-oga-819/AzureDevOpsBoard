@@ -1,6 +1,6 @@
 # ADR-0001: テンプレートのハーネスを取り込み、Node / GitHub 用に直して使う
 
-- 状態: 採用(2026-11-28)
+- 状態: 一部置き換え([ADR-0015](0015-merge-by-ai-and-ratify-later.md)。人間のゲートとマージの部分)
 - 関連: [ハーネス](../harness/README.md)、[開発の進め方](../development-flow.md)、[テスト戦略](../testing-strategy.md)、`HARNESS_VERSION`
 
 ## 背景(なぜ決める必要があるか)
