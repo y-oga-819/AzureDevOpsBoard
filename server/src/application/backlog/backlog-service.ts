@@ -8,7 +8,7 @@ export type BacklogView = { kind: 'found'; pbis: BacklogRow[] } | { kind: 'notCo
 
 /**
  * バックログ画面のクエリサービス(計画 backlog-list)。読むだけで、DevOps には書き込まない。
- * 保存されている PBI の状態がタスクとずれていても、計算した状態を返すだけにする(書き戻すかは Yuki に質問中。計画の Q1)
+ * 保存されている PBI の状態がタスクとずれていても、計算した状態を返すだけにする(2026-11-29 Yuki が決めた。計画の Q1)
  */
 export function createBacklogService(data: DataSource, settings: SettingsStore) {
   return {
