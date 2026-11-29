@@ -26,7 +26,8 @@ const 開く = (routes: Record<string, Route> = {}) => {
   render(<App />);
 };
 const 一覧 = () => screen.findByRole('list', { name: 'PBI の一覧' });
-const ペイン = () => screen.getByRole('complementary', { name: 'PBI の詳細' });
+/** 右のペインの詳細のタブ(計画 sprint-planning-tab で右のペインにタブが付いた) */
+const ペイン = () => screen.getByRole('tabpanel', { name: '詳細' });
 const 行 = (name: string) => screen.getByRole('listitem', { name });
 /** 一覧の PBI のタイトルを押して、詳細を開く */
 const 選ぶ = async (name: string) => {
@@ -56,6 +57,7 @@ describe('PBI の詳細を見る', () => {
     // why: リファインメントで PBI を 1 件ずつ開き、なぜ・誰のためか と完了条件を見ながら話すため。DevOps の画面に切り替えずに済むようにする
     開く();
     await 一覧();
+    fireEvent.click(screen.getByRole('tab', { name: '詳細' }));
     const 選ぶ前 = ペイン().textContent;
     const pane = await 選ぶ('#122 案件一覧を表示できる');
     const tasks = within(pane).getByRole('list', { name: 'タスク' });

@@ -1,4 +1,4 @@
-import type { Backlog, BacklogRow, BacklogTask, TeamTask } from '../../src/api/backlog';
+import type { Backlog, BacklogRow, BacklogTask, Plan, TeamTask } from '../../src/api/backlog';
 
 /**
  * バックログの API の応答(GET /api/backlog)。モック版のサンプルデータ(今日はスプリント 12 の中)と同じ 1 組のデータ。
@@ -64,8 +64,41 @@ export const teamTasks = (): TeamTask[] => [
   { id: 172, title: 'Lintのルールを見直す', sprint: null },
 ];
 
-export const backlog = (pbis: BacklogRow[] = backlogRows(), team: TeamTask[] = teamTasks()): Backlog => ({
+/** 次のスプリント(スプリント 13)の id。計画のペインで選ぶ */
+export const S13_ID = 's13';
+
+/**
+ * 計画のペイン(既定はスプリント 12)。一覧と同じ 1 組のデータ: #122 は完了の #135 がスプリント 11、#136 と #137 がスプリント 12。
+ * #126 はタスク分解がスプリント 12。#124 はスプリントにタスクが無いのでカードに出ない
+ */
+export const plan = (): Plan => ({
+  sprints: [
+    { id: S12_ID, name: 'スプリント 12', startDate: '2026-11-25', finishDate: '2026-12-08', timing: 'current' },
+    { id: S13_ID, name: 'スプリント 13', startDate: '2026-12-09', finishDate: '2026-12-22', timing: 'next' },
+  ],
+  selected: { id: S12_ID, name: 'スプリント 12' },
+  cards: [
+    {
+      pbi: { id: 122, title: '案件一覧を表示できる' },
+      doneCount: 1,
+      tasks: [
+        { id: 136, title: '一覧画面のテーブル', planned: true, locked: null },
+        { id: 137, title: '並べ替えAPIの呼び出し', planned: true, locked: null },
+      ],
+    },
+    {
+      pbi: { id: 126, title: '担当者で案件を絞り込む' },
+      doneCount: 0,
+      tasks: [{ id: 138, title: 'タスク分解', planned: true, locked: null }],
+    },
+  ],
+  teamTasks: [{ id: 141, title: 'PIM申請の手順をWikiに書く', planned: true, locked: '進行中' }],
+  previous: null,
+});
+
+export const backlog = (pbis: BacklogRow[] = backlogRows(), team: TeamTask[] = teamTasks(), planView: Plan = plan()): Backlog => ({
   kind: 'found',
   pbis,
   teamTasks: team,
+  plan: planView,
 });
