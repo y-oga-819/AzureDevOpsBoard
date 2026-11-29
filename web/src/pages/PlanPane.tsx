@@ -170,6 +170,7 @@ export function PlanPane({
       <ul className="plan-notes">
         <li>チェックしたタスクだけがスプリントに入ります(タスクのIteration Pathを設定)</li>
         <li>完了済みのタスクは表示しません(終わったスプリントのまま)</li>
+        <li>タスクが0件のPBIを入れると、「タスク分解」タスクを自動で作ります</li>
         <li>前スプリントの未完了タスクは、レトロでスプリントから外してある前提です</li>
       </ul>
     </div>
@@ -200,7 +201,9 @@ function CardView({
             {name}
           </button>
           <div className="plan-card-note" data-testid="note">
-            {`${checked} / ${shown} 件を今回やる${card.doneCount > 0 ? `・完了 ${card.doneCount} 件` : ''}`}
+            {card.decomposeOnly
+              ? 'タスクがないため「タスク分解」を自動で作りました'
+              : `${checked} / ${shown} 件を今回やる${card.doneCount > 0 ? `・完了 ${card.doneCount} 件` : ''}`}
           </div>
         </div>
         <button
@@ -235,6 +238,7 @@ function TaskList({
           <label className={t.locked === null ? 'plan-task' : 'plan-task is-locked'}>
             <input type="checkbox" checked={view(t)} disabled={t.locked !== null} onChange={(e) => onToggle([t], e.target.checked)} />
             <span className="plan-task-title">{`#${t.id} ${t.title}`}</span>
+            {t.isDecompose && <span className="badge">自動生成</span>}
             {t.locked !== null && <span className="plan-task-hint">{t.locked}</span>}
           </label>
         </li>
@@ -256,6 +260,8 @@ async function sendPbi(sprint: { id: string; name: string }, pbiId: number): Pro
           `#${pbiId} のタスクを ${result.added} 件、${sprint.name} に入れました` +
           (result.skipped === 0 ? '' : `。${result.skipped} 件は他の人が先に動かしたため入れていません`),
       };
+    case 'decomposed':
+      return { kind: 'done', message: `#${pbiId} にはタスクが無いため、「タスク分解」を作って${sprint.name} に入れました` };
     case 'parentNotFound':
       return { kind: 'error', message: `#${pbiId} が見つかりません。DevOps で完了・取り下げにされたか、消された可能性があります` };
     case 'sprintNotFound':

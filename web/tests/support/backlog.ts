@@ -82,18 +82,20 @@ export const plan = (): Plan => ({
     {
       pbi: { id: 122, title: '案件一覧を表示できる' },
       doneCount: 1,
+      decomposeOnly: false,
       tasks: [
-        { id: 136, title: '一覧画面のテーブル', planned: true, locked: null },
-        { id: 137, title: '並べ替えAPIの呼び出し', planned: true, locked: null },
+        { id: 136, title: '一覧画面のテーブル', planned: true, locked: null, isDecompose: false },
+        { id: 137, title: '並べ替えAPIの呼び出し', planned: true, locked: null, isDecompose: false },
       ],
     },
     {
       pbi: { id: 126, title: '担当者で案件を絞り込む' },
       doneCount: 0,
-      tasks: [{ id: 138, title: 'タスク分解', planned: true, locked: null }],
+      decomposeOnly: true,
+      tasks: [{ id: 138, title: 'タスク分解', planned: true, locked: null, isDecompose: true }],
     },
   ],
-  teamTasks: [{ id: 141, title: 'PIM申請の手順をWikiに書く', planned: true, locked: '進行中' }],
+  teamTasks: [{ id: 141, title: 'PIM申請の手順をWikiに書く', planned: true, locked: '進行中', isDecompose: false }],
   previous: null,
 });
 

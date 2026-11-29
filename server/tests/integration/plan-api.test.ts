@@ -25,11 +25,11 @@ const S11 = sprintId(11);
 const S12 = sprintId(12);
 const S13 = sprintId(13);
 
-type PlanTask = { id: number; title: string; planned: boolean; locked: string | null };
+type PlanTask = { id: number; title: string; planned: boolean; locked: string | null; isDecompose: boolean };
 type Plan = {
   sprints: { id: string; name: string; startDate: string; finishDate: string; timing: string }[];
   selected: { id: string; name: string } | null;
-  cards: { pbi: { id: number; title: string }; tasks: PlanTask[]; doneCount: number }[];
+  cards: { pbi: { id: number; title: string }; tasks: PlanTask[]; doneCount: number; decomposeOnly: boolean }[];
   teamTasks: PlanTask[];
   previous: { name: string; openCount: number } | null;
 };
@@ -94,29 +94,32 @@ describe('計画のペインを読む', () => {
         {
           pbi: { id: 121, title: 'SAMLでログインできる' },
           doneCount: 2,
+          decomposeOnly: false,
           tasks: [
-            { id: 133, title: 'ACSでアサーションを検証する', planned: true, locked: '進行中' },
-            { id: 134, title: 'ログイン失敗時のエラー画面', planned: true, locked: null },
+            { id: 133, title: 'ACSでアサーションを検証する', planned: true, locked: '進行中', isDecompose: false },
+            { id: 134, title: 'ログイン失敗時のエラー画面', planned: true, locked: null, isDecompose: false },
           ],
         },
         {
           pbi: { id: 122, title: '案件一覧を表示できる' },
           doneCount: 0,
+          decomposeOnly: false,
           tasks: [
-            { id: 135, title: '一覧APIをWIQLで実装', planned: true, locked: '進行中' },
-            { id: 136, title: '一覧画面のテーブル', planned: true, locked: null },
-            { id: 137, title: '並べ替えAPIの呼び出し', planned: true, locked: null },
+            { id: 135, title: '一覧APIをWIQLで実装', planned: true, locked: '進行中', isDecompose: false },
+            { id: 136, title: '一覧画面のテーブル', planned: true, locked: null, isDecompose: false },
+            { id: 137, title: '並べ替えAPIの呼び出し', planned: true, locked: null, isDecompose: false },
           ],
         },
         {
           pbi: { id: 123, title: 'デモ用のサンプルデータを用意する' },
           doneCount: 0,
-          tasks: [{ id: 138, title: 'タスク分解', planned: true, locked: null }],
+          decomposeOnly: true,
+          tasks: [{ id: 138, title: 'タスク分解', planned: true, locked: null, isDecompose: true }],
         },
       ],
       teamTasks: [
-        { id: 141, title: 'PIM申請の手順をWikiに書く', planned: true, locked: '進行中' },
-        { id: 142, title: '依存ライブラリの脆弱性対応', planned: true, locked: null },
+        { id: 141, title: 'PIM申請の手順をWikiに書く', planned: true, locked: '進行中', isDecompose: false },
+        { id: 142, title: '依存ライブラリの脆弱性対応', planned: true, locked: null, isDecompose: false },
       ],
       previous: null,
     });
@@ -175,14 +178,15 @@ describe('PBI を計画に落とす', () => {
   });
 
   it('PLAN-API-5 入れられるタスクの無い PBI を落とすと、何も保存せずに 0 件と返す', async () => {
-    // why: タスクの無い PBI(#127)や、もう全部入っている PBI を落としたときに、黙って何も起きないように見えないよう、画面が知らせられるようにするため(D13)
+    // why: 未完了のタスク分解が別のスプリントにある PBI(#123)や、もう全部入っている PBI を落としたときに、黙って何も起きないように見えないよう、画面が知らせられるようにするため(D13)。タスク分解は作り足さない(計画 decompose-task の D1)
     const { data, PBIを落とす } = 準備();
-    const 前 = must(await data.tasks.get(136)).rev;
-    expect([(await PBIを落とす(S13, 127)).body, (await PBIを落とす(S12, 122)).body, must(await data.tasks.get(136)).rev]).toEqual([
-      { kind: 'saved', added: 0, skipped: 0 },
-      { kind: 'saved', added: 0, skipped: 0 },
-      前,
-    ]);
+    const 前 = [must(await data.tasks.get(136)).rev, must(await data.tasks.get(138)).rev];
+    expect([
+      (await PBIを落とす(S13, 123)).body,
+      (await PBIを落とす(S12, 122)).body,
+      [must(await data.tasks.get(136)).rev, must(await data.tasks.get(138)).rev],
+      (await data.query.listChildTasks(123)).length,
+    ]).toEqual([{ kind: 'saved', added: 0, skipped: 0 }, { kind: 'saved', added: 0, skipped: 0 }, 前, 1]);
   });
 
   it('PLAN-API-6 落とした PBI が無いか完了・取り下げなら、PBI が見つからないと返す', async () => {
@@ -219,6 +223,71 @@ describe('PBI を計画に落とす', () => {
     expect({ 結果: res.body, 場所: [await 場所(data, 160), await 場所(data, 161)] }).toEqual({
       結果: { kind: 'saved', added: 1, skipped: 1 },
       場所: [スプリント12, スプリント13],
+    });
+  });
+});
+
+describe('タスクの無い PBI を計画に落とす', () => {
+  it('PLAN-API-17 タスクの無い PBI を落とすと、タスク分解を作ってそのスプリントに入れ、PBI は新規のままスプリントが書き戻される', async () => {
+    // why: タスクに分けていない PBI をスプリントに入れたとき、分解の作業を手で作らずに済み、スプリントで分解を忘れないようにするため(#18)。分解が終わるまで PBI は新規のまま(データ設計書)
+    const { data, PBIを落とす } = 準備();
+    const res = await PBIを落とす(S13, 127);
+    const 子タスク = await data.query.listChildTasks(127);
+    expect({
+      結果: res.body,
+      子タスク: 子タスク.map((t) => ({
+        title: t.title,
+        state: t.state,
+        iterationPath: t.iterationPath,
+        assignedTo: t.assignedTo,
+        tags: t.tags,
+      })),
+      PBI: await PBI(data, 127),
+    }).toEqual({
+      結果: { kind: 'decomposed' },
+      子タスク: [{ title: 'タスク分解', state: 'todo', iterationPath: スプリント13, assignedTo: null, tags: ['app-decompose'] }],
+      PBI: { state: 'new', iterationPath: スプリント13 },
+    });
+  });
+
+  it('PLAN-API-18 タスクの無い同じ PBI を続けて 2 回落としても、タスク分解は 1 件だけ作る', async () => {
+    // why: 落とす操作を素早く 2 回したり、2 つのタブで落としたりしたときに、タスク分解が 2 件できないようにするため(計画 decompose-task の D7)
+    const { data, PBIを落とす } = 準備();
+    const 結果 = await Promise.all([PBIを落とす(S13, 127), PBIを落とす(S13, 127)]);
+    // どちらの要求が先に作るかは問わない
+    expect({
+      結果: 結果.map((r) => JSON.stringify(r.body)).sort(),
+      件数: (await data.query.listChildTasks(127)).length,
+    }).toEqual({
+      結果: [JSON.stringify({ kind: 'decomposed' }), JSON.stringify({ kind: 'saved', added: 0, skipped: 0 })].sort(),
+      件数: 1,
+    });
+  });
+
+  it('PLAN-API-19 タスク分解を作るのに失敗しても、同じ PBI をもう一度落とすと作る', async () => {
+    // why: 同じ PBI のドロップを順に行う待ち合わせが、失敗した 1 回目で止まったままになり、アプリを開き直すまでその PBI を落とせなくなるのを防ぐため(計画 decompose-task の D7)
+    let 失敗させる = true;
+    const { data, PBIを落とす } = 準備({
+      包む: (d) => ({
+        ...d,
+        tasks: {
+          ...d.tasks,
+          create: async (input) => {
+            if (失敗させる) {
+              失敗させる = false;
+              throw new Error('DevOps に届かない');
+            }
+            return d.tasks.create(input);
+          },
+        },
+      }),
+    });
+    const 最初 = await PBIを落とす(S13, 127);
+    const 次 = await PBIを落とす(S13, 127);
+    expect({ 最初: 最初.status, 次: 次.body, 件数: (await data.query.listChildTasks(127)).length }).toEqual({
+      最初: 500,
+      次: { kind: 'decomposed' },
+      件数: 1,
     });
   });
 });

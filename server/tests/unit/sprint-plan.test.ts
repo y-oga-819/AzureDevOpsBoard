@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  needsDecompose,
   planCards,
   planChange,
   plannableSprints,
@@ -106,6 +107,31 @@ describe('PBI を計画に落としたときに入れるタスク', () => {
   });
 });
 
+describe('PBI を計画に落としたときに、タスク分解を作るか', () => {
+  const 分解 = (state: TaskFields['state'], iterationPath = ルート) => ({ state, iterationPath, tags: ['app-decompose'] });
+  const 実タスク = (state: TaskFields['state']) => ({ state, iterationPath: ルート, tags: [] });
+  it('SPRINT-PLAN-14 実タスクが無く、未完了のタスク分解も無い PBI だけ、タスク分解を作る', () => {
+    // why: タスクに分けていない PBI をスプリントに入れたとき、分解の作業をスプリントに入れて忘れないようにするため(#18)。未完了のタスク分解が既にあれば、それを使って重ねない。分解を終えても実タスクが無ければ、まだ分解が要る(計画 decompose-task の D1、D2)
+    expect({
+      子タスクが無い: needsDecompose([]),
+      完了したタスク分解だけ: needsDecompose([分解('done')]),
+      未完了のタスク分解がスプリント未設定: needsDecompose([分解('todo')]),
+      未完了のタスク分解がこのスプリント: needsDecompose([分解('todo', S13.path)]),
+      未完了のタスク分解が別のスプリント: needsDecompose([分解('inProgress', S12.path)]),
+      未着手の実タスクがある: needsDecompose([実タスク('todo')]),
+      完了した実タスクがある: needsDecompose([実タスク('done'), 分解('done')]),
+    }).toEqual({
+      子タスクが無い: true,
+      完了したタスク分解だけ: true,
+      未完了のタスク分解がスプリント未設定: false,
+      未完了のタスク分解がこのスプリント: false,
+      未完了のタスク分解が別のスプリント: false,
+      未着手の実タスクがある: false,
+      完了した実タスクがある: false,
+    });
+  });
+});
+
 describe('チームタスクを計画に落としたときにどうするか', () => {
   const チームタスク = (fields: Partial<Pick<TaskFields, 'state' | 'iterationPath' | 'parentId'>>) => ({
     state: 'todo' as const,
@@ -142,6 +168,7 @@ describe('計画のペインのカード', () => {
       parentId,
       state,
       iterationPath,
+      tags: [],
     });
     const 結果 = planCards({
       pbis: [
@@ -168,15 +195,61 @@ describe('計画のペインのカード', () => {
         {
           pbi: { id: 122, title: '一覧' },
           doneCount: 1,
+          decomposeOnly: false,
           tasks: [
-            { id: 136, title: 'タスク136', planned: true, locked: null },
-            { id: 137, title: 'タスク137', planned: true, locked: '進行中' },
-            { id: 138, title: 'タスク138', planned: false, locked: null },
-            { id: 139, title: 'タスク139', planned: false, locked: 'S12' },
+            { id: 136, title: 'タスク136', planned: true, locked: null, isDecompose: false },
+            { id: 137, title: 'タスク137', planned: true, locked: '進行中', isDecompose: false },
+            { id: 138, title: 'タスク138', planned: false, locked: null, isDecompose: false },
+            { id: 139, title: 'タスク139', planned: false, locked: 'S12', isDecompose: false },
           ],
         },
       ],
-      teamTasks: [{ id: 170, title: 'タスク170', planned: true, locked: null }],
+      teamTasks: [{ id: 170, title: 'タスク170', planned: true, locked: null, isDecompose: false }],
+    });
+  });
+});
+
+describe('計画のペインのタスク分解の行', () => {
+  it('SPRINT-PLAN-15 タスクの行にタスク分解かを付け、未完了のタスクが全部タスク分解で完了も無いカードに、タスク分解だけの印を付ける', () => {
+    // why: 自動で作ったタスク分解を、計画のペインでもスプリント画面と同じく見分けられ、タスク分解だけのカードはなぜそれだけかを説明できるようにするため(画面イメージのカードの説明。計画 decompose-task の D4、D5)
+    const t = (id: number, parentId: number | null, tags: string[], state: TaskFields['state'] = 'todo') => ({
+      id,
+      title: `タスク${id}`,
+      parentId,
+      state,
+      iterationPath: S13.path,
+      tags,
+    });
+    const 分解 = ['app-decompose'];
+    const 結果 = planCards({
+      pbis: [
+        { id: 126, title: '分解だけ' },
+        { id: 127, title: '実タスクもある' },
+        { id: 128, title: '完了した実タスクがある' },
+      ],
+      tasks: [t(201, 126, 分解), t(202, 127, 分解), t(203, 127, ['ほかのタグ']), t(204, 128, 分解), t(205, 128, [], 'done')],
+      teamTasks: [t(170, null, [])],
+      sprints: スプリント,
+      rootPath: ルート,
+      sprintPath: S13.path,
+    });
+    expect({
+      カード: 結果.cards.map((c) => [c.pbi.id, c.decomposeOnly, c.tasks.map((x) => [x.id, x.isDecompose])]),
+      チームタスク: 結果.teamTasks.map((x) => [x.id, x.isDecompose]),
+    }).toEqual({
+      カード: [
+        [126, true, [[201, true]]],
+        [
+          127,
+          false,
+          [
+            [202, true],
+            [203, false],
+          ],
+        ],
+        [128, false, [[204, true]]],
+      ],
+      チームタスク: [[170, false]],
     });
   });
 });

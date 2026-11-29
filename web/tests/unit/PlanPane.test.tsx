@@ -86,7 +86,7 @@ describe('計画のペインを出す', () => {
       チェック: [
         ['#136 一覧画面のテーブル', true, false],
         ['#137 並べ替えAPIの呼び出し', true, false],
-        ['#138 タスク分解', true, false],
+        ['#138 タスク分解自動生成', true, false],
         ['#141 PIM申請の手順をWikiに書く進行中', true, true],
       ],
       落とす場所: 'PBI、またはチームタスクをここへドラッグ未完了でスプリント未設定のタスクが、チェック済みで入ります',
@@ -94,6 +94,7 @@ describe('計画のペインを出す', () => {
       注意書き: [
         'チェックしたタスクだけがスプリントに入ります(タスクのIteration Pathを設定)',
         '完了済みのタスクは表示しません(終わったスプリントのまま)',
+        'タスクが0件のPBIを入れると、「タスク分解」タスクを自動で作ります',
         '前スプリントの未完了タスクは、レトロでスプリントから外してある前提です',
       ],
     });
@@ -115,7 +116,7 @@ describe('計画のペインを出す', () => {
     const p = plan();
     const first = p.cards[0];
     if (first === undefined) throw new Error('カードが無い');
-    first.tasks.push({ id: 139, title: '前のスプリントの残り', planned: false, locked: 'スプリント 11' });
+    first.tasks.push({ id: 139, title: '前のスプリントの残り', planned: false, locked: 'スプリント 11', isDecompose: false });
     開く({}, () => p);
     await 計画を待つ();
     expect({
@@ -224,7 +225,8 @@ describe('チェックの付け外しをまとめて保存する', () => {
     p.cards.push({
       pbi: { id: 124, title: '案件の詳細画面' },
       doneCount: 0,
-      tasks: [150, 151, 152, 153].map((id) => ({ id, title: `タスク${id}`, planned: false, locked: null })),
+      decomposeOnly: false,
+      tasks: [150, 151, 152, 153].map((id) => ({ id, title: `タスク${id}`, planned: false, locked: null, isDecompose: false })),
     });
     const 結果 = [
       { id: 150, kind: 'notFound' },
@@ -389,6 +391,33 @@ describe('PBI とチームタスクを計画に落とす', () => {
     expect((await within(計画()).findByRole('alert')).textContent).toBe(
       '#127 には、スプリント未設定の未完了のタスクがありません。左の一覧でタスクを足してください',
     );
+  });
+
+  it('PLAN-SCREEN-22 タスクの無い PBI を落としてタスク分解が作られると、作ってスプリントに入れたと知らせ、読み直す', async () => {
+    // why: タスクが 0 件の PBI を落としたときに、何が起きたか(分解の作業を作ってスプリントに入れた)を分かるようにするため(#18、計画 decompose-task の D3)
+    開く({ 'POST /api/plan/s12/pbis/127': { status: 200, body: { kind: 'decomposed' } } });
+    await 計画を待つ();
+    const 前 = 読んだ回数();
+    ドラッグして落とす(PBIをつかむ('#127 ログアウトできる'));
+    expect((await within(計画()).findByRole('status')).textContent).toBe(
+      '#127 にはタスクが無いため、「タスク分解」を作ってスプリント 12 に入れました',
+    );
+    await waitFor(() => expect(読んだ回数()).toBeGreaterThan(前));
+  });
+
+  it('PLAN-SCREEN-23 タスク分解の行に自動生成と出し、タスク分解だけのカードは、タスクが無いため自動で作ったと説明する', async () => {
+    // why: 自動で作ったタスク分解を、スプリント画面と同じ印で見分けられ、そのカードがなぜタスク分解だけなのかが分かるようにするため(画面イメージのカードの説明。計画 decompose-task の D4、D5)
+    開く();
+    await 計画を待つ();
+    expect({
+      行: チェック(/^#138/).closest('label')?.textContent,
+      分解だけのカード: within(カード('#126 担当者で案件を絞り込む')).getByTestId('note').textContent,
+      ほかのカード: within(カード('#122 案件一覧を表示できる')).getByTestId('note').textContent,
+    }).toEqual({
+      行: '#138 タスク分解自動生成',
+      分解だけのカード: 'タスクがないため「タスク分解」を自動で作りました',
+      ほかのカード: '2 / 2 件を今回やる・完了 1 件',
+    });
   });
 
   it('PLAN-SCREEN-19 一部のタスクが入らなかった PBI のドロップは、入れた件数と入れなかった件数を知らせる', async () => {
