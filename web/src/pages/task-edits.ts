@@ -114,6 +114,8 @@ export class TaskEdits {
       this.setError(id, saveFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }));
       return;
     }
+    // 送っている途中の詳細の読み取り(取り込みの読み直し)を止める。古い読み取りで、保存した内容と rev を戻さないため(計画 external-changes-sync)
+    await this.queryClient.cancelQueries({ queryKey: [...TASK_DETAIL_QUERY, id] });
     switch (result.kind) {
       case 'saved': {
         const saved = 'title' in result.task ? result.task.title : result.task.memo;

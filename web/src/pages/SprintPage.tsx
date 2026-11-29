@@ -56,7 +56,8 @@ export function SprintPage() {
       </div>
     );
   }
-  if (query.isError) {
+  // 読み直しに失敗しても、前の中身があれば残す(取り込みの読み直しで画面を消さない。計画 external-changes-sync)
+  if (query.isError && query.data === undefined) {
     const failure: Failure = query.error instanceof ApiFailure ? query.error.failure : { kind: 'failed' };
     return (
       <div className="sprint">
