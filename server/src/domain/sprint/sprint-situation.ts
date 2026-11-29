@@ -1,5 +1,6 @@
 import type { SprintDto } from '../../ports/types.js';
 import { currentSprint } from './current-sprint.js';
+import { sprintsAroundToday } from './sprint-navigation.js';
 
 /** 空の状態の案内に使うスプリント。ID と Iteration のパスは画面で使わないので持たない */
 export interface SprintSummary {
@@ -39,25 +40,13 @@ export function sprintSituation(sprints: readonly SprintDto[], today: string): S
   }
   if (sprints.length === 0) return { kind: 'none', reason: { kind: 'noSprints' } };
 
-  // 正しい期間のあるスプリントだけを日付のあるものとする。片方だけや逆の期間は日付が無いものと同じ(計画の D11)
-  const dated: SprintSummary[] = [];
-  let undated: SprintDto | null = null;
-  for (const sprint of sprints) {
-    const { startDate, finishDate } = sprint;
-    if (startDate === null || finishDate === null || startDate > finishDate) {
-      undated ??= sprint;
-      continue;
-    }
-    dated.push({ name: sprint.name, startDate, finishDate });
-  }
-
-  // YYYY-MM-DD は文字列の順が日付の順になる。同じ日のものはどちらでもよい(計画の D3)
-  const next = dated
-    .filter((s) => s.startDate > today)
-    .reduce<SprintSummary | null>((a, s) => (a === null || s.startDate < a.startDate ? s : a), null);
-  const last = dated
-    .filter((s) => s.finishDate < today)
-    .reduce<SprintSummary | null>((a, s) => (a === null || s.finishDate > a.finishDate ? s : a), null);
+  // 正しい期間の無いスプリントは日付が無いものと同じ(計画の D11)。一覧で最初のものを案内する
+  const undated = sprints.find((s) => s.startDate === null || s.finishDate === null || s.startDate > s.finishDate) ?? null;
+  // 次と最後は、前後へ移るときと同じ並びで決める(計画 sprint-navigation の D7)
+  const { before, after } = sprintsAroundToday(sprints, today);
+  const summary = (s: DatedSprint): SprintSummary => ({ name: s.name, startDate: s.startDate, finishDate: s.finishDate });
+  const next = after === null ? null : summary(after);
+  const last = before === null ? null : summary(before);
 
   // 次があれば、日付の無いスプリントより先に案内する(計画の D2)
   if (next !== null) return { kind: 'none', reason: last === null ? { kind: 'notStarted', next } : { kind: 'between', next } };

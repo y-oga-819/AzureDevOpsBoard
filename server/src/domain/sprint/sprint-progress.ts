@@ -14,7 +14,7 @@ export interface SprintProgress {
   planned: ProgressBar;
   /** 親の無いタスク(チームタスク) */
   unplanned: ProgressBar;
-  /** 今日の線の位置。0〜1。営業日の全体が 0 なら null */
+  /** 今日の線の位置。0〜1。営業日の全体が 0 か、今日がスプリントの期間の外なら null */
   todayRatio: number | null;
 }
 
@@ -22,10 +22,9 @@ export interface SprintProgress {
 export function sprintProgress(
   tasks: readonly Pick<TaskDto, 'parentId' | 'state'>[],
   days: BusinessDays,
-  /** 今日がスプリントの期間の中か。外なら今日の線を出さない(計画 sprint-navigation の D10)。未実装 */
+  /** 今日がスプリントの期間の中か。外なら今日の線を出さない(計画 sprint-navigation の D10) */
   todayInSprint = true,
 ): SprintProgress {
-  void todayInSprint;
   const count = (list: readonly Pick<TaskDto, 'state'>[]) => ({ done: list.filter((t) => t.state === 'done').length, total: list.length });
   const planned = count(tasks.filter((t) => t.parentId !== null));
   const unplanned = count(tasks.filter((t) => t.parentId === null));
@@ -38,6 +37,6 @@ export function sprintProgress(
   return {
     planned: bar(planned),
     unplanned: bar(unplanned),
-    todayRatio: days.total === 0 ? null : days.elapsed / days.total,
+    todayRatio: !todayInSprint || days.total === 0 ? null : days.elapsed / days.total,
   };
 }
