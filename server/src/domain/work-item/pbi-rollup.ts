@@ -1,11 +1,11 @@
-import { DECOMPOSE_TAG } from '../sprint/sprint-backlog.js';
+import { isDecomposeTask } from '../sprint/sprint-backlog.js';
 import { sprintOrder } from '../sprint/sprint-navigation.js';
 import type { PbiState, SprintDto, TaskFields } from '../../ports/types.js';
 
 /** PBI の状態とスプリントの計算に要る、子タスクの項目 */
 export type ChildTask = Pick<TaskFields, 'state' | 'iterationPath' | 'tags'>;
 
-const isDecompose = (task: ChildTask) => task.tags.includes(DECOMPOSE_TAG);
+const isDecompose = (task: ChildTask) => isDecomposeTask(task);
 
 /**
  * PBI の状態を子タスクから決める(データ設計書の「状態の決まり方」。計画 task-state)。上から順に当てはめる。

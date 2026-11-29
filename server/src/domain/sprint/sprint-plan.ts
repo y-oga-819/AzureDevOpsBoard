@@ -1,4 +1,5 @@
 import { isOpenTeamTask } from '../work-item/parking.js';
+import { isDecomposeTask } from './sprint-backlog.js';
 import type { SprintDto, TaskFields } from '../../ports/types.js';
 import { sprintOrder } from './sprint-navigation.js';
 import type { DatedSprint } from './sprint-situation.js';
@@ -47,6 +48,18 @@ export function tasksToPlan<T extends Place & { id: number }>(children: readonly
   return children.filter((t) => isOpen(t) && t.iterationPath === rootPath);
 }
 
+/** 自動で作る「タスク分解」のタイトル(計画 decompose-task の D1) */
+export const DECOMPOSE_TITLE = 'タスク分解';
+
+/**
+ * PBI を計画のペインに落としたとき、「タスク分解」を作るか(計画 decompose-task の 3-2)。
+ * 実タスク(タスク分解以外)が無く、未完了のタスク分解も無いときだけ作る。完了したタスク分解だけなら、まだ分解が要るので作る。
+ * children は取り下げを除いた子タスク(listChildTasks)
+ */
+export function needsDecompose(children: readonly Pick<TaskFields, 'state' | 'tags'>[]): boolean {
+  return children.every((t) => t.state === 'removed' || (isDecomposeTask(t) && t.state === 'done'));
+}
+
 export type TeamTaskDrop = PlanChange | { kind: 'notTeamTask' };
 
 /** チームタスクを計画のペインに落としたときにどうするか。未完了のチームタスクでなければ受けない(計画の D3) */
@@ -83,6 +96,8 @@ export interface PlanTask {
   title: string;
   planned: boolean;
   locked: string | null;
+  /** 「タスク分解」のタスク(自動で作られたもの) */
+  isDecompose: boolean;
 }
 
 /** 進行中のタスクの、チェックできない理由 */
@@ -93,9 +108,11 @@ export interface PlanCard {
   tasks: PlanTask[];
   /** このカードの PBI の完了したタスクの件数(行には出さない) */
   doneCount: number;
+  /** 未完了のタスクが全部タスク分解で、完了したタスクも無い(説明を「タスクがないため…」にする。計画 decompose-task の D5) */
+  decomposeOnly: boolean;
 }
 
-type PlanSourceTask = Place & Pick<TaskFields, 'title' | 'parentId'> & { id: number };
+type PlanSourceTask = Place & Pick<TaskFields, 'title' | 'parentId' | 'tags'> & { id: number };
 
 const lastSegment = (path: string) => path.split('\\').at(-1) ?? path;
 
@@ -119,16 +136,19 @@ export function planCards(input: {
     let locked: string | null = null;
     if (!planned && t.iterationPath !== rootPath) locked = names.get(t.iterationPath) ?? lastSegment(t.iterationPath);
     else if (planned && t.state === 'inProgress') locked = IN_PROGRESS_LOCK;
-    return { id: t.id, title: t.title, planned, locked };
+    return { id: t.id, title: t.title, planned, locked, isDecompose: isDecomposeTask(t) };
   };
   const cards = pbis.flatMap((pbi) => {
     const children = tasks.filter((t) => t.parentId === pbi.id && t.state !== 'removed');
     if (!children.some((t) => t.iterationPath === sprintPath)) return [];
+    const open = children.filter(isOpen);
+    const doneCount = children.filter((t) => t.state === 'done').length;
     return [
       {
         pbi: { id: pbi.id, title: pbi.title },
-        tasks: children.filter(isOpen).map(row),
-        doneCount: children.filter((t) => t.state === 'done').length,
+        tasks: open.map(row),
+        doneCount,
+        decomposeOnly: open.length > 0 && doneCount === 0 && open.every(isDecomposeTask),
       },
     ];
   });

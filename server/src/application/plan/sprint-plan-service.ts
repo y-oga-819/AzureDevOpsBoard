@@ -1,4 +1,7 @@
+import { DECOMPOSE_TAG } from '../../domain/sprint/sprint-backlog.js';
 import {
+  DECOMPOSE_TITLE,
+  needsDecompose,
   planChange,
   plannableSprints,
   tasksToPlan,
@@ -19,7 +22,12 @@ export type SaveChangesResult =
 
 export type DropPbiResult =
   /** added は入れた件数、skipped は最新で確かめて入れられなかった件数 */
-  { kind: 'saved'; added: number; skipped: number } | { kind: 'parentNotFound' } | { kind: 'sprintNotFound' } | { kind: 'notConfigured' };
+  | { kind: 'saved'; added: number; skipped: number }
+  /** 実タスクが無かったので「タスク分解」を作って、このスプリントに入れた(計画 decompose-task) */
+  | { kind: 'decomposed' }
+  | { kind: 'parentNotFound' }
+  | { kind: 'sprintNotFound' }
+  | { kind: 'notConfigured' };
 
 export type DropTeamTaskResult =
   | { kind: 'saved' }
@@ -46,6 +54,22 @@ type Outcome = { kind: 'saved'; task: Task | null } | { kind: Exclude<(PlanChang
  */
 export function createSprintPlanService(data: DataSource, settings: SettingsStore, today: () => string, log: (line: string) => void) {
   const configured = async () => (await settings.load()).kind === 'saved';
+
+  /**
+   * 同じ PBI のドロップを 1 件ずつ順に行うための、PBI ごとの最後のドロップ(計画 decompose-task の D7)。
+   * 続けて落とした 2 件目は 1 件目が作ったタスク分解を読むので、タスク分解を 2 件作らない
+   */
+  const pbiDrops = new Map<number, Promise<unknown>>();
+  const oneAtATime = <R>(pbiId: number, run: () => Promise<R>): Promise<R> => {
+    const previous = pbiDrops.get(pbiId) ?? Promise.resolve();
+    const current = previous.then(run, run);
+    const settled = current.catch(() => undefined);
+    pbiDrops.set(pbiId, settled);
+    void settled.then(() => {
+      if (pbiDrops.get(pbiId) === settled) pbiDrops.delete(pbiId);
+    });
+    return current;
+  };
 
   /** 選べるスプリントから id で探す。受け取った id は一覧と照らし、見つけたスプリントのパスだけを使う(計画 sprint-navigation の D9) */
   const findSprint = async (sprintId: string) => {
@@ -121,22 +145,31 @@ export function createSprintPlanService(data: DataSource, settings: SettingsStor
 
     /** PBI を計画に落とす。未完了でスプリント未設定の子タスクを全部入れる */
     dropPbi: (sprintId: string, pbiId: number): Promise<DropPbiResult> =>
-      guard(async () => {
-        const found = await findSprint(sprintId);
-        if (found === null) return { kind: 'sprintNotFound' as const };
-        const pbi = await data.pbis.get(pbiId);
-        if (pbi === null || pbi.fields.state === 'done' || pbi.fields.state === 'removed') return { kind: 'parentNotFound' as const };
-        const ids = tasksToPlan(await data.query.listChildTasks(pbiId), found.rootPath).map((t) => t.id);
-        if (ids.length === 0) return { kind: 'saved' as const, added: 0, skipped: 0 };
-        const outcomes = await saveLatest(ids, () => (latest) => {
-          // 読んでから保存までに他の人が PBI から外したタスクは入れない
-          if (latest !== null && latest.fields.parentId !== pbiId) return { kind: 'otherSprint' };
-          return planChange(latest?.fields ?? null, true, found.sprint.path, found.rootPath);
-        });
-        await writeBackParent(data, pbiId, log);
-        const added = [...outcomes.values()].filter((o) => o.kind === 'saved' && o.task !== null).length;
-        return { kind: 'saved' as const, added, skipped: ids.length - added };
-      }),
+      guard(() =>
+        oneAtATime(pbiId, async () => {
+          const found = await findSprint(sprintId);
+          if (found === null) return { kind: 'sprintNotFound' as const };
+          const pbi = await data.pbis.get(pbiId);
+          if (pbi === null || pbi.fields.state === 'done' || pbi.fields.state === 'removed') return { kind: 'parentNotFound' as const };
+          const children = await data.query.listChildTasks(pbiId);
+          if (needsDecompose(children)) {
+            // 実タスクが無いので、分解の作業を作ってこのスプリントに入れる(計画 decompose-task)
+            await data.tasks.create({ title: DECOMPOSE_TITLE, parentId: pbiId, iterationPath: found.sprint.path, tags: [DECOMPOSE_TAG] });
+            await writeBackParent(data, pbiId, log);
+            return { kind: 'decomposed' as const };
+          }
+          const ids = tasksToPlan(children, found.rootPath).map((t) => t.id);
+          if (ids.length === 0) return { kind: 'saved' as const, added: 0, skipped: 0 };
+          const outcomes = await saveLatest(ids, () => (latest) => {
+            // 読んでから保存までに他の人が PBI から外したタスクは入れない
+            if (latest !== null && latest.fields.parentId !== pbiId) return { kind: 'otherSprint' };
+            return planChange(latest?.fields ?? null, true, found.sprint.path, found.rootPath);
+          });
+          await writeBackParent(data, pbiId, log);
+          const added = [...outcomes.values()].filter((o) => o.kind === 'saved' && o.task !== null).length;
+          return { kind: 'saved' as const, added, skipped: ids.length - added };
+        }),
+      ),
 
     /** チームタスクを計画に落とす。親の無いまま、スプリント未設定ならそのスプリントに入れる */
     dropTeamTask: (sprintId: string, taskId: number): Promise<DropTeamTaskResult> =>

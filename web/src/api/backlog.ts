@@ -58,12 +58,16 @@ export interface PlanTask {
   title: string;
   planned: boolean;
   locked: string | null;
+  /** 「タスク分解」のタスク(自動で作られたもの)。印「自動生成」を出す */
+  isDecompose: boolean;
 }
 
 export interface PlanCard {
   pbi: { id: number; title: string };
   tasks: PlanTask[];
   doneCount: number;
+  /** 未完了のタスクが全部タスク分解で、完了したタスクも無い。説明を「タスクがないため…」にする */
+  decomposeOnly: boolean;
 }
 
 /** 計画のペインで選べるスプリント。id はサーバーに送り返すだけで、画面には出さない */
