@@ -134,8 +134,9 @@ export function ParkingLot({ tasks, parking, onChanged }: { tasks: TeamTask[]; p
     <section className="parking" aria-labelledby="parking-title">
       <div className="parking-head">
         <h2 id="parking-title">チームタスク</h2>
-        {/* 「右の計画へドラッグでチームタスク、」は #17 で足す(計画の D1) */}
-        <span className="parking-sub">PBIにしないチームのタスク。PBIへドラッグでそのPBIのタスクになります</span>
+        <span className="parking-sub">
+          PBIにしないチームのタスク。右の計画へドラッグでスプリントに入り、PBIへドラッグでそのPBIのタスクになります
+        </span>
       </div>
       {tasks.length === 0 ? (
         <div className="parking-empty">未完了のチームタスクはありません</div>

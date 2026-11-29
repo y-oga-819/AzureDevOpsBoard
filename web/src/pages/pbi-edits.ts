@@ -68,7 +68,8 @@ export class PbiEdits extends TextEdits<PbiField> {
       send,
       cancelReads: () => queryClient.cancelQueries({ queryKey: BACKLOG_QUERY }),
       setServer: (id, field, value) =>
-        queryClient.setQueryData<Backlog>(BACKLOG_QUERY, (current) =>
+        // 計画のペインで選んだスプリントごとにキーが分かれるので、前方一致で全部に入れる(計画 sprint-planning-tab)
+        queryClient.setQueriesData<Backlog>({ queryKey: BACKLOG_QUERY }, (current) =>
           current?.kind === 'found' ? { ...current, pbis: current.pbis.map((p) => (p.id === id ? { ...p, [field]: value } : p)) } : current,
         ),
       onSaved: (_id, field) => {

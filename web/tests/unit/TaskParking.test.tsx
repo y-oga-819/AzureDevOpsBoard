@@ -59,7 +59,7 @@ describe('チームタスクを出す', () => {
       追加欄: within(チームタスク()).getByRole('textbox', { name: 'スプリント未設定のチームタスクを追加' }).getAttribute('placeholder'),
     }).toEqual({
       一覧の後: true,
-      説明: 'PBIにしないチームのタスク。PBIへドラッグでそのPBIのタスクになります',
+      説明: 'PBIにしないチームのタスク。右の計画へドラッグでスプリントに入り、PBIへドラッグでそのPBIのタスクになります',
       行: [
         '#141 PIM申請の手順をWikiに書く',
         '#170 READMEのセットアップ手順を直す',
