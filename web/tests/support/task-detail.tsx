@@ -15,8 +15,10 @@ export type Detail = {
   assignedToMe: boolean;
   parent: { id: number; title: string | null } | null;
   memo: string;
+  /** 最後に変えた人。by は表示名、byMe はそれが自分か、at は時刻(ISO 8601) */
+  lastChange: { by: string | null; byMe: boolean; at: string };
 };
-/** タスク詳細の API の応答。既定は #134(担当なし、#121 のタスク、スプリント 12) */
+/** タスク詳細の API の応答。既定は #134(担当なし、#121 のタスク、スプリント 12、最後に変えたのは自分) */
 export const 詳細 = (change: Partial<Detail> = {}): ApiResponse => ({
   status: 200,
   body: {
@@ -31,6 +33,7 @@ export const 詳細 = (change: Partial<Detail> = {}): ApiResponse => ({
       assignedToMe: false,
       parent: { id: 121, title: 'SAMLでログインできる' },
       memo: '',
+      lastChange: { by: 'dev1', byMe: true, at: '2026-11-27T01:00:00.000Z' },
       ...change,
     },
   },
