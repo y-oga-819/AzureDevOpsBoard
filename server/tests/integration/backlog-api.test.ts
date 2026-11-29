@@ -84,7 +84,7 @@ const 他の人が状態を変える = async (data: DataSource, id: number, stat
 };
 
 describe('バックログの API', () => {
-  it('BACKLOG-API-1 モック版で、未完了・未取り下げの PBI を優先順に、状態、件数、バッジ、タスクとともに返す', async () => {
+  it('BACKLOG-API-1 モック版で、未完了・未取り下げの PBI を優先順に、状態、件数、バッジ、タスク、説明と完了条件とともに返す', async () => {
     // why: バックログ画面の行と展開した中身を、画面が計算し直さずに出せるようにするため(状態、件数、どのスプリントか、計画するスプリントか はサーバーが決める)
     const { status, body } = await バックログを読む(mockData());
     const rows = 行(body);
@@ -116,6 +116,8 @@ describe('バックログの API', () => {
         id: 122,
         title: '案件一覧を表示できる',
         rank: 2,
+        description: '顧客デモでは、ログイン直後にこの一覧を見せる。\n営業担当が自分の案件をすぐ探せるようにしたい。',
+        acceptanceCriteria: '・ログイン後、自分が見られる案件だけが一覧に出る\n・50件を超えるときはページで切り替えられる\n・一覧はバックログの優先順に並ぶ',
         state: 'committed',
         doneCount: 0,
         totalCount: 3,

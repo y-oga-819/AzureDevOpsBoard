@@ -20,10 +20,12 @@ const row = (
   state: BacklogRow['state'],
   tasks: BacklogTask[],
   sprints: BacklogRow['sprints'] = [],
+  text: Pick<BacklogRow, 'description' | 'acceptanceCriteria'> = { description: '', acceptanceCriteria: '' },
 ): BacklogRow => ({
   id,
   title,
   rank,
+  ...text,
   state,
   doneCount: tasks.filter((x) => x.state === 'done').length,
   totalCount: tasks.length,
@@ -39,6 +41,10 @@ export const backlogRows = (): BacklogRow[] => [
     'committed',
     [t(135, '一覧APIをWIQLで実装', 'done', s11), t(136, '一覧画面のテーブル', 'todo', s12), t(137, '並べ替えAPIの呼び出し', 'todo', s12)],
     [{ label: '11', ...s11 }, badge12],
+    {
+      description: '顧客デモでは、ログイン直後にこの一覧を見せる。\n営業担当が自分の案件をすぐ探せるようにしたい。',
+      acceptanceCriteria: '・ログイン後、自分が見られる案件だけが一覧に出る\n・一覧はバックログの優先順に並ぶ',
+    },
   ),
   row(2, 126, '担当者で案件を絞り込む', 'new', [t(138, 'タスク分解', 'todo', s12)], [badge12]),
   row(3, 124, '案件の詳細画面', 'approved', [t(150, '詳細APIを作る', 'todo'), t(151, '詳細画面のレイアウト', 'inProgress')]),

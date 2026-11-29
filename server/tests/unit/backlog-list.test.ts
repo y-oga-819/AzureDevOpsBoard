@@ -142,4 +142,13 @@ describe('バックログの一覧', () => {
       { id: 11, title: 'タスク 11', state: 'todo', sprint: { name: 'スプリント 12', isPlanning: false } },
     ]);
   });
+
+  it('BACKLOG-LIST-8 一覧の行に、PBI の説明と完了条件をそのまま持たせる', () => {
+    // why: バックログ画面の右のペインで、一覧の行から PBI の詳細を出すため。一覧と詳細が食い違わない(計画 pbi-detail の D1)
+    const row = 行([{ ...pbi(1), description: ' 営業部の要望。\n週次の会議で使う ', acceptanceCriteria: '・CSV で保存できる\n・文字化けしない' }], []);
+    expect({ description: row.description, acceptanceCriteria: row.acceptanceCriteria }).toEqual({
+      description: ' 営業部の要望。\n週次の会議で使う ',
+      acceptanceCriteria: '・CSV で保存できる\n・文字化けしない',
+    });
+  });
 });
