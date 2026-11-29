@@ -33,7 +33,7 @@ export class Task {
     return changedFields(this.original, this.fields);
   }
 
-  /** 状態を動かす。取り下げは remove だけで行う(置き場にあるかを確かめる経路を 1 つにするため。計画 task-parking) */
+  /** 状態を動かす。取り下げは remove だけで行う(チームタスクかを確かめる経路を 1 つにするため。計画 task-parking) */
   changeState(state: MovableTaskState): Task {
     return this.with({ state });
   }
@@ -67,7 +67,7 @@ export class Task {
     return this.with({ description });
   }
 
-  /** 親の PBI を付ける(タスク置き場のタスクを PBI の作業にする。計画 task-parking) */
+  /** 親の PBI を付ける(チームタスクを PBI の作業にする。計画 task-parking) */
   attachTo(pbiId: number): Task {
     return this.with({ parentId: pbiId });
   }

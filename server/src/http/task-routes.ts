@@ -8,7 +8,7 @@ import type { SettingsStore } from '../ports/connection.js';
 import type { DataSource } from '../ports/data-source.js';
 import type { MovableTaskState } from '../ports/types.js';
 
-/** 画面から動かせる状態。取り下げは入れない(置き場の取り下げの API だけで行う。計画 task-parking) */
+/** 画面から動かせる状態。取り下げは入れない(チームタスクの取り下げの API だけで行う。計画 task-parking) */
 const TASK_STATES: readonly MovableTaskState[] = ['todo', 'inProgress', 'done'];
 const isId = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 /** パスの id。数字だけで、桁が多すぎないもの */
@@ -76,7 +76,7 @@ export function taskRoutes(data: DataSource, settings: SettingsStore, log: (line
     return c.json(await details.changeMemo(id, base, memo));
   });
 
-  // タスク置き場のタスクを PBI の作業にする(計画 task-parking)。sprintId はチームのスプリントの一覧と照らしてから使う
+  // チームタスクを PBI の作業にする(計画 task-parking)。sprintId はチームのスプリントの一覧と照らしてから使う
   routes.patch('/:id/parent', async (c) => {
     const id = idOf(c.req.param('id'));
     const { parentId, sprintId } = await bodyOf(c.req);
@@ -85,7 +85,7 @@ export function taskRoutes(data: DataSource, settings: SettingsStore, log: (line
     return c.json(await parking.attach(id, parentId, sprintId));
   });
 
-  // タスク置き場のタスクを取り下げる(計画 task-parking の Q1)
+  // チームタスクを取り下げる(計画 task-parking の Q1)
   routes.post('/:id/remove', async (c) => {
     const id = idOf(c.req.param('id'));
     if (!isId(id)) return c.json({ error: 'invalidRequest' }, 400);

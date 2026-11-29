@@ -22,10 +22,10 @@ export interface SprintDto {
   finishDate: string | null;
 }
 
-/** タスクの状態。取り下げ(removed)は読み取りでは返さず、置き場のタスクを取り下げるときに書くだけ(計画 task-parking) */
+/** タスクの状態。取り下げ(removed)は読み取りでは返さず、チームタスクを取り下げるときに書くだけ(計画 task-parking) */
 export type TaskState = MovableTaskState | 'removed';
 
-/** 人がカンバンや詳細で動かせる状態。取り下げは置き場からだけ行う */
+/** 人がカンバンや詳細で動かせる状態。取り下げはチームタスクからだけ行う */
 export type MovableTaskState = 'todo' | 'inProgress' | 'done';
 
 /** PBI に保存されている状態。新規・未着手・進行中・完了・取り下げ */
