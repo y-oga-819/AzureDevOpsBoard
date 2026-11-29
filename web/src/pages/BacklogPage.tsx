@@ -1,9 +1,10 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type DragEvent } from 'react';
 import { Link, Navigate } from 'react-router';
 import { ApiFailure, type Failure } from '../api/connection';
 import { BACKLOG_QUERY, backlogQueryKey, fetchBacklog, type BacklogRow } from '../api/backlog';
 import { AddTask } from './AddTask';
+import { applyOrder, useReorder, type Placement } from './backlog-order';
 import { PBI_STATE_LABELS, SprintBadges, TASK_STATE_LABELS } from './backlog-parts';
 import { failureMessage } from './load-failure';
 import { ParkingLot, ParkingNoticeBar, useParking, type Parking } from './ParkingLot';
@@ -29,7 +30,7 @@ type Pane =
  * 計画のペインで選んだスプリントで読み、バッジの青と足す先もそのスプリントになる(計画 sprint-planning-tab の D1)。
  * 開いた PBI の中でタスクを追加できる(計画 backlog-task-add)。
  * 一覧の下にチームタスクを出し、チームタスクを PBI の行へドラッグできる(計画 task-parking)。
- * 並べ替え(#13)は、作るストーリーまで出さない(計画 backlog-list の Q7)
+ * PBI の行をドラッグして一覧の中に落とすと並べ替え、計画のペインに落とすと計画に入れる(計画 backlog-reorder の D6)
  */
 export function BacklogPage() {
   // 計画のペインで選んだスプリント。null は既定(サーバーが決める)。画面の中だけで覚える(計画 sprint-planning-tab の D10)
@@ -47,6 +48,10 @@ export function BacklogPage() {
   // バックログから開いたタスク詳細(計画 pbi-detail の D8)
   const [openTaskId, setOpenTaskId] = useState<number | null>(null);
   const reload = () => void queryClient.invalidateQueries({ queryKey: BACKLOG_QUERY });
+  // 並べ替え。送り終わるまでの順を、届いた一覧に重ねて出す(計画 backlog-reorder の D3)
+  const reorder = useReorder({ reload: () => queryClient.refetchQueries({ queryKey: BACKLOG_QUERY, type: 'active' }) });
+  // PBI をドラッグして重ねている行と、その上半分か下半分か
+  const [over, setOver] = useState<{ id: number; placement: Placement } | null>(null);
   // タスクを足そうとして見つからないと返された PBI。読み直した一覧から消えたら、一覧の上に知らせる(計画 backlog-task-add の D8)
   const [gone, setGone] = useState<number | null>(null);
   const rows = query.data?.kind === 'found' ? query.data.pbis : null;
@@ -95,8 +100,9 @@ export function BacklogPage() {
       </div>
     );
   }
-  const backlog = query.data;
-  if (backlog.kind === 'notConfigured') return <Navigate to="/connect" replace />;
+  const loaded = query.data;
+  if (loaded.kind === 'notConfigured') return <Navigate to="/connect" replace />;
+  const backlog = { ...loaded, pbis: applyOrder(loaded.pbis, reorder.order) };
   const index = selectedId === null ? -1 : backlog.pbis.findIndex((p) => p.id === selectedId);
   const selected = backlog.pbis[index];
   const previous = index > 0 ? backlog.pbis[index - 1] : undefined;
@@ -125,7 +131,7 @@ export function BacklogPage() {
         <div className="backlog-title-row">
           <div>
             <h1>プロダクトバックログ</h1>
-            <div className="sub">上ほど優先。▶ でタスクを表示・追加(リファインメントでの分解もここで)</div>
+            <div className="sub">上ほど優先。⋮⋮ で並べ替え。▶ でタスクを表示・追加(リファインメントでの分解もここで)</div>
           </div>
           <div className="spacer" />
           <button
@@ -149,12 +155,18 @@ export function BacklogPage() {
             {e.text}
           </div>
         ))}
+        {reorder.notice !== null && (
+          <div className="notice is-error" role="alert" data-testid="order-notice">
+            {reorder.notice}
+          </div>
+        )}
         <ParkingNoticeBar notice={parking.notice} />
         {backlog.pbis.length === 0 ? (
           <div className="notice is-info">未完了の PBI はありません</div>
         ) : (
           <div className="backlog-table">
             <div className="backlog-columns" aria-hidden="true">
+              <span className="col-grip" />
               <span className="col-toggle" />
               <span className="col-rank">順</span>
               <span className="col-title">タイトル</span>
@@ -174,7 +186,36 @@ export function BacklogPage() {
                   onGone={() => setGone(pbi.id)}
                   parking={parking}
                   onDragStart={() => setDraggingPbi(pbi.id)}
-                  onDragEnd={() => setDraggingPbi(null)}
+                  onDragEnd={() => {
+                    setDraggingPbi(null);
+                    setOver(null);
+                  }}
+                  reorderTarget={{
+                    placement: draggingPbi !== null && over?.id === pbi.id ? over.placement : null,
+                    onDragOver: (e) => {
+                      if (draggingPbi === null) return;
+                      e.preventDefault();
+                      const placement = placementOf(e);
+                      if (over?.id !== pbi.id || over.placement !== placement) setOver({ id: pbi.id, placement });
+                    },
+                    onDragLeave: (e) => {
+                      if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+                      if (over?.id === pbi.id) setOver(null);
+                    },
+                    onDrop: (e) => {
+                      if (draggingPbi === null) return;
+                      e.preventDefault();
+                      const moving = draggingPbi;
+                      setDraggingPbi(null);
+                      setOver(null);
+                      reorder.move(
+                        backlog.pbis.map((p) => p.id),
+                        moving,
+                        pbi.id,
+                        placementOf(e),
+                      );
+                    },
+                  }}
                 />
               ))}
             </ol>
@@ -280,6 +321,7 @@ function PbiRow({
   parking,
   onDragStart,
   onDragEnd,
+  reorderTarget,
 }: {
   pbi: BacklogRow;
   open: boolean;
@@ -292,12 +334,35 @@ function PbiRow({
   /** 行の上の部分を計画のペインへドラッグする。開いた中(タスクと追加欄)はドラッグしない(計画 sprint-planning-tab の D15) */
   onDragStart: () => void;
   onDragEnd: () => void;
+  /** PBI のドラッグの受け口(並べ替え)。PBI をドラッグしていないときは、チームタスクの受け口に任せる(計画 backlog-reorder の 3-2) */
+  reorderTarget: ReorderTarget;
 }) {
   const name = `#${pbi.id} ${pbi.title}`;
-  const { isOver, ...dropHandlers } = parking.dropTarget(pbi);
-  const className = ['backlog-item', selected ? 'is-selected' : '', isOver ? 'is-drop-target' : ''].filter((c) => c !== '').join(' ');
+  const { isOver, ...parkingHandlers } = parking.dropTarget(pbi);
+  const className = [
+    'backlog-item',
+    selected ? 'is-selected' : '',
+    isOver ? 'is-drop-target' : '',
+    reorderTarget.placement === null ? '' : `is-drop-${reorderTarget.placement}`,
+  ]
+    .filter((c) => c !== '')
+    .join(' ');
+  // 並べ替えの受け口が受けなかった(PBI のドラッグでない)ときだけ、チームタスクの受け口に渡す
+  const either = (mine: (e: DragEvent<HTMLLIElement>) => void, theirs: (e: DragEvent) => void) => (e: DragEvent<HTMLLIElement>) => {
+    mine(e);
+    if (!e.defaultPrevented) theirs(e);
+  };
   return (
-    <li className={className} aria-label={name} {...dropHandlers}>
+    <li
+      className={className}
+      aria-label={name}
+      onDragOver={either(reorderTarget.onDragOver, parkingHandlers.onDragOver)}
+      onDragLeave={(e) => {
+        reorderTarget.onDragLeave(e);
+        parkingHandlers.onDragLeave(e);
+      }}
+      onDrop={either(reorderTarget.onDrop, parkingHandlers.onDrop)}
+    >
       <div
         className="backlog-row"
         draggable
@@ -308,6 +373,9 @@ function PbiRow({
         }}
         onDragEnd={onDragEnd}
       >
+        <span className="col-grip" aria-hidden="true">
+          ⋮⋮
+        </span>
         <button
           type="button"
           className="col-toggle row-toggle"
@@ -373,4 +441,18 @@ function PbiRow({
       )}
     </li>
   );
+}
+
+type ReorderTarget = {
+  placement: Placement | null;
+  onDragOver: (e: DragEvent<HTMLLIElement>) => void;
+  onDragLeave: (e: DragEvent<HTMLLIElement>) => void;
+  onDrop: (e: DragEvent<HTMLLIElement>) => void;
+};
+
+/** 行の見出しの上半分なら前、下半分なら後ろ。開いた PBI は、開いた中ではなく見出しの高さで分ける(計画 backlog-reorder の 3-2) */
+function placementOf(e: DragEvent<HTMLElement>): Placement {
+  const row = e.currentTarget.querySelector('.backlog-row') ?? e.currentTarget;
+  const rect = row.getBoundingClientRect();
+  return e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
 }
