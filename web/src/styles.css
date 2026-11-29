@@ -1343,6 +1343,14 @@ select {
 .pbi-detail-task .backlog-task-sprint {
   width: auto;
 }
-.pbi-detail-tasks .add-task {
+.pbi-detail-tasks .add-task.is-inline {
+  padding: 8px 14px;
   border-top: 0;
+}
+.pbi-detail-tasks .add-task.is-inline .add-task-field {
+  flex-wrap: wrap;
+}
+.pbi-detail-tasks .add-task.is-inline .add-task-input {
+  flex: 1 1 240px;
+  max-width: none;
 }
