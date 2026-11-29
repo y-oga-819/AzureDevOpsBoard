@@ -52,7 +52,7 @@ const teamTasks = [
 
 export const sprintBoard = (change: Partial<Extract<SprintBoard, { kind: 'found' }>> = {}): SprintBoard => ({
   kind: 'found',
-  sprint: { name: 'スプリント 12', startDate: '2026-11-25', finishDate: '2026-12-08', businessDays: { elapsed: 3, total: 10 } },
+  sprint: { id: 's12', name: 'スプリント 12', startDate: '2026-11-25', finishDate: '2026-12-08', businessDays: { elapsed: 3, total: 10 } },
   goal: 'ログインから案件一覧の表示までを、顧客デモで動かして見せられる状態にする',
   progress: {
     planned: { done: 5, total: 11, doneRatio: 5 / 11, totalRatio: 1 },

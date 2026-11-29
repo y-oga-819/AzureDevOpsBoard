@@ -217,4 +217,12 @@ describe('タスクを作る API', () => {
     await 作る({ title: '証明書の期限を確かめる', parentId: null, sprintId: sprintId(12) });
     expect((await 取り込む(最初.cursor)).changedCount).toBe(0);
   });
+
+  it('TASK-CREATE-API-15 タスクの無い新規の PBI の下にスプリント未設定で作ると、PBI を未着手にする', async () => {
+    // why: バックログ画面(#14)で最初のタスクを足したとき、PBI の状態を「やることが決まった」に進めるため(データ設計書の「状態の決まり方」)
+    const { data, 作る } = 準備();
+    await 作る({ title: '絞り込みの API を作る', parentId: 126, sprintId: null });
+    const pbi = must(await data.pbis.get(126));
+    expect({ state: pbi.fields.state, iterationPath: pbi.fields.iterationPath }).toEqual({ state: 'approved', iterationPath: ルート });
+  });
 });
