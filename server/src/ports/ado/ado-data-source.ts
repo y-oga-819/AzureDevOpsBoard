@@ -188,7 +188,7 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
 
       listSprintWorkItems: async (iterationPath) => {
         const s = await target();
-        const areas = await get<{ values?: unknown }>(s, withVersion(teamApi(s, 'work/teamfieldvalues')));
+        const areas = await get<{ values?: unknown }>(s, withVersion(teamApi(s, 'work/teamsettings/teamfieldvalues')));
         // チームの範囲は、チームの設定のエリアの全部の値の「または」(計画の D6)
         const areaConditions = (Array.isArray(areas.values) ? (areas.values as Fields[]) : []).flatMap((v) =>
           typeof v.value === 'string' ? [`[System.AreaPath] ${v.includeChildren === true ? 'UNDER' : '='} ${wiqlString(v.value)}`] : [],
