@@ -10,7 +10,10 @@ test.describe('カンバンでタスクの状態を変える', () => {
     await expect(lane.getByRole('list', { name: '進行中' }).getByText('#137 並べ替えAPIの呼び出し')).toBeVisible();
     await page.reload();
     await expect(
-      page.getByRole('region', { name: '#122 案件一覧を表示できる' }).getByRole('list', { name: '進行中' }).getByText('#137 並べ替えAPIの呼び出し'),
+      page
+        .getByRole('region', { name: '#122 案件一覧を表示できる' })
+        .getByRole('list', { name: '進行中' })
+        .getByText('#137 並べ替えAPIの呼び出し'),
     ).toBeVisible();
   });
 });

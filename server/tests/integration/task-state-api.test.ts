@@ -141,14 +141,24 @@ describe('タスクの状態を変えたら、親の PBI の状態とスプリ�
     const data = mockData();
     await 他の人が完了にする(data, 133);
     await 状態を変える(data, 134, { rev: 1, state: 'done' });
-    expect(await PBI(data, 121)).toEqual({ rev: 2, state: 'done', title: 'SAMLでログインできる', iterationPath: 'スクラムアプリ\\スプリント 12' });
+    expect(await PBI(data, 121)).toEqual({
+      rev: 2,
+      state: 'done',
+      title: 'SAMLでログインできる',
+      iterationPath: 'スクラムアプリ\\スプリント 12',
+    });
   });
 
   it('TASK-STATE-API-8 親の PBI の状態とスプリントが変わらなければ、書き戻さない', async () => {
     // why: 値が同じ書き込みで、DevOps の履歴と呼び出しを増やさないため
     const data = mockData();
     await 状態を変える(data, 134, { rev: 1, state: 'inProgress' });
-    expect(await PBI(data, 121)).toEqual({ rev: 1, state: 'committed', title: 'SAMLでログインできる', iterationPath: 'スクラムアプリ\\スプリント 12' });
+    expect(await PBI(data, 121)).toEqual({
+      rev: 1,
+      state: 'committed',
+      title: 'SAMLでログインできる',
+      iterationPath: 'スクラムアプリ\\スプリント 12',
+    });
   });
 
   it('TASK-STATE-API-9 書き戻しが競合したら、読み直して 1 回だけ当て直す', async () => {
@@ -201,7 +211,12 @@ describe('タスクの状態を変えたら、親の PBI の状態とスプリ�
     await data.pbis.save(must(await data.pbis.get(121)).remove());
     await 他の人が完了にする(data, 133);
     await 状態を変える(data, 134, { rev: 1, state: 'done' });
-    expect(await PBI(data, 121)).toEqual({ rev: 2, state: 'removed', title: 'SAMLでログインできる', iterationPath: 'スクラムアプリ\\スプリント 12' });
+    expect(await PBI(data, 121)).toEqual({
+      rev: 2,
+      state: 'removed',
+      title: 'SAMLでログインできる',
+      iterationPath: 'スクラムアプリ\\スプリント 12',
+    });
   });
 
   it('TASK-STATE-API-13 チームタスクの状態を変えても、どの PBI にも書き戻さない', async () => {

@@ -136,7 +136,9 @@ describe('カンバンでタスクの状態を変える', () => {
     開く({ status: 200, body: { kind: 'conflict' } });
     const lane = await 準備();
     fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('他の人が先にこのタスクを変えていたので、最新の内容を読み直しました。もう一度動かしてください');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '他の人が先にこのタスクを変えていたので、最新の内容を読み直しました。もう一度動かしてください',
+    );
     expect({ 未着手: 番号(列(lane, '未着手')), 読み込んだ回数: 読み込んだ回数() }).toEqual({ 未着手: [134], 読み込んだ回数: 2 });
   });
 
@@ -145,7 +147,9 @@ describe('カンバンでタスクの状態を変える', () => {
     開く({ status: 403, body: { error: 'forbidden' } });
     const lane = await 準備();
     fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('書き込む権限がありません。PIM で writer を有効にしてから、もう一度動かしてください');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '書き込む権限がありません。PIM で writer を有効にしてから、もう一度動かしてください',
+    );
     expect(番号(列(lane, '未着手'))).toEqual([134]);
   });
 
@@ -201,7 +205,9 @@ describe('カンバンでタスクの状態を変える', () => {
     開く({ status: 200, body: { kind: 'notFound' } });
     const lane = await 準備();
     fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('このタスクは見つかりません。DevOps で消された可能性があります。最新の内容を読み直しました');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'このタスクは見つかりません。DevOps で消された可能性があります。最新の内容を読み直しました',
+    );
     expect({ 未着手: 番号(列(lane, '未着手')), 読み込んだ回数: 読み込んだ回数() }).toEqual({ 未着手: [134], 読み込んだ回数: 2 });
   });
 
@@ -210,7 +216,9 @@ describe('カンバンでタスクの状態を変える', () => {
     開く({ status: 401, body: { error: 'signInRequired' } });
     const lane = await 準備();
     fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('ログインが必要か、この組織に参加していません。接続設定でログインの状態を確かめてください');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'ログインが必要か、この組織に参加していません。接続設定でログインの状態を確かめてください',
+    );
     expect(番号(列(lane, '未着手'))).toEqual([134]);
   });
 });
