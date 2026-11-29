@@ -552,26 +552,6 @@ select {
   outline-offset: -2px;
   border-radius: 8px;
 }
-.mini {
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--field-line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--sub);
-  font-size: 11px;
-  padding: 0;
-  cursor: pointer;
-}
-.mini:disabled {
-  color: var(--disabled);
-  cursor: default;
-  opacity: 0.5;
-}
-.mini:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
 .task-meta {
   display: flex;
   justify-content: flex-end;

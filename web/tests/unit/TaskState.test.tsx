@@ -50,13 +50,20 @@ const ドラッグする = (card: HTMLElement, to: HTMLElement) => {
   fireEvent.drop(to);
   fireEvent.dragEnd(card);
 };
+const 次の列: Record<string, '進行中' | '完了'> = { 未着手: '進行中', 進行中: '完了' };
+/** カードを右隣の列へドラッグする */
+const 右の列へドラッグする = (lane: HTMLElement, id: number) => {
+  const card = カード(lane, id);
+  const next = 次の列[card.closest('ul')?.getAttribute('aria-label') ?? ''];
+  if (next === undefined) throw new Error(`#${id} の右に列がありません`);
+  ドラッグする(card, 列(lane, next));
+};
 /** 状態を変える API に送った要求(パスと本文) */
 const 送った = () =>
   vi
     .mocked(fetch)
     .mock.calls.filter(([, init]) => init?.method === 'PATCH')
     .map(([input, init]) => ({ path: String(input), body: JSON.parse(String(init?.body)) as unknown }));
-const 押せない = (button: HTMLElement) => (button as HTMLButtonElement).disabled;
 const 読み込んだ回数 = () => vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === '/api/sprint-board').length;
 const 準備 = async () => {
   await screen.findByRole('heading', { level: 1, name: 'スプリント 12' });
@@ -77,29 +84,6 @@ describe('カンバンでタスクの状態を変える', () => {
     });
   });
 
-  it('SPRINT-SCREEN-39 ▶ を押すと右の列へ移す', async () => {
-    // why: ドラッグを使えない人やキーボードでも、状態を変えられるようにするため(計画 task-state の D1)
-    const { route } = 待たせる();
-    開く(route);
-    const lane = await 準備();
-    fireEvent.click(within(カード(lane, 133)).getByRole('button', { name: '右の列へ移す' }));
-    expect({ 完了: 番号(列(lane, '完了')), 送った: 送った() }).toEqual({
-      完了: [131, 132, 133],
-      送った: [{ path: '/api/tasks/133/state', body: { rev: 3, state: 'done' } }],
-    });
-  });
-
-  it('SPRINT-SCREEN-40 最初の列の ◀ と最後の列の ▶ は押せない', async () => {
-    // why: 無い列へ移せるように見せないため
-    開く();
-    const lane = await 準備();
-    expect({
-      未着手の左: 押せない(within(カード(lane, 134)).getByRole('button', { name: '左の列へ移す' })),
-      未着手の右: 押せない(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' })),
-      完了の右: 押せない(within(カード(lane, 131)).getByRole('button', { name: '右の列へ移す' })),
-    }).toEqual({ 未着手の左: true, 未着手の右: false, 完了の右: true });
-  });
-
   it('SPRINT-SCREEN-41 同じ列や別のレーンへ落としても、何も送らない', async () => {
     // why: 状態が変わらない操作で DevOps に書き込まず、別のレーンへ落としても親の PBI が変わったように見せないため(計画 task-state の D2)
     開く();
@@ -114,20 +98,15 @@ describe('カンバンでタスクの状態を変える', () => {
     const { route } = 待たせる();
     開く(route);
     const lane = await 準備();
-    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
-    const card = カード(lane, 134);
-    expect({
-      ドラッグ: card.getAttribute('draggable'),
-      左: 押せない(within(card).getByRole('button', { name: '左の列へ移す' })),
-      右: 押せない(within(card).getByRole('button', { name: '右の列へ移す' })),
-    }).toEqual({ ドラッグ: 'false', 左: true, 右: true });
+    右の列へドラッグする(lane, 134);
+    expect(カード(lane, 134).getAttribute('draggable')).toBe('false');
   });
 
   it('SPRINT-SCREEN-43 保存できたら、スプリント画面を読み直す', async () => {
     // why: レーンの件数や「完了した PBI」に畳むかは、サーバーが計算し直したものを出すため(画面に業務ルールを書かない)
     開く();
     const lane = await 準備();
-    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
+    右の列へドラッグする(lane, 134);
     await waitFor(() => expect(読み込んだ回数()).toBe(2));
   });
 
@@ -135,7 +114,7 @@ describe('カンバンでタスクの状態を変える', () => {
     // why: 他の人の変更を上書きせず、最新の内容を見てから動かし直してもらうため(計画 task-state の D7)
     開く({ status: 200, body: { kind: 'conflict' } });
     const lane = await 準備();
-    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
+    右の列へドラッグする(lane, 134);
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '他の人が先にこのタスクを変えていたので、最新の内容を読み直しました。もう一度動かしてください',
     );
@@ -146,7 +125,7 @@ describe('カンバンでタスクの状態を変える', () => {
     // why: PIM の writer が切れているときに、動いたように見せたままにしないため
     開く({ status: 403, body: { error: 'forbidden' } });
     const lane = await 準備();
-    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
+    右の列へドラッグする(lane, 134);
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '書き込む権限がありません。PIM で writer を有効にしてから、もう一度動かしてください',
     );
@@ -157,7 +136,7 @@ describe('カンバンでタスクの状態を変える', () => {
     // why: DevOps に届かなかった変更を、保存できたように見せないため
     開く({ status: 502, body: { error: 'unavailable' } });
     const lane = await 準備();
-    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
+    右の列へドラッグする(lane, 134);
     expect(await screen.findByRole('alert')).toHaveTextContent('状態を変えられませんでした。少し待ってから、もう一度動かしてください');
     expect(番号(列(lane, '未着手'))).toEqual([134]);
   });
@@ -170,9 +149,9 @@ describe('カンバンでタスクの状態を変える', () => {
       'GET /api/sprint-board': () => (++読み込み === 1 ? { status: 200, body: sprintBoard() } : new Promise<ApiResponse>(() => {})),
     });
     const lane = await 準備();
-    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
-    await waitFor(() => expect(押せない(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }))).toBe(false));
-    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
+    右の列へドラッグする(lane, 134);
+    await waitFor(() => expect(カード(lane, 134).getAttribute('draggable')).toBe('true'));
+    右の列へドラッグする(lane, 134);
     expect(送った()).toEqual([
       { path: '/api/tasks/134/state', body: { rev: 4, state: 'inProgress' } },
       { path: '/api/tasks/134/state', body: { rev: 99, state: 'done' } },
@@ -184,8 +163,8 @@ describe('カンバンでタスクの状態を変える', () => {
     const { route } = 待たせる();
     開く(undefined, { 'PATCH /api/tasks/134/state': route });
     const lane = await 準備();
-    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
-    fireEvent.click(within(カード(lane, 133)).getByRole('button', { name: '右の列へ移す' }));
+    右の列へドラッグする(lane, 134);
+    右の列へドラッグする(lane, 133);
     await waitFor(() => expect(読み込んだ回数()).toBe(2));
     await screen.findByRole('heading', { level: 1, name: 'スプリント 12' });
     expect({ 未着手: 番号(列(lane, '未着手')), 進行中: 番号(列(lane, '進行中')) }).toEqual({ 未着手: [], 進行中: [133, 134] });
@@ -195,7 +174,7 @@ describe('カンバンでタスクの状態を変える', () => {
     // why: DevOps 版のタスクの保存はまだ無いので、何度動かしても失敗する理由を伝えるため(計画 task-state の D11)
     開く({ status: 501, body: { error: 'notImplemented' } });
     const lane = await 準備();
-    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
+    右の列へドラッグする(lane, 134);
     expect(await screen.findByRole('alert')).toHaveTextContent('この接続では、まだ状態を変えられません(DevOps 版は準備中です)');
     expect(番号(列(lane, '未着手'))).toEqual([134]);
   });
@@ -204,7 +183,7 @@ describe('カンバンでタスクの状態を変える', () => {
     // why: DevOps で消されたタスクのカードが残っていたことを伝え、最新の内容に直すため
     開く({ status: 200, body: { kind: 'notFound' } });
     const lane = await 準備();
-    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
+    右の列へドラッグする(lane, 134);
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'このタスクは見つかりません。DevOps で消された可能性があります。最新の内容を読み直しました',
     );
@@ -215,7 +194,7 @@ describe('カンバンでタスクの状態を変える', () => {
     // why: トークンが切れたときに、何をすれば直るかを伝えるため。文言はスプリント画面の読み込みと同じにする
     開く({ status: 401, body: { error: 'signInRequired' } });
     const lane = await 準備();
-    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
+    右の列へドラッグする(lane, 134);
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'ログインが必要か、この組織に参加していません。接続設定でログインの状態を確かめてください',
     );
