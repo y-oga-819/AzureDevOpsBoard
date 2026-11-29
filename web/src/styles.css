@@ -540,6 +540,38 @@ select {
   padding: 8px 10px;
   background: var(--surface);
 }
+/* カンバンで動かせるカード(計画 task-state) */
+.task-card[draggable='true'] {
+  cursor: grab;
+}
+.task-card.is-saving {
+  opacity: 0.6;
+}
+.column.is-drop-target {
+  outline: 2px dashed var(--primary);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+.mini {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--sub);
+  font-size: 11px;
+  padding: 0;
+  cursor: pointer;
+}
+.mini:disabled {
+  color: var(--disabled);
+  cursor: default;
+  opacity: 0.5;
+}
+.mini:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
 .task-meta {
   display: flex;
   justify-content: flex-end;

@@ -1,7 +1,8 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router';
 import { ApiFailure, type Failure } from '../api/connection';
+import { changeTaskState } from '../api/tasks';
 import {
   fetchSprintBoard,
   type CompletedPbi,
@@ -153,6 +154,7 @@ function failureMessage(failure: Failure): string {
       return '接続先のチームが見つからないか、見る権限がありません。接続設定を確かめてください';
     case 'invalidOrganizationUrl':
     case 'invalidSettings':
+    case 'notImplemented':
     case 'failed':
       return 'スプリント画面を読み込めませんでした。画面を開き直してください';
   }
@@ -312,13 +314,21 @@ function ProgressRow({ label, bar, tone }: { label: string; bar: ProgressBar; to
   );
 }
 
-type LaneModel = { key: string; title: string; isTeam: boolean; count: string; tasks: TaskCard[] };
+type MovableCard = TaskCard & { saving: boolean };
+type LaneModel = { key: string; title: string; isTeam: boolean; count: string; tasks: MovableCard[] };
 
 function Backlog({ board, view, onViewChange: setView }: { board: Found; view: View; onViewChange: (view: View) => void }) {
   const [filter, setFilter] = useState<Filter>({ kind: 'all' });
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [completedOpen, setCompletedOpen] = useState(false);
+  const { overrides, dragging, notice, move, startDrag, endDrag } = useTaskMoves();
 
+  /** 保存中と、保存したが読み直しがまだのカードは、画面で動かした状態と新しい rev を出す(読み直しで消さない) */
+  const effective = (card: TaskCard): TaskCard & { saving: boolean } => {
+    const o = overrides.get(card.id);
+    if (o === undefined || (!o.saving && o.rev <= card.rev)) return { ...card, saving: false };
+    return { ...card, state: o.state, rev: o.rev, saving: o.saving };
+  };
   const visible = (card: TaskCard) =>
     filter.kind === 'all' || (filter.kind === 'unassigned' ? card.assignee === null : card.assignee?.id === filter.id);
   const lanes: LaneModel[] = [
@@ -327,14 +337,14 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
       title: lane.pbi.title === null ? `#${lane.pbi.id}` : `#${lane.pbi.id} ${lane.pbi.title}`,
       isTeam: false,
       count: `${lane.doneCount}/${lane.totalCount}`,
-      tasks: lane.tasks,
+      tasks: lane.tasks.map(effective),
     })),
     {
       key: 'team',
       title: 'チームタスク(PBIなし)',
       isTeam: true,
       count: `${board.teamLane.doneCount}/${board.teamLane.totalCount}`,
-      tasks: board.teamLane.tasks,
+      tasks: board.teamLane.tasks.map(effective),
     },
   ]
     .map((lane) => ({ ...lane, tasks: lane.tasks.filter(visible) }))
@@ -374,6 +384,12 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
         {chip('未割当', { kind: 'unassigned' })}
       </div>
 
+      {notice !== null && (
+        <div className="notice is-error" role="alert">
+          {notice}
+        </div>
+      )}
+
       {view === 'kanban' && (
         <div className="columns-head">
           {STATES.map((state) => (
@@ -407,19 +423,32 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
               (view === 'kanban' ? (
                 <div className="lane-columns">
                   {STATES.map((state) => (
-                    <ul key={state} aria-label={STATE_LABELS[state]} className="column">
+                    <ul
+                      key={state}
+                      aria-label={STATE_LABELS[state]}
+                      className={dragging?.laneKey === lane.key ? 'column is-drop-target' : 'column'}
+                      onDragOver={(e) => {
+                        // 落とせるのは同じレーンの列だけ(計画 task-state の D2)
+                        if (dragging?.laneKey === lane.key) e.preventDefault();
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (dragging === null || dragging.laneKey !== lane.key) return;
+                        const card = lane.tasks.find((t) => t.id === dragging.id);
+                        if (card !== undefined) move(card, state);
+                        endDrag();
+                      }}
+                    >
                       {lane.tasks
                         .filter((t) => t.state === state)
                         .map((t) => (
-                          <li key={t.id} className="task-card">
-                            <div className="task-title">
-                              #{t.id} {t.title}
-                            </div>
-                            <div className="task-meta">
-                              {t.isDecompose && <span className="badge">自動生成</span>}
-                              <span className={t.assignee === null ? 'who is-none' : 'who'}>{t.assignee?.displayName ?? '未割当'}</span>
-                            </div>
-                          </li>
+                          <KanbanCard
+                            key={t.id}
+                            card={t}
+                            onMove={(to) => move(t, to)}
+                            onDragStart={() => startDrag({ id: t.id, laneKey: lane.key })}
+                            onDragEnd={endDrag}
+                          />
                         ))}
                     </ul>
                   ))}
@@ -470,5 +499,139 @@ function CompletedPbis({ pbis, open, onToggle }: { pbis: CompletedPbi[]; open: b
         </ul>
       )}
     </div>
+  );
+}
+
+type Override = { state: TaskState; rev: number; saving: boolean };
+
+/**
+ * カンバンでカードを動かす(計画 task-state)。画面を先に変えて保存を送り、結果で確定するか戻す。
+ * 保存中のカードと、保存したが読み直しがまだのカードは overrides で出し、読み直しで消さない。
+ */
+function useTaskMoves() {
+  const queryClient = useQueryClient();
+  const [overrides, setOverrides] = useState<ReadonlyMap<number, Override>>(new Map());
+  const [dragging, setDragging] = useState<{ id: number; laneKey: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const setOverride = (id: number, value: Override | null) =>
+    setOverrides((current) => {
+      const next = new Map(current);
+      if (value === null) next.delete(id);
+      else next.set(id, value);
+      return next;
+    });
+  const reload = () => void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY });
+
+  const move = (card: MovableCard, to: TaskState) => {
+    if (card.saving || card.state === to) return;
+    setNotice(null);
+    setOverride(card.id, { state: to, rev: card.rev, saving: true });
+    changeTaskState(card.id, card.rev, to).then(
+      (result) => {
+        switch (result.kind) {
+          case 'saved':
+            setOverride(card.id, { state: result.task.state, rev: result.task.rev, saving: false });
+            break;
+          case 'conflict':
+            setOverride(card.id, null);
+            setNotice('他の人が先にこのタスクを変えていたので、最新の内容を読み直しました。もう一度動かしてください');
+            break;
+          case 'notFound':
+            setOverride(card.id, null);
+            setNotice('このタスクは見つかりません。DevOps で消された可能性があります。最新の内容を読み直しました');
+            break;
+          case 'notConfigured':
+            // 読み直すと、スプリント画面が接続設定へ移る
+            setOverride(card.id, null);
+            break;
+        }
+        reload();
+      },
+      (err: unknown) => {
+        setOverride(card.id, null);
+        setNotice(moveFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }));
+      },
+    );
+  };
+
+  return {
+    overrides,
+    dragging,
+    notice,
+    move,
+    startDrag: setDragging,
+    endDrag: () => setDragging(null),
+  };
+}
+
+/** 状態を変えられなかった理由ごとの知らせ(計画 task-state の保存の結果の表) */
+function moveFailureMessage(failure: Failure): string {
+  switch (failure.kind) {
+    case 'forbidden':
+      return '書き込む権限がありません。PIM で writer を有効にしてから、もう一度動かしてください';
+    case 'signInRequired':
+      return 'ログインが必要か、この組織に参加していません。接続設定でログインの状態を確かめてください';
+    case 'notImplemented':
+      return 'この接続では、まだ状態を変えられません(DevOps 版は準備中です)';
+    default:
+      return '状態を変えられませんでした。少し待ってから、もう一度動かしてください';
+  }
+}
+
+/** カンバンのカード。横にドラッグするか ◀ ▶ で状態を変える。保存中は動かせない(計画 task-state の D1、D3) */
+function KanbanCard({
+  card,
+  onMove,
+  onDragStart,
+  onDragEnd,
+}: {
+  card: MovableCard;
+  onMove: (to: TaskState) => void;
+  onDragStart: () => void;
+  onDragEnd: () => void;
+}) {
+  const index = STATES.indexOf(card.state);
+  const left = STATES[index - 1];
+  const right = STATES[index + 1];
+  return (
+    <li
+      className={card.saving ? 'task-card is-saving' : 'task-card'}
+      draggable={!card.saving}
+      onDragStart={(e) => {
+        e.dataTransfer?.setData('text/plain', String(card.id));
+        onDragStart();
+      }}
+      onDragEnd={onDragEnd}
+    >
+      <div className="task-title">
+        #{card.id} {card.title}
+      </div>
+      <div className="task-meta">
+        {card.isDecompose && <span className="badge">自動生成</span>}
+        <span className={card.assignee === null ? 'who is-none' : 'who'}>{card.assignee?.displayName ?? '未割当'}</span>
+        <span className="spacer" />
+        <button
+          type="button"
+          className="mini"
+          aria-label="左の列へ移す"
+          title={left === undefined ? undefined : `${STATE_LABELS[left]}へ`}
+          disabled={card.saving || left === undefined}
+          onClick={() => left !== undefined && onMove(left)}
+        >
+          ◀
+        </button>
+        <button
+          type="button"
+          className="mini"
+          aria-label="右の列へ移す"
+          title={right === undefined ? undefined : `${STATE_LABELS[right]}へ`}
+          disabled={card.saving || right === undefined}
+          onClick={() => right !== undefined && onMove(right)}
+        >
+          ▶
+        </button>
+      </div>
+    </li>
   );
 }
