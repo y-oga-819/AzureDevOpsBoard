@@ -17,7 +17,8 @@ export async function saveField(
 ): Promise<FieldOutcome> {
   const attempt = async (retry: boolean): Promise<FieldOutcome> => {
     const latest = await data.tasks.get(id);
-    if (latest === null) return { kind: 'notFound' };
+    // 取り下げたタスクは、詳細からも変えさせない(計画 task-parking)
+    if (latest === null || latest.fields.state === 'removed') return { kind: 'notFound' };
     const result = merge(latest);
     if (result === 'unchanged') return { kind: 'saved', task: latest, written: false };
     if (result === 'conflict') return { kind: 'conflict', latest };
