@@ -69,10 +69,10 @@ describe('タスク詳細を開く', () => {
     });
     await 準備();
     const チームタスク = await 詳細を開く('#142 依存ライブラリの脆弱性対応');
-    await within(チームタスク).findByText('依存ライブラリの脆弱性対応');
+    expect((await 読み終わる(チームタスク)).value).toBe('依存ライブラリの脆弱性対応');
     const なし = 項目(チームタスク, '親PBI');
     fireEvent.click(screen.getByRole('button', { name: '#134 ログイン失敗時のエラー画面' }));
-    await within(チームタスク).findByText('ログイン失敗時のエラー画面');
+    await waitFor(() => expect(タイトル欄(チームタスク).value).toBe('ログイン失敗時のエラー画面'));
     expect({ なし, 番号だけ: 項目(チームタスク, '親PBI') }).toEqual({ なし: 'なし(チームタスク)', 番号だけ: '#121' });
   });
 
