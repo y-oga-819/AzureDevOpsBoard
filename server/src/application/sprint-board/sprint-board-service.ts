@@ -2,9 +2,9 @@ import type { SettingsStore } from '../../ports/connection.js';
 import { DataSourceError, type DataSource } from '../../ports/data-source.js';
 import type { Person } from '../../ports/types.js';
 import { businessDays, type BusinessDays } from '../../domain/sprint/business-days.js';
-import { currentSprint } from '../../domain/sprint/current-sprint.js';
 import { sprintBacklog, type CompletedPbi, type PbiLane, type TeamLane } from '../../domain/sprint/sprint-backlog.js';
 import { sprintProgress, type SprintProgress } from '../../domain/sprint/sprint-progress.js';
+import { sprintSituation, type NoCurrentSprintReason } from '../../domain/sprint/sprint-situation.js';
 import { sprintGoal, sprintPagePath } from '../../domain/wiki/sprint-page.js';
 
 /**
@@ -23,8 +23,8 @@ export type SprintBoardView =
       teamLane: TeamLane;
       completedPbis: CompletedPbi[];
     }
-  /** 今日を含むスプリントが無い(空の状態の文言は #6) */
-  | { kind: 'noCurrentSprint' }
+  /** 今日を含むスプリントが無い。today はサーバーが使った今日(計画 sprint-empty-state の D7) */
+  | { kind: 'noCurrentSprint'; today: string; reason: NoCurrentSprintReason }
   /** 接続設定がまだ無い。画面は接続設定へ移る(計画の D9) */
   | { kind: 'notConfigured' };
 
@@ -38,8 +38,9 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
       if (load.kind !== 'saved') return { kind: 'notConfigured' };
       try {
         const { sprints } = await data.query.listSprints();
-        const sprint = currentSprint(sprints, today);
-        if (sprint === null || sprint.startDate === null || sprint.finishDate === null) return { kind: 'noCurrentSprint' };
+        const situation = sprintSituation(sprints, today);
+        if (situation.kind === 'none') return { kind: 'noCurrentSprint', today, reason: situation.reason };
+        const { sprint } = situation;
         const { startDate, finishDate } = sprint;
 
         const [calendar, workItems, members, page] = await Promise.all([

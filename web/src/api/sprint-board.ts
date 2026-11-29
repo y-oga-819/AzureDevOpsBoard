@@ -59,6 +59,21 @@ export interface ProgressBar {
   totalRatio: number;
 }
 
+/** 空の状態の案内に使うスプリント */
+export interface SprintSummary {
+  name: string;
+  startDate: string;
+  finishDate: string;
+}
+
+/** 今日を含むスプリントが無い理由。どれに当たるかはサーバーが決める(計画 sprint-empty-state) */
+export type NoCurrentSprintReason =
+  | { kind: 'noSprints' }
+  | { kind: 'notStarted'; next: SprintSummary }
+  | { kind: 'between'; next: SprintSummary }
+  | { kind: 'undated'; sprint: { name: string } }
+  | { kind: 'ended'; last: SprintSummary };
+
 export type SprintBoard =
   | {
       kind: 'found';
@@ -70,7 +85,8 @@ export type SprintBoard =
       teamLane: TeamLane;
       completedPbis: CompletedPbi[];
     }
-  | { kind: 'noCurrentSprint' }
+  /** 今日を含むスプリントが無い。today はサーバーが使った今日(YYYY-MM-DD) */
+  | { kind: 'noCurrentSprint'; today: string; reason: NoCurrentSprintReason }
   | { kind: 'notConfigured' };
 
 /** スプリント画面の中身を読む。失敗したら、理由を持った ApiFailure を throw する */

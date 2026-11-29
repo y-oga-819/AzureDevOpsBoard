@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/App';
-import type { SprintBoard } from '../../src/api/sprint-board';
+import type { NoCurrentSprintReason, SprintBoard } from '../../src/api/sprint-board';
 import { TEAM_B, signedInRoutes, stubApi, type ApiResponse, type Route } from '../support/fake-api';
 import { sprintBoard } from '../support/sprint-board';
 
@@ -181,12 +181,6 @@ describe('スプリント画面を人で絞り込む', () => {
 });
 
 describe('スプリント画面を出せないとき', () => {
-  it('SPRINT-SCREEN-12 今日を含むスプリントが無ければ、そう出す', async () => {
-    // why: スプリントの合間に開いても、エラーではなく今の状態が分かるようにするため(3 種類の文言は #6)
-    開く('/', { status: 200, body: { kind: 'noCurrentSprint' } satisfies SprintBoard });
-    expect(await screen.findByText('今日を含むスプリントがありません')).toBeInTheDocument();
-  });
-
   it('SPRINT-SCREEN-13 接続設定が無ければ、接続設定の画面へ移る', async () => {
     // why: 初めて起動した人を、何も出ない画面ではなく、最初にすることへ案内するため(計画の D9)
     開く('/', { status: 200, body: { kind: 'notConfigured' } satisfies SprintBoard });
@@ -242,6 +236,64 @@ describe('スプリント画面を出せないとき', () => {
     // why: 利用者にできること(ログインし直す、待つ、ネットワークや権限を確かめる、開き直す)が理由ごとに違うため。文言は接続設定の画面にそろえる(計画の D16)
     開く('/', 応答);
     expect((await screen.findByRole('alert')).textContent).toContain(文言);
+  });
+});
+
+describe('スプリント画面の空の状態', () => {
+  /** 今日を含むスプリントが無いときの応答。今日は 2026-11-30(月) */
+  const 空 = (reason: NoCurrentSprintReason): Route => ({
+    status: 200,
+    body: { kind: 'noCurrentSprint', today: '2026-11-30', reason } satisfies SprintBoard,
+  });
+  const S1 = { name: 'スプリント 1', startDate: '2026-12-01', finishDate: '2026-12-14' };
+  const S13 = { name: 'スプリント 13', startDate: '2026-12-15', finishDate: '2026-12-28' };
+
+  it.each([
+    {
+      id: 'SPRINT-SCREEN-12 スプリントの合間なら、今日を含むスプリントが無いことと、次のスプリントの名前と期間を出す',
+      理由: { kind: 'between', next: S13 } as NoCurrentSprintReason,
+      見出し: '今日を含むスプリントはありません',
+      本文: '次のスプリントは スプリント 13(12/15(火)〜12/28(月))です。',
+    },
+    {
+      id: 'SPRINT-SCREEN-24 スプリントが始まる前なら、まだ始まっていないことと、次のスプリントの名前と期間を出す',
+      理由: { kind: 'notStarted', next: S1 } as NoCurrentSprintReason,
+      見出し: 'まだスプリントは始まっていません',
+      本文: '次のスプリントは スプリント 1(12/1(火)〜12/14(月))です。',
+    },
+    {
+      id: 'SPRINT-SCREEN-25 スプリントが 1 つも無ければ、チーム管理者に作ってチームのスプリントとして選んでもらうよう出す',
+      理由: { kind: 'noSprints' } as NoCurrentSprintReason,
+      見出し: 'このチームにスプリントがありません',
+      本文: 'チーム管理者に、日付付きのスプリントを数か月分まとめて作り、このチームのスプリントとして選んでもらってください。作られたら、画面を開き直すと表示されます。',
+    },
+    {
+      id: 'SPRINT-SCREEN-26 スプリントに日付が無ければ、そのスプリントの名前と、日付を設定してもらうよう出す',
+      理由: { kind: 'undated', sprint: { name: 'スプリント 1' } } as NoCurrentSprintReason,
+      見出し: 'スプリント 1 の日付が設定されていません',
+      本文: '開始日と終了日がないと、どのスプリントが今なのか判断できません。チーム管理者に日付の設定を依頼してください。設定されたら、画面を開き直すと表示されます。',
+    },
+    {
+      id: 'SPRINT-SCREEN-27 全部のスプリントが終わっていれば、最後のスプリントの名前と期間と、次を作ってもらうよう出す',
+      理由: { kind: 'ended', last: S13 } as NoCurrentSprintReason,
+      見出し: '今日を含むスプリントはありません',
+      本文: '最後のスプリントは スプリント 13(12/15(火)〜12/28(月))で、もう終わっています。チーム管理者に、次のスプリントを作ってもらってください。作られたら、画面を開き直すと表示されます。',
+    },
+  ])('$id', async ({ 理由, 見出し, 本文 }) => {
+    // why: 今日を含むスプリントが無いとき、なぜ無いのかと、待てばよいのか誰かに頼むのかが分かるようにするため(計画 sprint-empty-state の 2-4)
+    開く('/', 空(理由));
+    const card = await screen.findByRole('region', { name: 見出し });
+    expect(card.textContent).toContain(本文);
+  });
+
+  it('SPRINT-SCREEN-28 空の状態では、今日の日付と、スプリントは DevOps のチーム設定で管理していることを出す', async () => {
+    // why: 画面の「今日」とサーバーが判断に使った今日をそろえ、スプリントを直せるのはチーム管理者だと分かるようにするため(計画の D7、D8)
+    開く('/', 空({ kind: 'between', next: S13 }));
+    const card = await screen.findByRole('region', { name: '今日を含むスプリントはありません' });
+    expect({
+      今日: within(card).queryByText('今日 11/30(月)') !== null,
+      注記: within(card).queryByText('スプリントは DevOps のチーム設定で管理しています(作成・日付の変更はチーム管理者)') !== null,
+    }).toEqual({ 今日: true, 注記: true });
   });
 });
 
