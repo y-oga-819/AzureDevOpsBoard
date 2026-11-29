@@ -393,7 +393,8 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
       {view === 'kanban' && (
         <div className="columns-head">
           {STATES.map((state) => (
-            <h3 key={state}>
+            <h3 key={state} className={`is-${state}`}>
+              <span className="dot" aria-hidden="true" />
               {STATE_LABELS[state]} <span className="count">{columnCount(state)}</span>
             </h3>
           ))}
@@ -426,7 +427,7 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
                     <ul
                       key={state}
                       aria-label={STATE_LABELS[state]}
-                      className={dragging?.laneKey === lane.key ? 'column is-drop-target' : 'column'}
+                      className={dragging?.laneKey === lane.key ? `column is-${state} is-drop-target` : `column is-${state}`}
                       onDragOver={(e) => {
                         // 落とせるのは同じレーンの列だけ(計画 task-state の D2)
                         if (dragging?.laneKey === lane.key) e.preventDefault();
@@ -445,7 +446,6 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
                           <KanbanCard
                             key={t.id}
                             card={t}
-                            onMove={(to) => move(t, to)}
                             onDragStart={() => startDrag({ id: t.id, laneKey: lane.key })}
                             onDragEnd={endDrag}
                           />
@@ -579,21 +579,8 @@ function moveFailureMessage(failure: Failure): string {
   }
 }
 
-/** カンバンのカード。横にドラッグするか ◀ ▶ で状態を変える。保存中は動かせない(計画 task-state の D1、D3) */
-function KanbanCard({
-  card,
-  onMove,
-  onDragStart,
-  onDragEnd,
-}: {
-  card: MovableCard;
-  onMove: (to: TaskState) => void;
-  onDragStart: () => void;
-  onDragEnd: () => void;
-}) {
-  const index = STATES.indexOf(card.state);
-  const left = STATES[index - 1];
-  const right = STATES[index + 1];
+/** カンバンのカード。横にドラッグして状態を変える。保存中は動かせない(計画 task-state の D3) */
+function KanbanCard({ card, onDragStart, onDragEnd }: { card: MovableCard; onDragStart: () => void; onDragEnd: () => void }) {
   return (
     <li
       className={card.saving ? 'task-card is-saving' : 'task-card'}
@@ -610,27 +597,6 @@ function KanbanCard({
       <div className="task-meta">
         {card.isDecompose && <span className="badge">自動生成</span>}
         <span className={card.assignee === null ? 'who is-none' : 'who'}>{card.assignee?.displayName ?? '未割当'}</span>
-        <span className="spacer" />
-        <button
-          type="button"
-          className="mini"
-          aria-label="左の列へ移す"
-          title={left === undefined ? undefined : `${STATE_LABELS[left]}へ`}
-          disabled={card.saving || left === undefined}
-          onClick={() => left !== undefined && onMove(left)}
-        >
-          ◀
-        </button>
-        <button
-          type="button"
-          className="mini"
-          aria-label="右の列へ移す"
-          title={right === undefined ? undefined : `${STATE_LABELS[right]}へ`}
-          disabled={card.saving || right === undefined}
-          onClick={() => right !== undefined && onMove(right)}
-        >
-          ▶
-        </button>
       </div>
     </li>
   );

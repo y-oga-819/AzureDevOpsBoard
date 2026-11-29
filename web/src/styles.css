@@ -470,20 +470,54 @@ select {
 .lane-columns {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 2px;
 }
 .columns-head {
-  /* 段の枠線(1px)と段の中の余白(14px)にそろえる */
-  padding: 0 15px;
+  /* 段の枠線(1px)にそろえる */
+  padding: 0 1px;
+  margin-bottom: 12px;
 }
+/* 列の見出しと背景の色は画面イメージ(スプリントボード)に合わせる */
 .columns-head h3 {
-  margin: 0 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px 8px 0 0;
   font-size: 13px;
   font-weight: 600;
 }
+.columns-head .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
 .columns-head .count {
-  color: var(--sub);
   font-weight: 400;
+}
+.columns-head .is-todo {
+  background: #ededea;
+}
+.columns-head .is-todo .dot {
+  background: #8a8d93;
+}
+.columns-head .is-todo .count {
+  color: var(--sub);
+}
+.columns-head .is-inProgress {
+  background: #e3ecfd;
+  color: #1f4fbf;
+}
+.columns-head .is-inProgress .dot {
+  background: #2f6feb;
+}
+.columns-head .is-done {
+  background: #e3f4ea;
+  color: #1a6b3c;
+}
+.columns-head .is-done .dot {
+  background: #1a6b3c;
 }
 .lane {
   border: 1px solid var(--line);
@@ -522,7 +556,20 @@ select {
   color: var(--sub);
 }
 .lane-columns {
-  padding: 10px 14px;
+  background: var(--surface);
+}
+.lane-columns .column {
+  min-height: 64px;
+  padding: 10px;
+}
+.column.is-todo {
+  background: #f5f5f2;
+}
+.column.is-inProgress {
+  background: #f1f5fd;
+}
+.column.is-done {
+  background: #f1f8f3;
 }
 .column,
 .task-list,
@@ -550,27 +597,6 @@ select {
 .column.is-drop-target {
   outline: 2px dashed var(--primary);
   outline-offset: -2px;
-  border-radius: 8px;
-}
-.mini {
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--field-line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--sub);
-  font-size: 11px;
-  padding: 0;
-  cursor: pointer;
-}
-.mini:disabled {
-  color: var(--disabled);
-  cursor: default;
-  opacity: 0.5;
-}
-.mini:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
 }
 .task-meta {
   display: flex;
