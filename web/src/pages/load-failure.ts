@@ -28,6 +28,9 @@ export function failureMessage(failure: Failure, screen = 'スプリント画面
   }
 }
 
+/** 「タスクを」「PBI を」。英字で終わる言葉のあとは空ける(文書の書き方にそろえる) */
+const withWo = (target: string) => (/[A-Za-z0-9]$/.test(target) ? `${target} を` : `${target}を`);
+
 /**
  * タスクか PBI を変えられなかった理由ごとの知らせ(タスク詳細の担当・状態・タイトル・メモ、PBI の詳細)。カンバンの文言(状態を「動かす」)とは分ける。
  * target は変えようとしたもの(「タスク」「PBI」)
@@ -39,9 +42,9 @@ export function saveFailureMessage(failure: Failure, target = 'タスク'): stri
     case 'signInRequired':
       return 'ログインが必要か、この組織に参加していません。接続設定でログインの状態を確かめてください';
     case 'notImplemented':
-      return `この接続では、まだ${target}を変えられません(DevOps 版は準備中です)`;
+      return `この接続では、まだ${withWo(target)}変えられません(DevOps 版は準備中です)`;
     default:
-      return `${target}を変えられませんでした。少し待ってから、もう一度操作してください`;
+      return `${withWo(target)}変えられませんでした。少し待ってから、もう一度操作してください`;
   }
 }
 
@@ -57,8 +60,8 @@ export function createFailureMessage(failure: Failure, target = 'タスク', whe
     case 'sessionExpired':
       return failureMessage(failure);
     case 'notImplemented':
-      return `この接続では、まだ${target}を追加できません(DevOps 版は準備中です)`;
+      return `この接続では、まだ${withWo(target)}追加できません(DevOps 版は準備中です)`;
     default:
-      return `${target}を追加できたか確かめられませんでした。${where}を確かめてから、もう一度追加してください`;
+      return `${withWo(target)}追加できたか確かめられませんでした。${where}を確かめてから、もう一度追加してください`;
   }
 }

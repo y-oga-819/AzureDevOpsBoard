@@ -5,6 +5,7 @@ import { fetchMe, initials } from './api/me';
 import { BACKLOG_QUERY, BacklogPage } from './pages/BacklogPage';
 import { ConnectPage } from './pages/ConnectPage';
 import { SPRINT_BOARD_QUERY, SprintPage } from './pages/SprintPage';
+import { PbiEdits, PbiEditsContext } from './pages/pbi-edits';
 import { TaskEdits, TaskEditsContext } from './pages/task-edits';
 import { SyncContext, SyncController, useSync } from './sync';
 
@@ -16,7 +17,16 @@ export function App() {
   // DevOps への呼び出しを増やさないよう、ウィンドウに戻ったときの取り直しと、失敗したときのやり直しは切る(計画の D10)
   const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } }));
   // タイトルとメモの書きかけと保存の列は画面の枠の側に持ち、画面を移っても消さない(計画 task-text-autosave の D4、D5)
-  const [edits] = useState(() => new TaskEdits(queryClient, () => void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY })));
+  // バックログ画面からもタスク詳細を開くので、タスクのタイトルを変えたらバックログも読み直す(計画 pbi-detail の D15)
+  const [edits] = useState(
+    () =>
+      new TaskEdits(queryClient, () => {
+        void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY });
+        void queryClient.invalidateQueries({ queryKey: BACKLOG_QUERY });
+      }),
+  );
+  // PBI のタイトル・説明・完了条件の書きかけと保存の列も、画面の枠の側に持つ(計画 pbi-detail の D10)
+  const [pbiEdits] = useState(() => new PbiEdits(queryClient, () => void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY })));
   // 外の変更の取り込み。どの画面でも間隔ごとに取り込む(計画 external-changes-sync の D10)
   const [sync] = useState(() => new SyncController(queryClient));
   useEffect(() => {
@@ -26,21 +36,23 @@ export function App() {
   useEffect(() => {
     // 書きかけか保存中の変更があれば、タブを閉じる・再読み込みするときに確認を出す(D5)
     const confirm = (event: BeforeUnloadEvent) => {
-      if (!edits.hasUnsaved()) return;
+      if (!edits.hasUnsaved() && !pbiEdits.hasUnsaved()) return;
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', confirm);
     return () => window.removeEventListener('beforeunload', confirm);
-  }, [edits]);
+  }, [edits, pbiEdits]);
   return (
     <QueryClientProvider client={queryClient}>
       <TaskEditsContext.Provider value={edits}>
-        <SyncContext.Provider value={sync}>
-          <BrowserRouter>
-            <Shell />
-          </BrowserRouter>
-        </SyncContext.Provider>
+        <PbiEditsContext.Provider value={pbiEdits}>
+          <SyncContext.Provider value={sync}>
+            <BrowserRouter>
+              <Shell />
+            </BrowserRouter>
+          </SyncContext.Provider>
+        </PbiEditsContext.Provider>
       </TaskEditsContext.Provider>
     </QueryClientProvider>
   );

@@ -1,0 +1,291 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import type { BacklogRow } from '../api/backlog';
+import { ApiFailure } from '../api/connection';
+import { createPbi, removePbi, type CreatePbiResult } from '../api/pbis';
+import { AddTask } from './AddTask';
+import { PBI_STATE_LABELS, SprintBadges, TASK_STATE_LABELS } from './backlog-parts';
+import { ConflictPanel } from './ConflictPanel';
+import { createFailureMessage, saveFailureMessage } from './load-failure';
+import { usePbiEdits, type PbiField } from './pbi-edits';
+import type { ConflictChoice } from './text-edits';
+
+const FIELD_LABELS: Record<PbiField, string> = { title: 'タイトル', description: '説明', acceptanceCriteria: '完了条件' };
+
+/**
+ * 右のペインの PBI の詳細(画面イメージのバックログ画面の詳細タブ。計画 pbi-detail)。一覧の行をそのまま出す(D1)。
+ * タイトル・説明・完了条件は入力欄を離れると保存し、書きかけと保存の様子は PBI を移っても消えない所(pbi-edits)に持つ(D10)。
+ * 状態とスプリントはタスクから自動で決まるので、人が変えられるのは取り下げだけ。
+ * 「スプリント 13 に追加」(#17)と「DevOpsで開く」(#30)は、作るストーリーまで出さない(D9)
+ */
+export function PbiDetail({
+  pbi,
+  onPrevious,
+  onNext,
+  onRemoved,
+  onOpenTask,
+  onChanged,
+}: {
+  pbi: BacklogRow;
+  /** 前・次の PBI に移る。先頭・末尾では null(押せない) */
+  onPrevious: (() => void) | null;
+  onNext: (() => void) | null;
+  /** 取り下げた・見つからなかった。message は右のペインに出す知らせ */
+  onRemoved: (message: string) => void;
+  onOpenTask: (id: number) => void;
+  /** 一覧を読み直す */
+  onChanged: () => void;
+}) {
+  const edits = usePbiEdits();
+  const text = edits.of(pbi.id);
+  const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const descriptionId = useId();
+  const criteriaId = useId();
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  const criteriaRef = useRef<HTMLTextAreaElement>(null);
+  // その PBI の保存中は取り下げない。自分の保存と取り下げの順番がずれないように(タスク詳細の担当・状態と同じ)
+  const busy = removing || text.pending > 0;
+
+  const shown = (field: PbiField) => text.drafts[field]?.value ?? pbi[field];
+  const textInput = (field: PbiField) => ({
+    value: shown(field),
+    // 比較パネルがある間は直せない(計画 conflict-resolution)
+    readOnly: text.conflicts[field] !== undefined,
+    onChange: (e: { target: { value: string } }) => edits.edit(pbi.id, field, pbi[field], e.target.value),
+    onBlur: () => edits.leave(pbi.id, field),
+  });
+  const conflictPanel = (field: PbiField) => {
+    const conflict = text.conflicts[field];
+    if (conflict === undefined) return null;
+    return (
+      <ConflictPanel
+        label={FIELD_LABELS[field]}
+        mine={shown(field)}
+        latest={conflict.latest}
+        latestBy={conflict.by}
+        canKeepBoth={conflict.both !== null}
+        onChoose={(choice: ConflictChoice) => {
+          edits.resolve(pbi.id, field, choice);
+          if (choice !== 'both') return;
+          if (field === 'description') descriptionRef.current?.focus();
+          if (field === 'acceptanceCriteria') criteriaRef.current?.focus();
+        }}
+      />
+    );
+  };
+
+  const remove = async () => {
+    setRemoving(true);
+    setNotice(null);
+    try {
+      const result = await removePbi(pbi.id);
+      switch (result.kind) {
+        case 'removed':
+          edits.discard(pbi.id);
+          onRemoved(`#${pbi.id} を取り下げました`);
+          return;
+        case 'notFound':
+          edits.discard(pbi.id);
+          onRemoved(`#${pbi.id} は一覧からなくなりました`);
+          return;
+        case 'notConfigured':
+          // 一覧を読み直すと、接続設定へ移る
+          onChanged();
+          return;
+      }
+    } catch (err) {
+      setRemoving(false);
+      setConfirming(false);
+      setNotice(saveFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }, 'PBI'));
+    }
+  };
+
+  const message = notice ?? text.error ?? edits.conflictMessage(pbi.id);
+  return (
+    <div className="pbi-detail">
+      <div className="pbi-detail-head">
+        <div className="pbi-detail-title">
+          <div className="sub">{`PBI #${pbi.id} ・ 優先順 ${pbi.rank}`}</div>
+          {/* 入力中も止めない。止めると入力中の文字が失われる(計画 task-text-autosave の D8) */}
+          <input className="title-input is-plain" aria-label="タイトル" {...textInput('title')} />
+          {conflictPanel('title')}
+        </div>
+        <button type="button" className="icon-button" aria-label="前のPBI" disabled={onPrevious === null} onClick={onPrevious ?? undefined}>
+          ↑
+        </button>
+        <button type="button" className="icon-button" aria-label="次のPBI" disabled={onNext === null} onClick={onNext ?? undefined}>
+          ↓
+        </button>
+      </div>
+
+      {message !== null && (
+        <div className="notice is-error" role="alert">
+          {message}
+        </div>
+      )}
+
+      <div className="pbi-detail-grid">
+        <div>
+          <div className="field-label">状態(タスクから自動)</div>
+          <div className="pbi-detail-value">
+            <span className={`pbi-state is-${pbi.state}`} data-testid="pbi-state">
+              {PBI_STATE_LABELS[pbi.state]}
+            </span>
+            {!confirming && (
+              <button type="button" className="small" disabled={busy} onClick={() => setConfirming(true)}>
+                取り下げる
+              </button>
+            )}
+          </div>
+        </div>
+        <div>
+          <div className="field-label">スプリント(タスクから自動)</div>
+          <div className="pbi-detail-value" data-testid="pbi-sprints">
+            {pbi.sprints.length === 0 ? (
+              <span className="muted">まだどのタスクも入っていません</span>
+            ) : (
+              <SprintBadges sprints={pbi.sprints} />
+            )}
+          </div>
+        </div>
+      </div>
+
+      {confirming && (
+        // 押し間違いで消さないよう、その場で確かめる。ブラウザのダイアログは使わない(計画の Q1、D13)
+        <div className="pbi-remove-confirm" role="group" aria-label="取り下げの確認">
+          <span>取り下げると一覧から消えます。タスクは消しませんが、スプリントに入っていないタスクはこのアプリに出なくなります</span>
+          <div className="pbi-remove-actions">
+            <button type="button" className="danger-button" disabled={busy} onClick={() => void remove()}>
+              取り下げる
+            </button>
+            <button type="button" className="small" disabled={removing} onClick={() => setConfirming(false)}>
+              やめる
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="memo">
+        <label htmlFor={descriptionId}>説明(なぜ・誰のため)</label>
+        {conflictPanel('description')}
+        <textarea id={descriptionId} ref={descriptionRef} rows={3} {...textInput('description')} />
+      </div>
+      <div className="memo">
+        <label htmlFor={criteriaId}>完了条件</label>
+        {conflictPanel('acceptanceCriteria')}
+        <textarea id={criteriaId} ref={criteriaRef} rows={3} {...textInput('acceptanceCriteria')} />
+      </div>
+
+      <div className="pbi-detail-tasks">
+        <div className="pbi-detail-tasks-head">
+          <span>タスク</span>
+          {pbi.totalCount > 0 && <span className="pbi-count" data-testid="task-count">{`(${pbi.doneCount}/${pbi.totalCount})`}</span>}
+        </div>
+        <ul aria-label="タスク">
+          {pbi.tasks.map((task) => (
+            <li key={task.id} className="pbi-detail-task">
+              <span className={`state is-${task.state}`}>{TASK_STATE_LABELS[task.state]}</span>
+              <button type="button" className="link-button pbi-detail-task-title" onClick={() => onOpenTask(task.id)}>
+                {`#${task.id} ${task.title}`}
+              </button>
+              <span className={task.sprint?.isPlanning ? 'backlog-task-sprint is-planning' : 'backlog-task-sprint'}>
+                {task.sprint?.name ?? '未設定'}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {/* スプリントに入れるのはスプリント計画(#17)なので、ここではスプリント未設定で作る */}
+        <AddTask label="＋ タスクを追加" parentId={pbi.id} sprintId={null} onChanged={onChanged} />
+      </div>
+
+      <div className="save-status">
+        <span className="dot" aria-hidden="true" />
+        変更は自動で保存されます{busy ? ' ・ 保存しています…' : text.savedAt === null ? '' : ` ・ ${text.savedAt} 保存済み`}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 「＋ PBIを追加」で右のペインに出す、タイトルの入力欄(計画 pbi-detail の Q3)。押しただけでは作らず、Enter で作る。
+ * 作れたら一覧を読み直してから、作った PBI の詳細を出す。作れなかったら入力を残して理由を出す
+ */
+export function AddPbi({
+  onCreated,
+  onFailed,
+  onCancel,
+}: {
+  onCreated: (id: number) => Promise<void>;
+  /** DevOps の今と画面が違うかもしれない失敗のあとに呼ぶ(一覧を読み直す) */
+  onFailed: () => void;
+  onCancel: () => void;
+}) {
+  const [title, setTitle] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!saving) input.current?.focus();
+  }, [saving]);
+
+  const submit = async () => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    let result: CreatePbiResult;
+    try {
+      result = await createPbi(title);
+    } catch (err) {
+      setSaving(false);
+      setError(createFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }, 'PBI', '一覧'));
+      // 作れたかどうかを一覧で確かめられるよう、読み直す(タスクの追加と同じ)
+      onFailed();
+      return;
+    }
+    switch (result.kind) {
+      case 'created':
+        await onCreated(result.pbi.id);
+        return;
+      case 'invalidTitle':
+        setSaving(false);
+        setError(result.reason === 'tooLong' ? `タイトルは ${result.maxLength} 文字までです` : 'タイトルを入力してください');
+        return;
+      case 'notConfigured':
+        setSaving(false);
+        onFailed();
+        return;
+    }
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    // 変換の確定の Enter(isComposing。古い Safari は keyCode 229)では作らない
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    void submit();
+  };
+  return (
+    <div className="pbi-detail">
+      <div className="field-label">新しい PBI</div>
+      <input
+        ref={input}
+        className="title-input"
+        aria-label="新しい PBI のタイトル"
+        placeholder="タイトルを入れて Enter で登録"
+        value={title}
+        disabled={saving}
+        onChange={(e) => setTitle(e.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      {error !== null && (
+        <div className="notice is-error" role="alert">
+          {error}
+        </div>
+      )}
+      <div>
+        <button type="button" className="small" disabled={saving} onClick={onCancel}>
+          やめる
+        </button>
+      </div>
+    </div>
+  );
+}

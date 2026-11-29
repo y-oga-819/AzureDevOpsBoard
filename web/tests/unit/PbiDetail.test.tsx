@@ -345,12 +345,12 @@ describe('書きかけと PBI の切り替え', () => {
     fireEvent.change(欄(pane, '完了条件'), { target: { value: '・書きかけ' } });
     fireEvent.blur(欄(pane, '完了条件'));
     fireEvent.click(within(pane).getByRole('button', { name: '次のPBI' }));
-    const notice = await screen.findByText('#122: 書き込む権限がありません。PIM で writer を有効にしてから、もう一度操作してください');
+    const notice = await screen.findByText('PBI #122: 書き込む権限がありません。PIM で writer を有効にしてから、もう一度操作してください');
     const 次の欄 = { タイトル: 欄(pane, 'タイトル').value, 完了条件: 欄(pane, '完了条件').value };
     fireEvent.click(within(pane).getByRole('button', { name: '前のPBI' }));
     expect({ 送った: 送った(), 知らせ: notice.textContent, 次の欄, 戻った: 欄(pane, '完了条件').value }).toEqual({
       送った: [{ path: '/api/pbis/122/acceptance-criteria', body: { base: 完了条件, acceptanceCriteria: '・書きかけ' } }],
-      知らせ: '#122: 書き込む権限がありません。PIM で writer を有効にしてから、もう一度操作してください',
+      知らせ: 'PBI #122: 書き込む権限がありません。PIM で writer を有効にしてから、もう一度操作してください',
       次の欄: { タイトル: '担当者で案件を絞り込む', 完了条件: '' },
       戻った: '・書きかけ',
     });
@@ -374,6 +374,7 @@ describe('書きかけと PBI の切り替え', () => {
     const pane = await 選ぶ('#124 案件の詳細画面');
     書いて離れる(欄(pane, '説明(なぜ・誰のため)'), '保存中の説明');
     const 保存中 = { 取り下げ: 押せない(within(pane).getByRole('button', { name: '取り下げる' })), 確かめる: 離れる() };
+    await waitFor(() => expect(答える).toBeDefined());
     答える?.({ status: 200, body: { kind: 'saved', pbi: { id: 124, description: '保存中の説明' } } });
     await within(pane).findByText(/保存済み/);
     fireEvent.change(欄(pane, 'タイトル'), { target: { value: '書きかけのタイトル' } });
