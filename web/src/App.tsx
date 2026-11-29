@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { BrowserRouter, NavLink, Route, Routes, useNavigate } from 'react-router';
 import { fetchMe, initials } from './api/me';
 import { ConnectPage } from './pages/ConnectPage';
 import { SPRINT_BOARD_QUERY, SprintPage } from './pages/SprintPage';
 import { TaskEdits, TaskEditsContext } from './pages/task-edits';
+import { SyncContext, SyncController, useSync } from './sync';
 
 /**
  * 画面の枠(ヘッダーと左のメニュー)と画面の切り替え(ADR-0014)。
@@ -15,6 +16,12 @@ export function App() {
   const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } }));
   // タイトルとメモの書きかけと保存の列は画面の枠の側に持ち、画面を移っても消さない(計画 task-text-autosave の D4、D5)
   const [edits] = useState(() => new TaskEdits(queryClient, () => void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY })));
+  // 外の変更の取り込み。どの画面でも間隔ごとに取り込む(計画 external-changes-sync の D10)
+  const [sync] = useState(() => new SyncController(queryClient));
+  useEffect(() => {
+    sync.start();
+    return () => sync.dispose();
+  }, [sync]);
   useEffect(() => {
     // 書きかけか保存中の変更があれば、タブを閉じる・再読み込みするときに確認を出す(D5)
     const confirm = (event: BeforeUnloadEvent) => {
@@ -28,9 +35,11 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TaskEditsContext.Provider value={edits}>
-        <BrowserRouter>
-          <Shell />
-        </BrowserRouter>
+        <SyncContext.Provider value={sync}>
+          <BrowserRouter>
+            <Shell />
+          </BrowserRouter>
+        </SyncContext.Provider>
       </TaskEditsContext.Provider>
     </QueryClientProvider>
   );
@@ -44,6 +53,7 @@ function Shell() {
       <header className="app-header">
         <div className="app-title">バックログ</div>
         <div className="spacer" />
+        <SyncStatus />
         <MeAvatar />
       </header>
       <div className="app-body">
@@ -65,6 +75,36 @@ function Shell() {
           </Routes>
         </main>
       </div>
+    </div>
+  );
+}
+
+/** ヘッダーの「DevOps と同期済み」と「今すぐ同期」、取り込みの知らせ(計画 external-changes-sync) */
+function SyncStatus() {
+  const { view, syncNow } = useSync();
+  if (view.kind === 'hidden') return null;
+  return (
+    <div className="sync">
+      {view.error !== null ? (
+        <span className="sync-state is-error" role="alert">
+          {view.error}
+        </span>
+      ) : (
+        view.syncedAt !== null && (
+          <span className="sync-state">
+            <span className="dot" aria-hidden="true" />
+            <span>{`DevOps と同期済み ${view.syncedAt}`}</span>
+          </span>
+        )
+      )}
+      {view.notice !== null && (
+        <span className="sync-notice" role="status">
+          {view.notice}
+        </span>
+      )}
+      <button type="button" className="small" disabled={view.running} onClick={syncNow}>
+        今すぐ同期
+      </button>
     </div>
   );
 }
@@ -93,7 +133,10 @@ function MeAvatar() {
 function ConnectRoute() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const sync = useContext(SyncContext);
   const onSaved = () => {
+    // 接続先が変わると前の起点は意味が無いので、起点なしから取り込み直す(計画 external-changes-sync の D10)
+    sync?.restart();
     queryClient.removeQueries({ queryKey: SPRINT_BOARD_QUERY });
     // ヘッダーは付いたままなので、前の値を捨てて取り直す(計画 header-me の D4)
     void queryClient.resetQueries({ queryKey: ME_QUERY });
