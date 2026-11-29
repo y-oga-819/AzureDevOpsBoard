@@ -41,9 +41,17 @@ export class Task {
     return this.with({ title });
   }
 
-  /** 担当は自分にするか外すかだけ。他人への割り当ては権限外(docs/design/screens.md) */
+  /** 担当が自分か。DevOps の利用者を一意に表す id で比べ、表示名では比べない(計画 task-assignee) */
+  isAssignedTo(me: Person): boolean {
+    return this.fields.assignedTo !== null && this.fields.assignedTo.id === me.id;
+  }
+
+  /**
+   * 担当は自分にするか外すかだけ。他人への割り当ては権限外(docs/design/screens.md)。
+   * 既に自分なら何も変えない(表示名の違いだけで、DevOps に担当を書き直さないため)
+   */
   assignToMe(me: Person): Task {
-    return this.with({ assignedTo: me });
+    return this.isAssignedTo(me) ? this : this.with({ assignedTo: me });
   }
 
   unassign(): Task {

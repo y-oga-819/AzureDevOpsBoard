@@ -64,6 +64,12 @@ export function createMockDataSource({ seed, now }: MockDataSourceOptions): Data
           parkedTasks: clone(all.filter((t) => t.parentId === null && t.iterationPath === seed.rootPath)),
         };
       },
+      getTask: async (id) => {
+        const task = tasks.get(id);
+        if (task === undefined) return null;
+        const parent = task.parentId === null ? undefined : pbis.get(task.parentId);
+        return { task: structuredClone(task), parent: parent === undefined ? null : structuredClone(parent) };
+      },
       listChildTasks: async (pbiId) => clone([...tasks.values()].filter((t) => t.parentId === pbiId)),
       listChangedSince: async (since) => {
         const after = (item: { changedAt: string }) => new Date(item.changedAt).getTime() > since.getTime();
