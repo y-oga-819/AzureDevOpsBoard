@@ -45,6 +45,8 @@ export interface TaskDetail {
   parent: { id: number; title: string | null } | null;
   /** メモ。テキストとして出し、HTML として出さない */
   memo: string;
+  /** 最後に変えた人の表示名(読めなければ null)と、それが自分か(サーバーが決める)と、時刻(ISO 8601) */
+  lastChange: { by: string | null; byMe: boolean; at: string };
 }
 
 export type TaskDetailView = { kind: 'found'; task: TaskDetail } | { kind: 'notFound' } | { kind: 'notConfigured' };

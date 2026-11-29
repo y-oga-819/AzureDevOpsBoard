@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ApiFailure, type Failure } from '../api/connection';
 import type { TaskState } from '../api/sprint-board';
 import {
@@ -10,6 +10,7 @@ import {
   type TaskDetail as Detail,
   type TaskDetailView,
 } from '../api/tasks';
+import { changeMessage, externalChange, type ExternalChange } from './external-change';
 import { failureMessage, saveFailureMessage } from './load-failure';
 import { TASK_DETAIL_QUERY, useTaskEdits, type ConflictChoice, type TextField } from './task-edits';
 
@@ -22,6 +23,9 @@ type SaveResult =
   | { kind: 'conflict'; what: string }
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
+
+/** 詳細の読み取りに、開いている間の読み直しで分かった他の人の変更を付けたもの(計画 external-change-notice) */
+type Loaded = TaskDetailView & { change?: ExternalChange };
 
 /** 画面で見た担当。他の人は表示名で送る(計画 conflict-resolution) */
 const seenAssignee = (task: Detail): SeenAssignee =>
@@ -45,7 +49,26 @@ export function TaskDetail({ id, onClose, onSaved }: { id: number; onClose: () =
 function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void; onSaved: () => void }) {
   const queryClient = useQueryClient();
   const queryKey = [...TASK_DETAIL_QUERY, id];
-  const query = useQuery({ queryKey, queryFn: () => fetchTaskDetail(id) });
+  /** 開いたあとの最初の読み取りが終わったか。開いたとき(開き直しも)の読み取りでは、外部で更新を知らせない(計画 external-change-notice) */
+  const opened = useRef(false);
+  const query = useQuery<Loaded>({
+    queryKey,
+    queryFn: async () => {
+      const next = await fetchTaskDetail(id);
+      // 比べるのは届いた時点の表示。読んでいる間に入れた自分の保存の結果を、他の人の変更と取り違えないため
+      const shown = queryClient.getQueryData<Loaded>(queryKey);
+      if (!opened.current || shown?.kind !== 'found' || next.kind !== 'found') return next;
+      const change = externalChange(shown.task, next.task);
+      return change === null ? next : { ...next, change };
+    },
+  });
+  useEffect(() => {
+    if (query.isFetchedAfterMount) opened.current = true;
+  }, [query.isFetchedAfterMount]);
+  // 外部で更新のお知らせ。詳細を閉じるか、他の人の次の変更まで残す。開いたときに読み取りに付いていたものは出さない
+  const incoming = query.data?.kind === 'found' ? (query.data.change ?? null) : null;
+  const [external, setExternal] = useState<{ seen: ExternalChange | null; shown: ExternalChange | null }>({ seen: incoming, shown: null });
+  if (incoming !== external.seen) setExternal({ seen: incoming, shown: incoming ?? external.shown });
   const edits = useTaskEdits();
   const text = edits.of(id);
   const [saving, setSaving] = useState(false);
@@ -140,6 +163,18 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
     );
   };
   const message = notice ?? text.error ?? edits.conflictMessage(id);
+  const externalMessage =
+    external.shown === null
+      ? null
+      : changeMessage(external.shown, (field) =>
+          field === 'title' || field === 'memo'
+            ? text.conflicts[field] !== undefined
+              ? 'panel'
+              : text.drafts[field] !== undefined
+                ? 'draft'
+                : 'applied'
+            : 'applied',
+        );
   return (
     <>
       <div className="drawer-head">
@@ -157,6 +192,13 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
           ×
         </button>
       </div>
+
+      {found !== null && externalMessage !== null && (
+        <div className="notice is-info external-change" role="status">
+          <b>外部で更新</b>
+          <span>{externalMessage}</span>
+        </div>
+      )}
 
       {message !== null && (
         <div className="notice is-error" role="alert">
