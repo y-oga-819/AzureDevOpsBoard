@@ -38,7 +38,13 @@ export interface BacklogRow {
   newTaskSprint: { id: string; name: string } | null;
 }
 
-export type Backlog = { kind: 'found'; pbis: BacklogRow[] } | { kind: 'notConfigured' };
+/** タスク置き場のタスク(親の PBI が無く、スプリントにも入っていない、未完了のタスク。計画 task-parking) */
+export interface ParkedTask {
+  id: number;
+  title: string;
+}
+
+export type Backlog = { kind: 'found'; pbis: BacklogRow[]; parked: ParkedTask[] } | { kind: 'notConfigured' };
 
 /** バックログの一覧を読む。失敗したら、理由を持った ApiFailure を throw する */
 export async function fetchBacklog(): Promise<Backlog> {
