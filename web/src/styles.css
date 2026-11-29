@@ -926,6 +926,173 @@ select {
   background: var(--primary-soft);
   color: var(--primary);
 }
+/* バックログ画面の一覧(計画 backlog-list。画面イメージのバックログ画面) */
+.backlog {
+  max-width: 1240px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.backlog h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+}
+.backlog-table {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.backlog-columns,
+.backlog-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+}
+.backlog-columns {
+  padding: 8px 14px;
+  background: #fafaf8;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--sub);
+}
+.backlog-list,
+.backlog-tasks ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.backlog-item {
+  border-bottom: 1px solid #f0f0ec;
+}
+.backlog-item:last-child {
+  border-bottom: 0;
+}
+.backlog .col-toggle {
+  width: 24px;
+  flex-shrink: 0;
+}
+.backlog .col-rank {
+  width: 24px;
+  flex-shrink: 0;
+  color: var(--sub);
+  font-size: 13px;
+}
+.backlog .col-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.backlog .col-state {
+  width: 84px;
+  flex-shrink: 0;
+}
+.backlog .col-sprints {
+  width: 110px;
+  flex-shrink: 0;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--disabled);
+}
+.row-toggle {
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  font-size: 11px;
+  padding: 0;
+  cursor: pointer;
+}
+.pbi-title {
+  font-weight: 500;
+}
+.pbi-count {
+  font-size: 12px;
+  color: var(--disabled);
+}
+.pbi-state {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid transparent;
+}
+.pbi-state.is-new {
+  background: var(--surface);
+  color: var(--sub);
+  border-color: #c9cbcf;
+}
+.pbi-state.is-approved {
+  background: #efefec;
+  color: #3a3d42;
+}
+.pbi-state.is-committed {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.pbi-state.is-done {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.sprint-badge {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--line);
+  color: #3a3d42;
+  white-space: nowrap;
+}
+.sprint-badge.is-planning {
+  background: var(--primary);
+  color: #ffffff;
+}
+.backlog-tasks {
+  background: #fbfbf9;
+  border-top: 1px solid #f0f0ec;
+}
+.backlog-task,
+.backlog-tasks-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px 7px 82px;
+  font-size: 13px;
+}
+.backlog-task + .backlog-task {
+  border-top: 1px solid #f0f0ec;
+}
+.backlog-tasks-empty {
+  color: var(--sub);
+}
+.backlog-task .state {
+  font-size: 11px;
+}
+.backlog-task-title {
+  flex: 1;
+  min-width: 0;
+}
+.backlog-task-sprint {
+  width: 110px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--sub);
+}
+.backlog-task-sprint.is-planning {
+  color: var(--primary);
+  font-weight: 600;
+}
 /* リストの「＋ タスクを追加」(画面イメージのスプリント画面・リスト。計画 task-create) */
 .add-task {
   border-top: 1px solid #f0f0ec;

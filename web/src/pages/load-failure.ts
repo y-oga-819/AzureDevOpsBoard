@@ -1,7 +1,7 @@
 import type { Failure } from '../api/connection';
 
-/** 読み込めなかった理由ごとの案内。文言は接続設定の画面にそろえる(計画の D16) */
-export function failureMessage(failure: Failure): string {
+/** 読み込めなかった理由ごとの案内。文言は接続設定の画面にそろえる(計画の D16)。screen は読み込めなかった画面の名前 */
+export function failureMessage(failure: Failure, screen = 'スプリント画面'): string {
   switch (failure.kind) {
     case 'signInRequired':
       return 'ログインが必要か、この組織に参加していません。接続設定でログインの状態を確かめてください';
@@ -17,11 +17,14 @@ export function failureMessage(failure: Failure): string {
       return 'アプリが再起動されました。画面を開き直してください';
     case 'targetNotFound':
       return '接続先のチームが見つからないか、見る権限がありません。接続設定を確かめてください';
+    case 'notImplemented':
+      // バックログ画面は DevOps 版の読み取りがまだ無い(計画 backlog-list)
+      if (screen !== 'スプリント画面') return `この接続では、まだ${screen}を使えません(DevOps 版は準備中です)`;
+      return `${screen}を読み込めませんでした。画面を開き直してください`;
     case 'invalidOrganizationUrl':
     case 'invalidSettings':
-    case 'notImplemented':
     case 'failed':
-      return 'スプリント画面を読み込めませんでした。画面を開き直してください';
+      return `${screen}を読み込めませんでした。画面を開き直してください`;
   }
 }
 

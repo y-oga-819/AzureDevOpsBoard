@@ -1,0 +1,179 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ConnectionSettings } from '../../src/domain/connection/settings.js';
+import { createApp } from '../../src/http/app.js';
+import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
+import type { DataSource } from '../../src/ports/data-source.js';
+import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
+import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
+import { sampleSeed } from '../../src/ports/mock/sample-seed.js';
+import { FakeAz } from '../support/fake-az.js';
+import { startFakeDevOps } from '../support/fake-devops.js';
+import { must } from '../support/must.js';
+import { PROJECT, TEAM_A, connectionSeed, signedIn } from '../support/connection-seed.js';
+
+const PORT = 4870;
+const TOKEN = 'test-session-token';
+const TODAY = '2026-11-27';
+const staticRoot = mkdtempSync(join(tmpdir(), 'board-web-'));
+writeFileSync(join(staticRoot, 'index.html'), '<!doctype html><title>バックログ</title>');
+const headers = { host: `127.0.0.1:${PORT}`, cookie: `board_session=${TOKEN}` };
+const チームAの設定: ConnectionSettings = { organization: 'my-org', project: PROJECT, team: TEAM_A, pollIntervalSeconds: 30 };
+const ルート = 'スクラムアプリ';
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+const mockData = () => createMockDataSource({ seed: sampleSeed(TODAY), now: () => new Date('2026-11-27T01:00:00.000Z') });
+
+/** バックログの API を呼ぶ */
+async function バックログを読む(data: DataSource, settings: ConnectionSettings | null = チームAの設定) {
+  const app = createApp({
+    port: PORT,
+    sessionToken: TOKEN,
+    staticRoot,
+    dataSource: 'mock',
+    data,
+    connection: createMockConnection(connectionSeed()),
+    settings: createMemorySettingsStore(settings),
+    today: () => TODAY,
+    log: () => {},
+  });
+  const res = await app.request('/api/backlog', { headers });
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+type Row = {
+  id: number;
+  title: string;
+  rank: number;
+  state: string;
+  doneCount: number;
+  totalCount: number;
+  sprints: { label: string; name: string; isPlanning: boolean }[];
+  tasks: { id: number; title: string; state: string; sprint: { name: string; isPlanning: boolean } | null }[];
+};
+const 行 = (body: Record<string, unknown>) => body.pbis as Row[];
+
+const PBI = async (data: DataSource, id: number) => {
+  const pbi = must(await data.pbis.get(id));
+  return { rev: pbi.rev, state: pbi.fields.state, iterationPath: pbi.fields.iterationPath };
+};
+/** PBI の保存を数える */
+const 保存を数える = (data: DataSource) => {
+  const saved: number[] = [];
+  const wrapped: DataSource = {
+    ...data,
+    pbis: {
+      ...data.pbis,
+      save: async (pbi) => {
+        saved.push(pbi.id);
+        return data.pbis.save(pbi);
+      },
+    },
+  };
+  return { data: wrapped, saved };
+};
+/** 他の人が DevOps の画面でタスクの状態を変えた(PBI は書き戻されていない) */
+const 他の人が状態を変える = async (data: DataSource, id: number, state: 'todo' | 'inProgress' | 'done') => {
+  await data.tasks.save(must(await data.tasks.get(id)).changeState(state));
+};
+
+describe('バックログの API', () => {
+  it('BACKLOG-API-1 モック版で、未完了・未取り下げの PBI を優先順に、状態、件数、バッジ、タスクとともに返す', async () => {
+    // why: バックログ画面の行と展開した中身を、画面が計算し直さずに出せるようにするため(状態、件数、どのスプリントか、計画するスプリントか はサーバーが決める)
+    const { status, body } = await バックログを読む(mockData());
+    const rows = 行(body);
+    expect({
+      status,
+      kind: body.kind,
+      一覧: rows.map((r) => [
+        r.rank,
+        r.id,
+        r.state,
+        `${r.doneCount}/${r.totalCount}`,
+        r.sprints.map((b) => `${b.label}${b.isPlanning ? '*' : ''}`),
+      ]),
+      '#122': rows.find((r) => r.id === 122),
+    }).toEqual({
+      status: 200,
+      kind: 'found',
+      一覧: [
+        [1, 121, 'committed', '2/4', ['12*']],
+        [2, 122, 'committed', '0/3', ['12*']],
+        [3, 123, 'new', '0/1', ['12*']],
+        [4, 126, 'new', '0/0', []],
+        [5, 124, 'approved', '0/3', []],
+        [6, 125, 'approved', '0/2', []],
+        [7, 127, 'new', '0/0', []],
+        [8, 128, 'new', '0/0', []],
+      ],
+      '#122': {
+        id: 122,
+        title: '案件一覧を表示できる',
+        rank: 2,
+        state: 'committed',
+        doneCount: 0,
+        totalCount: 3,
+        sprints: [{ label: '12', name: 'スプリント 12', isPlanning: true }],
+        tasks: [
+          { id: 135, title: '一覧APIをWIQLで実装', state: 'inProgress', sprint: { name: 'スプリント 12', isPlanning: true } },
+          { id: 136, title: '一覧画面のテーブル', state: 'todo', sprint: { name: 'スプリント 12', isPlanning: true } },
+          { id: 137, title: '並べ替えAPIの呼び出し', state: 'todo', sprint: { name: 'スプリント 12', isPlanning: true } },
+        ],
+      },
+    });
+  });
+
+  it('BACKLOG-API-2 保存されている状態が計算した値と違っても、一覧は計算した状態を返し、DevOps には書き込まない', async () => {
+    // why: DevOps の画面でタスクを動かして保存された状態がずれていても、一覧ではタスクの進み具合のとおりに見せるため。読むだけの画面からは書き込まない(2026-11-29 Yuki が決めた。計画の Q1)
+    const base = mockData();
+    await 他の人が状態を変える(base, 160, 'done');
+    await 他の人が状態を変える(base, 161, 'done');
+    const { data, saved } = 保存を数える(base);
+    const { body } = await バックログを読む(data);
+    expect({
+      '#125 の行': 行(body).find((r) => r.id === 125)?.state,
+      保存した: saved,
+      '#125': await PBI(base, 125),
+    }).toEqual({
+      '#125 の行': 'done',
+      保存した: [],
+      '#125': { rev: 1, state: 'approved', iterationPath: ルート },
+    });
+  });
+
+  it('BACKLOG-API-3 接続設定が無ければ、接続設定が無いと返す', async () => {
+    // why: 初めて起動した人を、エラーではなく接続設定の画面へ案内するため(スプリント画面と同じ)
+    const { status, body } = await バックログを読む(mockData(), null);
+    expect({ status, body }).toEqual({ status: 200, body: { kind: 'notConfigured' } });
+  });
+
+  it('BACKLOG-API-4 rev と利用者の ID を応答に出さない', async () => {
+    // why: この画面は何も保存しないので送り返す値が要らず、利用者に内部の仕組みを見せないため(CLAUDE.md)
+    const { body } = await バックログを読む(mockData());
+    const text = JSON.stringify(body);
+    expect({ rev: text.includes('"rev"'), 利用者の_ID: /"dev[12]"|assignedTo/.test(text) }).toEqual({ rev: false, 利用者の_ID: false });
+  });
+
+  it('BACKLOG-API-5 DevOps 版では、準備中と返す', async () => {
+    // why: DevOps 版の読み取りはまだ作っていないので、画面が「準備中」と案内できるようにするため(DevOps 版の読み書きのストーリーで作る)
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
+    const az = new FakeAz();
+    az.set('ok', [signedIn]);
+    cleanups.push(
+      () => devops.close(),
+      () => az.restore(),
+    );
+    const data = createAdoDataSource({
+      settings: createMemorySettingsStore(チームAの設定),
+      organizationBaseUrl: devops.organizationBaseUrl,
+    });
+    const { status, body } = await バックログを読む(data);
+    expect({ status, body }).toEqual({ status: 501, body: { error: 'notImplemented' } });
+  });
+});

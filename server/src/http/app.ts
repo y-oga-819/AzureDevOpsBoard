@@ -5,6 +5,7 @@ import { Hono, type Context } from 'hono';
 import { setCookie } from 'hono/cookie';
 import type { ConnectionPort, SettingsStore } from '../ports/connection.js';
 import type { DataSource as DataSourcePort } from '../ports/data-source.js';
+import { backlogRoutes } from './backlog-routes.js';
 import { connectionRoutes } from './connection-routes.js';
 import { errorResponse } from './errors.js';
 import { meRoutes } from './me-routes.js';
@@ -55,6 +56,7 @@ export function createApp(options: AppOptions): Hono {
   // どの API から保存しても、このアプリで保存した版を覚える(計画 external-changes-sync の D2)
   const { data, ownSaves } = recordOwnSaves(options.data);
   api.route('/sprint-board', sprintBoardRoutes(data, options.settings, today));
+  api.route('/backlog', backlogRoutes(data, options.settings, today));
   api.route('/me', meRoutes(data, options.settings));
   const log = options.log ?? ((line: string) => console.error(line));
   api.route('/tasks', taskRoutes(data, options.settings, log));
