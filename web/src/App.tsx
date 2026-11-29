@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tan
 import { useContext, useEffect, useState } from 'react';
 import { BrowserRouter, NavLink, Route, Routes, useNavigate } from 'react-router';
 import { fetchMe, initials } from './api/me';
+import { BACKLOG_QUERY, BacklogPage } from './pages/BacklogPage';
 import { ConnectPage } from './pages/ConnectPage';
 import { SPRINT_BOARD_QUERY, SprintPage } from './pages/SprintPage';
 import { TaskEdits, TaskEditsContext } from './pages/task-edits';
@@ -9,7 +10,7 @@ import { SyncContext, SyncController, useSync } from './sync';
 
 /**
  * 画面の枠(ヘッダーと左のメニュー)と画面の切り替え(ADR-0014)。
- * `/` はスプリント画面、`/connect` は接続設定。知らないパスはスプリント画面を出す(計画 sprint-board の D18)。
+ * `/` はスプリント画面、`/backlog` はバックログ画面、`/connect` は接続設定。知らないパスはスプリント画面を出す(計画 sprint-board の D18)。
  */
 export function App() {
   // DevOps への呼び出しを増やさないよう、ウィンドウに戻ったときの取り直しと、失敗したときのやり直しは切る(計画の D10)
@@ -61,9 +62,9 @@ function Shell() {
           <NavLink className={navClass} to="/" end>
             スプリント
           </NavLink>
-          <span className="nav-item" aria-disabled="true">
+          <NavLink className={navClass} to="/backlog">
             バックログ
-          </span>
+          </NavLink>
           <NavLink className={navClass} to="/connect">
             接続設定
           </NavLink>
@@ -71,6 +72,7 @@ function Shell() {
         <main className="app-main">
           <Routes>
             <Route path="/connect" element={<ConnectRoute />} />
+            <Route path="/backlog" element={<BacklogPage />} />
             <Route path="*" element={<SprintPage />} />
           </Routes>
         </main>
@@ -138,6 +140,7 @@ function ConnectRoute() {
     // 接続先が変わると前の起点は意味が無いので、起点なしから取り込み直す(計画 external-changes-sync の D10)
     sync?.restart();
     queryClient.removeQueries({ queryKey: SPRINT_BOARD_QUERY });
+    queryClient.removeQueries({ queryKey: BACKLOG_QUERY });
     // ヘッダーは付いたままなので、前の値を捨てて取り直す(計画 header-me の D4)
     void queryClient.resetQueries({ queryKey: ME_QUERY });
     void navigate('/');
