@@ -1,4 +1,4 @@
-import type { Backlog, BacklogRow, BacklogTask } from '../../src/api/backlog';
+import type { Backlog, BacklogRow, BacklogTask, ParkedTask } from '../../src/api/backlog';
 
 /**
  * バックログの API の応答(GET /api/backlog)。モック版のサンプルデータ(今日はスプリント 12 の中)と同じ 1 組のデータ。
@@ -50,4 +50,15 @@ export const backlogRows = (): BacklogRow[] => [
   row(4, 127, 'ログアウトできる', 'new', []),
 ];
 
-export const backlog = (pbis: BacklogRow[] = backlogRows()): Backlog => ({ kind: 'found', pbis });
+/** タスク置き場(親の PBI が無く、スプリントにも入っていないタスク) */
+export const parkedTasks = (): ParkedTask[] => [
+  { id: 170, title: 'READMEのセットアップ手順を直す' },
+  { id: 171, title: '開発用の証明書を更新する' },
+  { id: 172, title: 'Lintのルールを見直す' },
+];
+
+export const backlog = (pbis: BacklogRow[] = backlogRows(), parked: ParkedTask[] = parkedTasks()): Backlog => ({
+  kind: 'found',
+  pbis,
+  parked,
+});

@@ -45,6 +45,19 @@ describe('保存するのは変えた項目だけ', () => {
       今の値: 'ACSの署名を検証する',
     });
   });
+
+  it('WORK-ITEM-CHANGE-5 親を付けてスプリントに入れたら、親とスプリントだけが変えた項目になる', () => {
+    // why: タスク置き場のタスクを PBI へ移すときに、他の人が変えたかもしれないタイトルや担当を上書きしないため(計画 task-parking)
+    const 置き場のタスク = Task.fromDto({ ...読んだタスク, parentId: null, iterationPath: 'スクラムアプリ' });
+    const task = 置き場のタスク.attachTo(125).moveToIteration('スクラムアプリ\\スプリント 12');
+    expect(task.changedFields()).toEqual({ parentId: 125, iterationPath: 'スクラムアプリ\\スプリント 12' });
+  });
+
+  it('WORK-ITEM-CHANGE-6 取り下げたら、状態だけが変えた項目になる', () => {
+    // why: 取り下げは DevOps の状態(Removed)だけを書き、他の項目は残して DevOps の画面で戻せるようにするため(計画 task-parking)
+    const task = Task.fromDto(読んだタスク).remove();
+    expect(task.changedFields()).toEqual({ state: 'removed' });
+  });
 });
 
 describe('担当が自分か', () => {
