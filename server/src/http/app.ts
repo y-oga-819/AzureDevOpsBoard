@@ -7,6 +7,7 @@ import type { ConnectionPort, SettingsStore } from '../ports/connection.js';
 import type { DataSource as DataSourcePort } from '../ports/data-source.js';
 import { connectionRoutes } from './connection-routes.js';
 import { errorResponse } from './errors.js';
+import { meRoutes } from './me-routes.js';
 import { sprintBoardRoutes } from './sprint-board-routes.js';
 import { hostOriginGuard, SESSION_COOKIE, sessionGuard, type GuardOptions } from './guard.js';
 
@@ -47,6 +48,7 @@ export function createApp(options: AppOptions): Hono {
   api.route('/connection', connectionRoutes(options.connection, options.settings));
   const today = options.today ?? (() => new Date().toLocaleDateString('sv-SE'));
   api.route('/sprint-board', sprintBoardRoutes(options.data, options.settings, today));
+  api.route('/me', meRoutes(options.data, options.settings));
   const log = options.log ?? ((line: string) => console.error(line));
   api.onError((err, c) => errorResponse(err, c, log));
   api.all('*', (c) => c.json({ error: 'not_found' }, 404));
