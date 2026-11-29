@@ -39,7 +39,7 @@ export interface BoardQuery {
   /**
    * タスク 1 件と、その親の PBI と、最後に変えた人(DevOps の System.ChangedBy)。タスクが無ければ null、親が無いか読めなければ parent は null。
    * タスク詳細に使う(計画 task-assignee、external-change-notice)。最後に変えた人は表示にだけ使うので、集約には持たせない。
-   * 取り下げたタスクの扱いは、DevOps 版を作るときに tasks.get と合わせて決める
+   * 取り下げたタスクは null を返す(ほかの読み取りと同じ。計画 task-parking)。書く側の tasks.get は、取り下げたかを確かめるために取り下げたタスクも返す
    */
   getTask(id: number): Promise<{ task: TaskDto; parent: PbiDto | null; changedBy: Person | null } | null>;
   /** 指定した時刻より後に変わった作業項目(同じ時刻は含めない) */

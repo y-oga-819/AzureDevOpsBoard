@@ -17,7 +17,7 @@ export interface AdoDataSourceOptions {
 
 /** 作業項目のまとめての取得の 1 回の上限 */
 const BATCH_SIZE = 200;
-const TASK_STATES: Record<string, TaskState> = { 'To Do': 'todo', 'In Progress': 'inProgress', Done: 'done' };
+const TASK_STATES: Record<string, TaskState> = { 'To Do': 'todo', 'In Progress': 'inProgress', Done: 'done', Removed: 'removed' };
 const PBI_STATES: Record<string, PbiState> = { New: 'new', Approved: 'approved', Committed: 'committed', Done: 'done', Removed: 'removed' };
 const WEEKDAYS: readonly Weekday[] = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const PARENT_FIELDS = [
