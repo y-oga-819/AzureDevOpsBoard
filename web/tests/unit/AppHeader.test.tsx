@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { App } from '../../src/App';
-import { TEAM_B, signedInRoutes, stubApi, type Route } from '../support/fake-api';
+import { TEAM_B, signedInRoutes, stubApi, type ApiResponse, type Route } from '../support/fake-api';
 import { sprintBoard } from '../support/sprint-board';
 
 /** そのパスで画面を開く。自分の API の応答は me */
@@ -10,7 +10,7 @@ const 開く = (me: Route, routes: Record<string, Route> = {}, path = '/') => {
   window.history.pushState({}, '', path);
   render(<App />);
 };
-const 自分 = (displayName: string): Route => ({ status: 200, body: { kind: 'found', displayName } });
+const 自分 = (displayName: string): ApiResponse => ({ status: 200, body: { kind: 'found', displayName } });
 const ヘッダー = () => screen.getByRole('banner');
 
 describe('ヘッダーに自分を出す', () => {
@@ -18,11 +18,18 @@ describe('ヘッダーに自分を出す', () => {
     // why: どの人として DevOps に入っているかを、どの画面でもすぐ確かめられるようにするため
     開く(自分('dev1'));
     const avatar = await within(ヘッダー()).findByRole('img', { name: 'ログイン中: dev1' });
-    expect({ 頭文字: avatar.textContent, 重ねたときの名前: avatar.getAttribute('title') }).toEqual({ 頭文字: 'de', 重ねたときの名前: 'dev1' });
+    expect({ 頭文字: avatar.textContent, 重ねたときの名前: avatar.getAttribute('title') }).toEqual({
+      頭文字: 'de',
+      重ねたときの名前: 'dev1',
+    });
   });
 
   it.each([
-    { id: 'APP-HEADER-2 2 語以上の名前は最初の 2 語の先頭の文字を出す(前後や続いた空白は無視する)', 表示名: ' Yuki  Ogasawara Jr ', 頭文字: 'YO' },
+    {
+      id: 'APP-HEADER-2 2 語以上の名前は最初の 2 語の先頭の文字を出す(前後や続いた空白は無視する)',
+      表示名: ' Yuki  Ogasawara Jr ',
+      頭文字: 'YO',
+    },
     { id: 'APP-HEADER-3 1 語の名前は先頭の 2 文字を出す', 表示名: 'dev1', 頭文字: 'de' },
     { id: 'APP-HEADER-4 日本語で空白のある名前は最初の 2 語の先頭の文字を出す', 表示名: '小笠原 悠樹', 頭文字: '小悠' },
     { id: 'APP-HEADER-5 日本語で空白の無い名前は先頭の 2 文字を出す', 表示名: '小笠原悠樹', 頭文字: '小笠' },
@@ -45,8 +52,8 @@ describe('ヘッダーに自分を出す', () => {
   });
 
   it.each([
-    { id: 'APP-HEADER-11 表示名が空か空白だけなら、アバターを出さない(空)', 表示名: '' },
-    { id: 'APP-HEADER-11 表示名が空か空白だけなら、アバターを出さない(空白だけ)', 表示名: ' \u3000' },
+    { id: 'APP-HEADER-11 表示名が空なら、アバターを出さない', 表示名: '' },
+    { id: 'APP-HEADER-13 表示名が空白だけなら、アバターを出さない', 表示名: ' \u3000' },
   ])('$id', async ({ 表示名 }) => {
     // why: 中身の無い丸を出しても、誰として入っているかが分からないため
     開く(自分(表示名));

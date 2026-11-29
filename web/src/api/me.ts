@@ -20,8 +20,13 @@ export async function fetchMe(): Promise<Me> {
  * 空白で区切った 2 語以上なら最初の 2 語の先頭の文字、1 語なら先頭の 2 文字。大文字・小文字は変えない。
  */
 export function initials(displayName: string): string {
-  const words = displayName.trim().split(/\s+/u).filter((w) => w !== '');
+  const words = displayName
+    .trim()
+    .split(/\s+/u)
+    .filter((w) => w !== '');
   const first = (word: string) => Array.from(word)[0] ?? '';
   if (words.length >= 2) return words.slice(0, 2).map(first).join('');
-  return Array.from(words[0] ?? '').slice(0, 2).join('');
+  return Array.from(words[0] ?? '')
+    .slice(0, 2)
+    .join('');
 }

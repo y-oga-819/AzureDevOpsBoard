@@ -59,7 +59,10 @@ describe('自分の API', () => {
       () => devops.close(),
       () => az.restore(),
     );
-    const data = createAdoDataSource({ settings: createMemorySettingsStore(チームAの設定), organizationBaseUrl: devops.organizationBaseUrl });
+    const data = createAdoDataSource({
+      settings: createMemorySettingsStore(チームAの設定),
+      organizationBaseUrl: devops.organizationBaseUrl,
+    });
     expect(await getMe(data)).toEqual({ status: 200, body: { kind: 'found', displayName: 'dev1' } });
   });
 
