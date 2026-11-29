@@ -7,6 +7,7 @@ import type { DataSource } from '../ports/data-source.js';
 export function backlogRoutes(data: DataSource, settings: SettingsStore, today: () => string): Hono {
   const service = createBacklogService(data, settings);
   const routes = new Hono();
-  routes.get('/', async (c) => c.json(await service.getBacklog(today())));
+  // sprint は計画のペインで選んだスプリント。選べるスプリントに無ければ既定で返す(計画 sprint-planning-tab)
+  routes.get('/', async (c) => c.json(await service.getBacklog(today(), c.req.query('sprint') ?? null)));
   return routes;
 }

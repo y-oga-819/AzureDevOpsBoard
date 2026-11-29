@@ -59,7 +59,7 @@ export type ChangeAssigneeResult =
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+export async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, { credentials: 'same-origin', ...init });

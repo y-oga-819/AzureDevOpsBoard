@@ -1437,3 +1437,169 @@ select {
 .parking-add .add-task.is-inline .add-task-input {
   max-width: 460px;
 }
+
+/* 右のペインのタブとスプリント計画(計画 sprint-planning-tab。画面イメージのバックログ画面のスプリント計画タブ) */
+.pane-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.pane-tabs [role='tab'] {
+  margin-bottom: -1px;
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--sub);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pane-tabs [role='tab'][aria-selected='true'] {
+  border-bottom-color: var(--primary);
+  color: var(--primary);
+}
+.plan-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.plan-sprint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.plan-sprint label {
+  font-size: 12px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+.plan-sprint select {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-family: inherit;
+}
+.plan-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.plan-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #fafaf8;
+  border-bottom: 1px solid var(--line);
+}
+.plan-card-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.plan-card-title .link-button {
+  font-weight: 600;
+  text-align: left;
+}
+.plan-card-note {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--sub);
+}
+.plan-card-remove {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--sub);
+  cursor: pointer;
+}
+.plan-card-remove:disabled {
+  color: var(--disabled);
+  cursor: default;
+}
+.plan-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plan-task {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #f0f0ec;
+  font-size: 13px;
+  cursor: pointer;
+}
+.plan-task.is-locked {
+  cursor: default;
+}
+.plan-task-title {
+  flex: 1;
+  min-width: 0;
+}
+.plan-task-hint {
+  font-size: 11px;
+  color: var(--sub);
+}
+.plan-card-hint {
+  padding: 6px 12px;
+  font-size: 11px;
+  color: var(--sub);
+}
+.plan-drop {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px 12px;
+  border: 2px dashed #b9ccf5;
+  border-radius: 10px;
+  background: #f7f9fe;
+  color: var(--primary);
+  font-size: 13px;
+  text-align: center;
+}
+.plan-drop.is-dragging {
+  border-color: var(--primary);
+}
+.plan-drop.is-over {
+  background: var(--primary-soft);
+}
+.plan-drop-sub {
+  font-size: 12px;
+  color: var(--sub);
+}
+.plan-total {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  font-size: 13px;
+}
+.plan-total b {
+  font-size: 18px;
+}
+.plan-total-sub {
+  font-size: 12px;
+  color: var(--sub);
+}
+.plan-notes {
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--sub);
+}
+.backlog-row[draggable='true'] {
+  cursor: grab;
+}

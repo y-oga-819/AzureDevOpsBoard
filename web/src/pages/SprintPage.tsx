@@ -141,7 +141,7 @@ function SprintNav({
 }
 
 /** 11/25(水)。日付だけを扱うので UTC で曜日を出す */
-function shortDate(date: string): string {
+export function shortDate(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${WEEKDAYS[d.getUTCDay()] ?? ''})`;
 }

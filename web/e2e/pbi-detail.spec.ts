@@ -6,7 +6,7 @@ test.describe('バックログ画面で PBI を足して書き、取り下げる
     // 全部の spec が同じモック版サーバーを使うので、このテストで作った PBI だけを書き換えて取り下げる(他の spec が見る一覧を変えない)
     await page.goto('/backlog');
     await page.getByRole('button', { name: '＋ PBIを追加' }).click();
-    const pane = page.getByRole('complementary', { name: 'PBI の詳細' });
+    const pane = page.getByRole('tabpanel', { name: '詳細' });
     const input = pane.getByRole('textbox', { name: '新しい PBI のタイトル' });
     await input.fill('E2E で足した PBI');
     await input.press('Enter');
