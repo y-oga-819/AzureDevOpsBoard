@@ -1,0 +1,170 @@
+import {
+  planChange,
+  plannableSprints,
+  tasksToPlan,
+  teamTaskDrop,
+  type PlanChange,
+  type TeamTaskDrop,
+} from '../../domain/sprint/sprint-plan.js';
+import type { Task } from '../../domain/work-item/task.js';
+import type { SettingsStore } from '../../ports/connection.js';
+import { DataSourceError, type DataSource } from '../../ports/data-source.js';
+import { writeBackParent } from '../task/parent-write-back.js';
+
+/** まとめた保存の 1 件ずつの結果(計画 sprint-planning-tab の 3-2) */
+export type PlanResultKind = 'saved' | 'notFound' | 'done' | 'otherSprint' | 'inProgress' | 'busy';
+
+export type SaveChangesResult =
+  { kind: 'done'; results: { id: number; kind: PlanResultKind }[] } | { kind: 'sprintNotFound' } | { kind: 'notConfigured' };
+
+export type DropPbiResult =
+  /** added は入れた件数、skipped は最新で確かめて入れられなかった件数 */
+  { kind: 'saved'; added: number; skipped: number } | { kind: 'parentNotFound' } | { kind: 'sprintNotFound' } | { kind: 'notConfigured' };
+
+export type DropTeamTaskResult =
+  | { kind: 'saved' }
+  | { kind: 'notFound' }
+  | { kind: 'notTeamTask' }
+  | { kind: 'otherSprint'; sprintName: string }
+  | { kind: 'busy' }
+  | { kind: 'sprintNotFound' }
+  | { kind: 'notConfigured' };
+
+/** まとめた保存の 1 件の結果。チェックの保存の決まり(planChange)は notTeamTask を返さない */
+const resultKind = (outcome: Outcome | undefined): PlanResultKind =>
+  outcome === undefined ? 'busy' : outcome.kind === 'notTeamTask' ? 'notFound' : outcome.kind;
+
+/** 保存の直前に他の更新が入ったとき、読み直して決まりを当て直す回数(計画の D16) */
+const SAVE_ATTEMPTS = 2;
+
+type Decide = (latest: Task | null) => PlanChange | TeamTaskDrop;
+type Outcome = { kind: 'saved'; task: Task | null } | { kind: Exclude<(PlanChange | TeamTaskDrop)['kind'], 'move' | 'unchanged'> | 'busy' };
+
+/**
+ * 計画のペインのユースケース(計画 sprint-planning-tab)。動かすのはタスクの Iteration Path だけで、
+ * どれも保存の直前に読んだ最新のタスクに決まり(domain/sprint/sprint-plan.ts)を当てる。動かしたタスクの親の PBI は書き戻す
+ */
+export function createSprintPlanService(data: DataSource, settings: SettingsStore, today: () => string, log: (line: string) => void) {
+  const configured = async () => (await settings.load()).kind === 'saved';
+
+  /** 選べるスプリントから id で探す。受け取った id は一覧と照らし、見つけたスプリントのパスだけを使う(計画 sprint-navigation の D9) */
+  const findSprint = async (sprintId: string) => {
+    const { sprints, rootPath } = await data.query.listSprints();
+    const found = plannableSprints(sprints, today()).find((p) => p.sprint.id === sprintId);
+    return found === undefined ? null : { sprint: found.sprint, sprints, rootPath };
+  };
+
+  /**
+   * id ごとに最新を読み、decide が move を返したものをまとめて保存する。競合した分だけ読み直して decide からやり直す。
+   * 結果は ids の順に返す。保存できたタスクは task を持つ(何も変えなかったときは null)
+   */
+  const saveLatest = async (ids: readonly number[], decide: (id: number) => Decide): Promise<Map<number, Outcome>> => {
+    const outcomes = new Map<number, Outcome>();
+    let pending = [...ids];
+    for (let attempt = 0; attempt < SAVE_ATTEMPTS && pending.length > 0; attempt++) {
+      const latest = await Promise.all(pending.map((id) => data.tasks.get(id)));
+      const toSave: Task[] = [];
+      pending.forEach((id, i) => {
+        const task = latest[i] ?? null;
+        const change = decide(id)(task);
+        if (change.kind === 'move' && task !== null) toSave.push(task.moveToIteration(change.iterationPath));
+        else if (change.kind === 'unchanged') outcomes.set(id, { kind: 'saved', task: null });
+        else if (change.kind !== 'move') outcomes.set(id, { kind: change.kind });
+      });
+      const saved = toSave.length === 0 ? [] : await data.tasks.saveAll(toSave);
+      pending = [];
+      toSave.forEach((task, i) => {
+        const result = saved[i];
+        if (result?.kind === 'saved') outcomes.set(task.id, { kind: 'saved', task: result.value });
+        else if (result?.kind === 'notFound') outcomes.set(task.id, { kind: 'notFound' });
+        else pending.push(task.id);
+      });
+    }
+    for (const id of pending) outcomes.set(id, { kind: 'busy' });
+    return outcomes;
+  };
+
+  /** 動かしたタスクの親の PBI を、重ねずに 1 回ずつ書き戻す */
+  const writeBackParents = async (outcomes: Map<number, Outcome>) => {
+    const parents = new Set<number>();
+    for (const outcome of outcomes.values()) {
+      if (outcome.kind === 'saved' && outcome.task?.fields.parentId != null) parents.add(outcome.task.fields.parentId);
+    }
+    for (const parentId of parents) await writeBackParent(data, parentId, log);
+  };
+
+  /** 読んでいる途中で接続設定が消された(DevOps 版は要求のたびに接続設定を読む) */
+  const guard = async <R>(run: () => Promise<R>): Promise<R | { kind: 'notConfigured' }> => {
+    if (!(await configured())) return { kind: 'notConfigured' };
+    try {
+      return await run();
+    } catch (err) {
+      if (err instanceof DataSourceError && err.kind === 'notConfigured') return { kind: 'notConfigured' };
+      throw err;
+    }
+  };
+
+  return {
+    /** チェックの変更をまとめて保存する。planned はスプリントに入れるか */
+    saveChanges: (sprintId: string, changes: readonly { id: number; planned: boolean }[]): Promise<SaveChangesResult> =>
+      guard(async () => {
+        const found = await findSprint(sprintId);
+        if (found === null) return { kind: 'sprintNotFound' as const };
+        const planned = new Map(changes.map((c) => [c.id, c.planned]));
+        const outcomes = await saveLatest(
+          changes.map((c) => c.id),
+          (id) => (latest) => planChange(latest?.fields ?? null, planned.get(id) ?? false, found.sprint.path, found.rootPath),
+        );
+        await writeBackParents(outcomes);
+        return { kind: 'done' as const, results: changes.map((c) => ({ id: c.id, kind: resultKind(outcomes.get(c.id)) })) };
+      }),
+
+    /** PBI を計画に落とす。未完了でスプリント未設定の子タスクを全部入れる */
+    dropPbi: (sprintId: string, pbiId: number): Promise<DropPbiResult> =>
+      guard(async () => {
+        const found = await findSprint(sprintId);
+        if (found === null) return { kind: 'sprintNotFound' as const };
+        const pbi = await data.pbis.get(pbiId);
+        if (pbi === null || pbi.fields.state === 'done' || pbi.fields.state === 'removed') return { kind: 'parentNotFound' as const };
+        const ids = tasksToPlan(await data.query.listChildTasks(pbiId), found.rootPath).map((t) => t.id);
+        if (ids.length === 0) return { kind: 'saved' as const, added: 0, skipped: 0 };
+        const outcomes = await saveLatest(ids, () => (latest) => {
+          // 読んでから保存までに他の人が PBI から外したタスクは入れない
+          if (latest !== null && latest.fields.parentId !== pbiId) return { kind: 'otherSprint' };
+          return planChange(latest?.fields ?? null, true, found.sprint.path, found.rootPath);
+        });
+        await writeBackParent(data, pbiId, log);
+        const added = [...outcomes.values()].filter((o) => o.kind === 'saved' && o.task !== null).length;
+        return { kind: 'saved' as const, added, skipped: ids.length - added };
+      }),
+
+    /** チームタスクを計画に落とす。親の無いまま、スプリント未設定ならそのスプリントに入れる */
+    dropTeamTask: (sprintId: string, taskId: number): Promise<DropTeamTaskResult> =>
+      guard(async () => {
+        const found = await findSprint(sprintId);
+        if (found === null) return { kind: 'sprintNotFound' as const };
+        let otherSprintPath: string | null = null;
+        const outcomes = await saveLatest([taskId], () => (latest) => {
+          const drop = teamTaskDrop(latest?.fields ?? null, found.sprint.path, found.rootPath);
+          if (drop.kind === 'otherSprint') otherSprintPath = latest?.fields.iterationPath ?? null;
+          return drop;
+        });
+        const outcome = outcomes.get(taskId);
+        switch (outcome?.kind) {
+          case 'saved':
+            return { kind: 'saved' as const };
+          case 'otherSprint': {
+            const path = otherSprintPath ?? '';
+            const sprintName = found.sprints.find((s) => s.path === path)?.name ?? path.split('\\').at(-1) ?? path;
+            return { kind: 'otherSprint' as const, sprintName };
+          }
+          case 'notTeamTask':
+            return { kind: 'notTeamTask' as const };
+          case 'busy':
+            return { kind: 'busy' as const };
+          default:
+            return { kind: 'notFound' as const };
+        }
+      }),
+  };
+}
