@@ -393,7 +393,8 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
       {view === 'kanban' && (
         <div className="columns-head">
           {STATES.map((state) => (
-            <h3 key={state}>
+            <h3 key={state} className={`is-${state}`}>
+              <span className="dot" aria-hidden="true" />
               {STATE_LABELS[state]} <span className="count">{columnCount(state)}</span>
             </h3>
           ))}
@@ -426,7 +427,7 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
                     <ul
                       key={state}
                       aria-label={STATE_LABELS[state]}
-                      className={dragging?.laneKey === lane.key ? 'column is-drop-target' : 'column'}
+                      className={dragging?.laneKey === lane.key ? `column is-${state} is-drop-target` : `column is-${state}`}
                       onDragOver={(e) => {
                         // 落とせるのは同じレーンの列だけ(計画 task-state の D2)
                         if (dragging?.laneKey === lane.key) e.preventDefault();
