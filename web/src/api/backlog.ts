@@ -34,6 +34,8 @@ export interface BacklogRow {
   totalCount: number;
   sprints: SprintBadge[];
   tasks: BacklogTask[];
+  /** タスクを足したときに入るスプリント。null ならスプリント未設定。id は作る API に送り返すだけで、画面には出さない */
+  newTaskSprint: { id: string; name: string } | null;
 }
 
 export type Backlog = { kind: 'found'; pbis: BacklogRow[] } | { kind: 'notConfigured' };
