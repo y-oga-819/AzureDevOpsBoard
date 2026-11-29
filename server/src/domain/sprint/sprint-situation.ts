@@ -52,8 +52,12 @@ export function sprintSituation(sprints: readonly SprintDto[], today: string): S
   }
 
   // YYYY-MM-DD は文字列の順が日付の順になる。同じ日のものはどちらでもよい(計画の D3)
-  const next = dated.filter((s) => s.startDate > today).reduce<SprintSummary | null>((a, s) => (a === null || s.startDate < a.startDate ? s : a), null);
-  const last = dated.filter((s) => s.finishDate < today).reduce<SprintSummary | null>((a, s) => (a === null || s.finishDate > a.finishDate ? s : a), null);
+  const next = dated
+    .filter((s) => s.startDate > today)
+    .reduce<SprintSummary | null>((a, s) => (a === null || s.startDate < a.startDate ? s : a), null);
+  const last = dated
+    .filter((s) => s.finishDate < today)
+    .reduce<SprintSummary | null>((a, s) => (a === null || s.finishDate > a.finishDate ? s : a), null);
 
   // 次があれば、日付の無いスプリントより先に案内する(計画の D2)
   if (next !== null) return { kind: 'none', reason: last === null ? { kind: 'notStarted', next } : { kind: 'between', next } };
