@@ -67,12 +67,17 @@ const PBI = async (data: DataSource, id: number) => {
 /** バックログの一覧に出る PBI の番号(優先順) */
 const 一覧の番号 = async (data: DataSource) => (await data.query.listBacklog()).pbis.map((p) => p.id);
 /** 他の人が DevOps の画面で PBI を変えた */
-const 他の人が変える = async (data: DataSource, id: number, change: (p: NonNullable<Awaited<ReturnType<DataSource['pbis']['get']>>>) => typeof p) => {
+const 他の人が変える = async (
+  data: DataSource,
+  id: number,
+  change: (p: NonNullable<Awaited<ReturnType<DataSource['pbis']['get']>>>) => typeof p,
+) => {
   await data.pbis.save(change(must(await data.pbis.get(id))));
 };
 
 const 説明 = '顧客デモでは、ログイン直後にこの一覧を見せる。\n営業担当が自分の案件をすぐ探せるようにしたい。';
-const 完了条件 = '・ログイン後、自分が見られる案件だけが一覧に出る\n・50件を超えるときはページで切り替えられる\n・一覧はバックログの優先順に並ぶ';
+const 完了条件 =
+  '・ログイン後、自分が見られる案件だけが一覧に出る\n・50件を超えるときはページで切り替えられる\n・一覧はバックログの優先順に並ぶ';
 
 describe('PBI を作る API', () => {
   it('PBI-EDIT-API-1 PBI を作ると、整えたタイトルで新規の状態でバックログの最後に入り、番号を返す', async () => {
@@ -113,16 +118,29 @@ describe('PBI のタイトル・説明・完了条件を変える API', () => {
       saved: { status: 200, body: { kind: 'saved', pbi: { id: 125, title: '案件一覧を CSVで保存する' } } },
       empty: { status: 200, body: { kind: 'invalidTitle', reason: 'empty' } },
       tooLong: { status: 200, body: { kind: 'invalidTitle', reason: 'tooLong', maxLength: 255 } },
-      保存後: { rev: 2, title: '案件一覧を CSVで保存する', state: 'approved', iterationPath: ルート, description: '', acceptanceCriteria: '' },
+      保存後: {
+        rev: 2,
+        title: '案件一覧を CSVで保存する',
+        state: 'approved',
+        iterationPath: ルート,
+        description: '',
+        acceptanceCriteria: '',
+      },
     });
   });
 
   it('PBI-EDIT-API-4 説明と完了条件は書いたとおりに保存し、上限を超えたら保存しない', async () => {
     // why: リファインメントで話した「なぜ・誰のため」と完了条件を、改行や空白も含めて書いたとおりに残すため。大きすぎる要求は送らない(計画 pbi-detail の Q4)
     const data = mockData();
-    const description = await 呼ぶ(data, 'PATCH', '/125/description', { base: '', description: ' 営業部から要望あり。\n週次の会議で使う\n' });
+    const description = await 呼ぶ(data, 'PATCH', '/125/description', {
+      base: '',
+      description: ' 営業部から要望あり。\n週次の会議で使う\n',
+    });
     const criteria = await 呼ぶ(data, 'PATCH', '/125/acceptance-criteria', { base: '', acceptanceCriteria: '・CSVで保存できる' });
-    const tooLong = await 呼ぶ(data, 'PATCH', '/125/acceptance-criteria', { base: '・CSVで保存できる', acceptanceCriteria: 'あ'.repeat(32001) });
+    const tooLong = await 呼ぶ(data, 'PATCH', '/125/acceptance-criteria', {
+      base: '・CSVで保存できる',
+      acceptanceCriteria: 'あ'.repeat(32001),
+    });
     expect({ description, criteria, tooLong, 保存後: await PBI(data, 125) }).toEqual({
       description: { status: 200, body: { kind: 'saved', pbi: { id: 125, description: ' 営業部から要望あり。\n週次の会議で使う\n' } } },
       criteria: { status: 200, body: { kind: 'saved', pbi: { id: 125, acceptanceCriteria: '・CSVで保存できる' } } },
@@ -273,7 +291,10 @@ describe('PBI の API の失敗', () => {
       () => devops.close(),
       () => az.restore(),
     );
-    const data = createAdoDataSource({ settings: createMemorySettingsStore(チームAの設定), organizationBaseUrl: devops.organizationBaseUrl });
+    const data = createAdoDataSource({
+      settings: createMemorySettingsStore(チームAの設定),
+      organizationBaseUrl: devops.organizationBaseUrl,
+    });
     expect([
       await 呼ぶ(data, 'POST', '', { title: '新しい PBI' }),
       await 呼ぶ(data, 'PATCH', '/125/title', { base: '案件一覧をCSVで書き出す', title: 'b' }),
@@ -327,7 +348,14 @@ describe('PBI の API の失敗', () => {
         { status: 200, body: { kind: 'notFound' } },
         { status: 200, body: { kind: 'notFound' } },
       ],
-      '#125': { rev: 2, title: '案件一覧をCSVで書き出す', state: 'removed', iterationPath: ルート, description: '', acceptanceCriteria: '' },
+      '#125': {
+        rev: 2,
+        title: '案件一覧をCSVで書き出す',
+        state: 'removed',
+        iterationPath: ルート,
+        description: '',
+        acceptanceCriteria: '',
+      },
       '#120': 'done',
     });
   });
