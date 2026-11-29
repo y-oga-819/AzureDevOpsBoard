@@ -8,7 +8,9 @@ import type { DataSource as DataSourcePort } from '../ports/data-source.js';
 import { connectionRoutes } from './connection-routes.js';
 import { errorResponse } from './errors.js';
 import { meRoutes } from './me-routes.js';
+import { recordOwnSaves } from '../application/sync/own-saves.js';
 import { sprintBoardRoutes } from './sprint-board-routes.js';
+import { syncRoutes } from './sync-routes.js';
 import { taskRoutes } from './task-routes.js';
 import { hostOriginGuard, SESSION_COOKIE, sessionGuard, type GuardOptions } from './guard.js';
 
@@ -26,6 +28,8 @@ export interface AppOptions extends GuardOptions {
   settings: SettingsStore;
   /** 今日の日付(YYYY-MM-DD)。既定は利用者の PC の日付。テストで固定できるよう引数で受け取る */
   today?: () => string;
+  /** 今の時刻。既定は利用者の PC の時刻。外の変更の取り込みの起点に使う。テストで決められるよう引数で受け取る */
+  now?: () => Date;
   /** ログの出力先。既定は標準エラー。トークンや DevOps の応答の本文を渡さない(docs/design/security.md) */
   log?: (line: string) => void;
 }
@@ -48,10 +52,13 @@ export function createApp(options: AppOptions): Hono {
   api.get('/health', (c) => c.json({ status: 'ok', dataSource: options.dataSource }));
   api.route('/connection', connectionRoutes(options.connection, options.settings));
   const today = options.today ?? (() => new Date().toLocaleDateString('sv-SE'));
-  api.route('/sprint-board', sprintBoardRoutes(options.data, options.settings, today));
-  api.route('/me', meRoutes(options.data, options.settings));
+  // どの API から保存しても、このアプリで保存した版を覚える(計画 external-changes-sync の D2)
+  const { data, ownSaves } = recordOwnSaves(options.data);
+  api.route('/sprint-board', sprintBoardRoutes(data, options.settings, today));
+  api.route('/me', meRoutes(data, options.settings));
   const log = options.log ?? ((line: string) => console.error(line));
-  api.route('/tasks', taskRoutes(options.data, options.settings, log));
+  api.route('/tasks', taskRoutes(data, options.settings, log));
+  api.route('/sync', syncRoutes(data, options.settings, ownSaves, options.now ?? (() => new Date())));
   api.onError((err, c) => errorResponse(err, c, log));
   api.all('*', (c) => c.json({ error: 'not_found' }, 404));
   app.route('/api', api);

@@ -1,0 +1,168 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { ConnectionSettings } from '../../src/domain/connection/settings.js';
+import { createApp } from '../../src/http/app.js';
+import { DataSourceError, type DataSource } from '../../src/ports/data-source.js';
+import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
+import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
+import { sampleSeed } from '../../src/ports/mock/sample-seed.js';
+import { must } from '../support/must.js';
+import { PROJECT, TEAM_A, connectionSeed } from '../support/connection-seed.js';
+
+const PORT = 4870;
+const TOKEN = 'test-session-token';
+const TODAY = '2026-11-27';
+const staticRoot = mkdtempSync(join(tmpdir(), 'board-web-'));
+writeFileSync(join(staticRoot, 'index.html'), '<!doctype html><title>バックログ</title>');
+const headers = { host: `127.0.0.1:${PORT}`, cookie: `board_session=${TOKEN}`, 'content-type': 'application/json' };
+const チームAの設定: ConnectionSettings = { organization: 'my-org', project: PROJECT, team: TEAM_A, pollIntervalSeconds: 60 };
+
+/**
+ * 時計を進められるモック版とアプリ。モック版の保存の変更時刻と、アプリの「今」は同じ時計を使う。
+ * DevOps の画面で他の人が変えたことは、データソースを直接変えて表す(アプリを通らない変更)
+ */
+function 準備(settings: ConnectionSettings | null = チームAの設定, 包む: (data: DataSource) => DataSource = (d) => d) {
+  const clock = { now: new Date('2026-11-27T01:00:00.000Z') };
+  const 進める = (seconds: number) => {
+    clock.now = new Date(clock.now.getTime() + seconds * 1000);
+  };
+  const data = createMockDataSource({ seed: sampleSeed(TODAY), now: () => clock.now });
+  // サンプルデータを作った時刻より後に画面を開いたことにする
+  進める(60);
+  const app = createApp({
+    port: PORT,
+    sessionToken: TOKEN,
+    staticRoot,
+    dataSource: 'mock',
+    data: 包む(data),
+    connection: createMockConnection(connectionSeed()),
+    settings: createMemorySettingsStore(settings),
+    today: () => TODAY,
+    now: () => clock.now,
+    log: () => {},
+  });
+  const 取り込む = async (cursor?: string) => {
+    const res = await app.request(cursor === undefined ? '/api/sync' : `/api/sync?cursor=${encodeURIComponent(cursor)}`, { headers });
+    return {
+      status: res.status,
+      body: (await res.json()) as { kind: string; cursor: string; changedCount: number | null; intervalSeconds: number },
+    };
+  };
+  const 画面から = (path: string, body: unknown) => app.request(path, { method: 'PATCH', headers, body: JSON.stringify(body) });
+  const 他の人が = {
+    タスクの状態を変える: async (id: number) => {
+      await data.tasks.save(must(await data.tasks.get(id)).changeState('done'));
+    },
+    タスクのタイトルを変える: async (id: number, title: string) => {
+      await data.tasks.save(must(await data.tasks.get(id)).rename(title));
+    },
+    PBIの説明を変える: async (id: number) => {
+      const pbi = must(await data.pbis.get(id));
+      await data.pbis.save(pbi.editDescription('他の人が書いた説明'));
+    },
+  };
+  return { 取り込む, 進める, 画面から, 他の人が, data };
+}
+
+describe('外の変更を取り込む API', () => {
+  it('EXTERNAL-CHANGES-API-1 起点なしで呼ぶと、起点と接続設定の間隔を返す', async () => {
+    // why: 画面を開いたときと接続設定を保存したときに、そこから先の変更を数え始めるため(計画 external-changes-sync の D4、D5)
+    const { 取り込む } = 準備();
+    const { status, body } = await 取り込む();
+    expect({ status, kind: body.kind, 件数: body.changedCount, 間隔: body.intervalSeconds, 起点: typeof body.cursor }).toEqual({
+      status: 200,
+      kind: 'synced',
+      件数: 0,
+      間隔: 60,
+      起点: 'string',
+    });
+  });
+
+  it('EXTERNAL-CHANGES-API-2 起点より後に他の人が変えたタスクと PBI を数える', async () => {
+    // why: デイリースクラムの最中に DevOps の画面や AI で変えられたものを、開き直さずに画面へ出すため
+    const { 取り込む, 進める, 他の人が } = 準備();
+    const 最初 = await 取り込む();
+    進める(10);
+    await 他の人が.タスクの状態を変える(134);
+    await 他の人が.PBIの説明を変える(121);
+    const 次 = await 取り込む(最初.body.cursor);
+    const その次 = await 取り込む(次.body.cursor);
+    expect({ 次: 次.body.changedCount, その次: その次.body.changedCount }).toEqual({ 次: 2, その次: 0 });
+  });
+
+  it('EXTERNAL-CHANGES-API-3 このアプリで保存した変更は数えず、次の回にも数えない', async () => {
+    // why: 自分の保存のたびに「取り込みました」と出ると、知らせが信用されなくなるため(計画 external-changes-sync の D2)
+    const { 取り込む, 進める, 画面から } = 準備();
+    const 最初 = await 取り込む();
+    進める(10);
+    await 画面から('/api/tasks/134/state', { rev: 1, state: 'inProgress' });
+    const 次 = await 取り込む(最初.body.cursor);
+    const その次 = await 取り込む(次.body.cursor);
+    expect({ 次: 次.body.changedCount, その次: その次.body.changedCount }).toEqual({ 次: 0, その次: 0 });
+  });
+
+  it('EXTERNAL-CHANGES-API-4 他の人の変更の上に重ねて保存した作業項目は数える', async () => {
+    // why: メモの保存は、他の人が変えたタイトルの上に当たる。自分の保存として除くと、他の人のタイトルが画面に出ないまま残るため
+    const { 取り込む, 進める, 画面から, 他の人が } = 準備();
+    const 最初 = await 取り込む();
+    進める(10);
+    await 他の人が.タスクのタイトルを変える(134, '他の人のタイトル');
+    進める(10);
+    await 画面から('/api/tasks/134/memo', { base: '', memo: '自分のメモ' });
+    const 次 = await 取り込む(最初.body.cursor);
+    expect(次.body.changedCount).toBe(1);
+  });
+
+  it('EXTERNAL-CHANGES-API-5 起点が 30 分より古ければ、DevOps に問い合わせず、数えずに全部読み直すよう返す', async () => {
+    // why: タブを長く隠したあとに、何時間分もの変更を DevOps に問い合わせないため(計画 external-changes-sync の D9)
+    let 問い合わせ = 0;
+    const { 取り込む, 進める } = 準備(チームAの設定, (data) => ({
+      ...data,
+      query: {
+        ...data.query,
+        listChangedSince: (since) => {
+          問い合わせ += 1;
+          return data.query.listChangedSince(since);
+        },
+      },
+    }));
+    const 最初 = await 取り込む();
+    問い合わせ = 0;
+    進める(31 * 60);
+    const 次 = await 取り込む(最初.body.cursor);
+    expect({ 件数: 次.body.changedCount, 問い合わせ, 起点が変わった: 次.body.cursor !== 最初.body.cursor }).toEqual({
+      件数: null,
+      問い合わせ: 0,
+      起点が変わった: true,
+    });
+  });
+
+  it('EXTERNAL-CHANGES-API-6 起点が読めなければ拒否する', async () => {
+    // why: 起点は画面から来る値なので、壊れた値で DevOps に問い合わせないため(docs/design/security.md)
+    const { 取り込む } = 準備();
+    const results = await Promise.all([取り込む('abc'), 取り込む(''), 取り込む(Buffer.from('{"at":"x","seen":[]}').toString('base64url'))]);
+    expect(results).toEqual(Array(3).fill({ status: 400, body: { error: 'invalidRequest' } }));
+  });
+
+  it('EXTERNAL-CHANGES-API-7 接続設定が無ければ、設定が無いと返す', async () => {
+    // why: 接続先が決まる前に DevOps に問い合わせないため。画面は取り込みを止める
+    const { 取り込む } = 準備(null);
+    expect(await 取り込む()).toEqual({ status: 200, body: { kind: 'notConfigured' } });
+  });
+
+  it('EXTERNAL-CHANGES-API-8 DevOps が混み合っていれば、待つ秒数と一緒に混み合っていると返す', async () => {
+    // why: 画面が言われた秒数だけ待ち、混み合いを悪くしないため(計画 external-changes-sync の D7)
+    const { 取り込む } = 準備(チームAの設定, (data) => ({
+      ...data,
+      query: {
+        ...data.query,
+        listChangedSince: async () => {
+          throw new DataSourceError('throttled', '混み合っています', 90);
+        },
+      },
+    }));
+    expect(await 取り込む()).toEqual({ status: 429, body: { error: 'throttled', retryAfterSeconds: 90 } });
+  });
+});

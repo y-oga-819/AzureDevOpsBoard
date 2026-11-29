@@ -42,7 +42,9 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
     setSaving(true);
     setNotice(null);
     send().then(
-      (result) => {
+      async (result) => {
+        // 送っている途中の読み取り(取り込みの読み直し)を止める。古い読み取りで、保存した内容と rev を戻さないため(計画 external-changes-sync)
+        await queryClient.cancelQueries({ queryKey });
         setSaving(false);
         switch (result.kind) {
           case 'saved':
@@ -131,8 +133,9 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
 
       {query.isPending ? (
         <div role="status">読み込んでいます…</div>
-      ) : query.isError ? (
+      ) : query.data === undefined ? (
         <div className="notice is-error" role="alert">
+          {/* 読み直しに失敗しても、前の中身があれば残す(計画 external-changes-sync) */}
           {loadFailureMessage(query.error instanceof ApiFailure ? query.error.failure : { kind: 'failed' })}
         </div>
       ) : query.data.kind === 'notFound' ? (

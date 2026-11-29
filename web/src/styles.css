@@ -841,3 +841,31 @@ select {
   background: transparent;
   resize: none;
 }
+/* ヘッダーの同期の表示と「今すぐ同期」(計画 external-changes-sync) */
+.sync {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.sync-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sync-state .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.sync-state.is-error {
+  color: var(--error);
+}
+.sync-notice {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+}

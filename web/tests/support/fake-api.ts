@@ -45,4 +45,6 @@ export const signedInRoutes = (): Record<string, Route> => ({
   'GET /api/connection/teams': { status: 200, body: { kind: 'found', teams: [TEAM_A, TEAM_B] } },
   'GET /api/connection/permissions': { status: 200, body: { read: 'allowed', write: 'allowed' } },
   'GET /api/me': { status: 200, body: { kind: 'found', displayName: 'dev1' } },
+  // 外の変更の取り込み。既定は変更なし(計画 external-changes-sync)
+  'GET /api/sync': { status: 200, body: { kind: 'synced', cursor: 'c0', changedCount: 0, intervalSeconds: 30 } },
 });
