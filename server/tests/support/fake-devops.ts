@@ -11,6 +11,7 @@ import { createFakeBoard, type FakeBoardOptions } from './fake-devops-board.js';
  * - 組織は URL の最初の階層(/<組織>/...)。無い組織は 404
  * - 認証は Bearer のトークン。組織のテナントの、seed でログインしている人のトークンだけを受け付ける
  * - 認証なしの connectionData は 401 と X-VSS-ResourceTenant(組織のテナント)を返す(未検証。計画の D3)
+ * - 認証ありの connectionData は、api-version がプレビュー(7.1-preview など)でなければ 400(試用環境で確かめた)
  * - 一覧は pageSize 件ずつに分ける。プロジェクトは継続トークン、チームは $top/$skip
  * - 作業項目の作成は validateOnly=true なら作らない。書けないチームは 400 と TF237111(推測。計画の Q3)
  * - board を渡すと、そのチームの Boards と Wiki の読み取りを真似る(fake-devops-board.ts。計画 sprint-board)
@@ -89,6 +90,11 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
 
     const path = rest.join('/');
     if (path === '_apis/connectionData') {
+      // 本物の DevOps は connectionData をプレビューの版でしか受け付けず、7.1 には 400 を返す(試用環境で確かめた)
+      const version = url.searchParams.get('api-version');
+      if (version !== null && !version.endsWith('-preview')) {
+        return send(res, 400, { typeKey: 'VssInvalidPreviewVersionException', message: 'The -preview flag must be supplied' });
+      }
       const user = board === null ? { providerDisplayName: seed.signedIn?.account } : board.authenticatedUser();
       return send(res, 200, { authenticatedUser: user });
     }
