@@ -4,7 +4,8 @@ import { Link, Navigate } from 'react-router';
 import { ApiFailure, type Failure } from '../api/connection';
 import { changeTaskState } from '../api/tasks';
 import { failureMessage } from './load-failure';
-import { TASK_DETAIL_QUERY, TaskDetail } from './TaskDetail';
+import { TaskDetail } from './TaskDetail';
+import { TASK_DETAIL_QUERY, useTaskEdits } from './task-edits';
 import {
   fetchSprintBoard,
   type CompletedPbi,
@@ -302,6 +303,10 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
   const [openTaskId, setOpenTaskId] = useState<number | null>(null);
   const queryClient = useQueryClient();
   const { overrides, dragging, notice, move, startDrag, endDrag } = useTaskMoves();
+  // 詳細を閉じたあとに、タイトルやメモを保存できなかったタスク(計画 task-text-autosave の D10)
+  const unsaved = useTaskEdits()
+    .errors()
+    .filter((e) => e.id !== openTaskId);
 
   /** 保存中と、保存したが読み直しがまだのカードは、画面で動かした状態と新しい rev を出す(読み直しで消さない) */
   const effective = (card: TaskCard): TaskCard & { saving: boolean } => {
@@ -369,6 +374,11 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
           {notice}
         </div>
       )}
+      {unsaved.map((e) => (
+        <div key={e.id} className="notice is-error" role="alert">
+          タスク #{e.id}: {e.message}
+        </div>
+      ))}
 
       {view === 'kanban' && (
         <div className="columns-head">
