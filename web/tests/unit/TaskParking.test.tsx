@@ -46,16 +46,16 @@ describe('タスク置き場を出す', () => {
   it('PARKING-SCREEN-1 PBI の一覧の下に、置き場の見出し、説明、タスクの行と × と追加欄を出す', async () => {
     // why: PBI にしないが忘れたくない作業を、バックログ画面の中で見て、足して、片付けられるようにするため(画面イメージのバックログ画面)
     await 開く();
-    const 一覧の後 = screen
-      .getByRole('list', { name: 'PBI の一覧' })
-      .compareDocumentPosition(置き場());
+    const 一覧の後 = screen.getByRole('list', { name: 'PBI の一覧' }).compareDocumentPosition(置き場());
     expect({
       一覧の後: (一覧の後 & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
       説明: within(置き場()).getByText(/^PBIにしないけど/).textContent,
       行: within(置き場())
         .getAllByRole('listitem')
         .map((li) => li.getAttribute('aria-label')),
-      ばつ: within(置き場()).getAllByRole('button', { name: /を取り下げる$/ }).map((b) => b.getAttribute('aria-label')),
+      ばつ: within(置き場())
+        .getAllByRole('button', { name: /を取り下げる$/ })
+        .map((b) => b.getAttribute('aria-label')),
       追加欄: within(置き場()).getByRole('textbox', { name: '置き場にタスクを追加' }).getAttribute('placeholder'),
     }).toEqual({
       一覧の後: true,
@@ -105,12 +105,36 @@ describe('置き場のタスクを PBI へドラッグする', () => {
   });
 
   it.each([
-    { id: 'PARKING-SCREEN-5 先に動かされていたら、他の人が先に動かしましたと出す', 応答: { status: 200, body: { kind: 'notParked' } }, 知らせ: '#170 は他の人が先に動かしました' },
-    { id: 'PARKING-SCREEN-6 タスクが無ければ、見つからないと出す', 応答: { status: 200, body: { kind: 'notFound' } }, 知らせ: '#170 が見つかりません。DevOps で消されたか取り下げられた可能性があります' },
-    { id: 'PARKING-SCREEN-7 PBI が無ければ、PBI が見つからないと出す', 応答: { status: 200, body: { kind: 'parentNotFound' } }, 知らせ: '#124 が見つかりません。DevOps で消されたか取り下げられた可能性があります' },
-    { id: 'PARKING-SCREEN-8 スプリントが無ければ、開き直してと出す', 応答: { status: 200, body: { kind: 'sprintNotFound' } }, 知らせ: 'スプリントが見つかりません。画面を開き直してください' },
-    { id: 'PARKING-SCREEN-9 権限が無ければ、writer を有効にしてと出す', 応答: { status: 403, body: { error: 'forbidden' } }, 知らせ: '書き込む権限がありません。PIM で writer を有効にしてから、もう一度操作してください' },
-    { id: 'PARKING-SCREEN-10 届かなければ、少し待ってと出す', 応答: { status: 503, body: { error: 'unavailable' } }, 知らせ: 'タスクを変えられませんでした。少し待ってから、もう一度操作してください' },
+    {
+      id: 'PARKING-SCREEN-5 先に動かされていたら、他の人が先に動かしましたと出す',
+      応答: { status: 200, body: { kind: 'notParked' } },
+      知らせ: '#170 は他の人が先に動かしました',
+    },
+    {
+      id: 'PARKING-SCREEN-6 タスクが無ければ、見つからないと出す',
+      応答: { status: 200, body: { kind: 'notFound' } },
+      知らせ: '#170 が見つかりません。DevOps で消されたか取り下げられた可能性があります',
+    },
+    {
+      id: 'PARKING-SCREEN-7 PBI が無ければ、PBI が見つからないと出す',
+      応答: { status: 200, body: { kind: 'parentNotFound' } },
+      知らせ: '#124 が見つかりません。DevOps で完了・取り下げにされたか、消された可能性があります',
+    },
+    {
+      id: 'PARKING-SCREEN-8 スプリントが無ければ、開き直してと出す',
+      応答: { status: 200, body: { kind: 'sprintNotFound' } },
+      知らせ: 'スプリントが見つかりません。画面を開き直してください',
+    },
+    {
+      id: 'PARKING-SCREEN-9 権限が無ければ、writer を有効にしてと出す',
+      応答: { status: 403, body: { error: 'forbidden' } },
+      知らせ: '書き込む権限がありません。PIM で writer を有効にしてから、もう一度操作してください',
+    },
+    {
+      id: 'PARKING-SCREEN-10 届かなければ、少し待ってと出す',
+      応答: { status: 503, body: { error: 'unavailable' } },
+      知らせ: 'タスクを変えられませんでした。少し待ってから、もう一度操作してください',
+    },
   ])('$id', async ({ 応答, 知らせ }) => {
     // why: 親を付けられなかった理由を伝え、DevOps の今に合わせて置き場を読み直すため(保存できたか分からない失敗もある)
     await 開く({ attach: 応答 });
@@ -145,5 +169,39 @@ describe('置き場のタスクを取り下げる', () => {
     返す(取り下げた);
     await screen.findByTestId('parking-notice');
     expect(送っている間).toEqual({ ドラッグ: 'false', ばつ: true });
+  });
+
+  it.each([
+    {
+      id: 'PARKING-SCREEN-13 先に動かされていたら、取り下げずに他の人が先に動かしましたと出す',
+      応答: { status: 200, body: { kind: 'notParked' } },
+      知らせ: '#171 は他の人が先に動かしました',
+    },
+    {
+      id: 'PARKING-SCREEN-14 届かなければ、少し待ってと出す',
+      応答: { status: 503, body: { error: 'unavailable' } },
+      知らせ: 'タスクを変えられませんでした。少し待ってから、もう一度操作してください',
+    },
+  ])('$id', async ({ 応答, 知らせ }) => {
+    // why: 取り下げられなかった理由を伝え、DevOps の今に合わせて置き場を読み直すため
+    await 開く({ remove: 応答 });
+    const before = 読んだ回数();
+    fireEvent.click(within(置き場()).getByRole('button', { name: '#171 を取り下げる' }));
+    expect(await screen.findByTestId('parking-notice')).toHaveTextContent(知らせ);
+    await waitFor(() => expect(読んだ回数()).toBe(before + 1));
+  });
+});
+
+describe('置き場のタスクを落とさずに離す', () => {
+  it('PARKING-SCREEN-15 置き場のタスクをドラッグして、PBI の行に落とさずに離すと、何も送らず落とせる見た目を戻す', async () => {
+    // why: ドラッグをやめたときに、思わぬ PBI に付けないため
+    await 開く();
+    fireEvent.dragStart(置き場の行('#170 READMEのセットアップ手順を直す'));
+    fireEvent.dragOver(PBIの行('#122 案件一覧を表示できる'));
+    fireEvent.dragEnd(置き場の行('#170 READMEのセットアップ手順を直す'));
+    expect({
+      送った: 呼んだ('/api/tasks/170/parent'),
+      見た目: PBIの行('#122 案件一覧を表示できる').classList.contains('is-drop-target'),
+    }).toEqual({ 送った: [], 見た目: false });
   });
 });

@@ -42,7 +42,7 @@ function 準備({
     log: () => {},
   });
   const 呼ぶ = async (method: string, path: string, body?: unknown) => {
-    const res = await app.request(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await app.request(path, { method, headers, body: body === undefined ? null : JSON.stringify(body) });
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
   return {
@@ -81,7 +81,7 @@ describe('タスク置き場を読む', () => {
 });
 
 describe('置き場のタスクを PBI のタスクにする', () => {
-  it('PARKING-API-3 置き場のタスクに親を付けると、置き場から消えてその PBI のタスクの最後に未設定で出て、PBI の状態が書き戻される', async () => {
+  it('PARKING-API-3 置き場のタスクに親を付けると、置き場から消えてその PBI のタスクとして未設定で出て、PBI の状態が書き戻される', async () => {
     // why: リファインメントで「この作業はこの PBI のものだ」と分かったときに、番号やメモを残したまま PBI の作業にするため。タスクが入った PBI の状態(新規 → 未着手)も DevOps の上で正しくする
     const { data, 親を付ける, 読む } = 準備();
     const res = await 親を付ける(170, { parentId: 127, sprintId: null });
@@ -109,19 +109,51 @@ describe('置き場のタスクを PBI のタスクにする', () => {
     expect(await タスク(data, 171)).toEqual({ rev: 2, parentId: 122, iterationPath: スプリント12, state: 'todo' });
   });
 
-  it.each([
-    { id: 'PARKING-API-5 タスクが無ければ、見つからないと返す', タスク: 999, 前に: 'なし', PBI: 127, スプリント: null, 期待: 'notFound' },
-    { id: 'PARKING-API-6 別の PBI の子になっていれば、置き場に無いと返す', タスク: 160, 前に: 'なし', PBI: 127, スプリント: null, 期待: 'notParked' },
-    { id: 'PARKING-API-7 チームタスクとしてスプリントに入っていれば、置き場に無いと返す', タスク: 142, 前に: 'なし', PBI: 127, スプリント: null, 期待: 'notParked' },
-    { id: 'PARKING-API-8 PBI が取り下げてあれば、PBI が見つからないと返す', タスク: 170, 前に: 'PBIを取り下げる', PBI: 127, スプリント: null, 期待: 'parentNotFound' },
-    { id: 'PARKING-API-9 スプリントがチームのスプリントに無ければ、スプリントが見つからないと返す', タスク: 170, 前に: 'なし', PBI: 127, スプリント: 'no-such-sprint', 期待: 'sprintNotFound' },
-  ])('$id', async ({ タスク: id, 前に, PBI, スプリント, 期待 }) => {
-    // why: 画面で見たあとに他の人が動かしたり消したりしたタスクや PBI に、黙って親を付けないため(計画 task-parking の D4)
+  it('PARKING-API-5 タスクが無いか取り下げてあれば、見つからないと返す', async () => {
+    // why: 取り下げたタスクを置き場から PBI へ戻して、黙って生き返らせないため(計画 task-parking の D4)
     const { data, 親を付ける } = 準備();
-    if (前に === 'PBIを取り下げる') await data.pbis.save(must(await data.pbis.get(127)).remove());
-    const 前 = id === 999 ? null : await タスク(data, id);
-    const res = await 親を付ける(id, { parentId: PBI, sprintId: スプリント });
-    expect({ 結果: res.body.kind, 後: id === 999 ? null : await タスク(data, id) }).toEqual({ 結果: 期待, 後: 前 });
+    await data.tasks.save(must(await data.tasks.get(172)).remove());
+    const 前 = await タスク(data, 172);
+    const res = [
+      (await 親を付ける(999, { parentId: 127, sprintId: null })).body.kind,
+      (await 親を付ける(172, { parentId: 127, sprintId: null })).body.kind,
+    ];
+    expect({ 結果: res, 後: await タスク(data, 172) }).toEqual({ 結果: ['notFound', 'notFound'], 後: 前 });
+  });
+
+  it.each([
+    { id: 'PARKING-API-6 別の PBI の子になっていれば、置き場に無いと返す', 最新のタスク: 160, 結果: 'notParked' },
+    { id: 'PARKING-API-7 チームタスクとしてスプリントに入っていれば、置き場に無いと返す', 最新のタスク: 142, 結果: 'notParked' },
+  ])('$id', async ({ 最新のタスク, 結果 }) => {
+    // why: 画面で見たあとに他の人が動かしたタスクに、黙って親を付けないため(計画 task-parking の D4)
+    const { data, 親を付ける } = 準備();
+    const 前 = await タスク(data, 最新のタスク);
+    const res = await 親を付ける(最新のタスク, { parentId: 127, sprintId: null });
+    expect({ 結果: res.body.kind, 後: await タスク(data, 最新のタスク) }).toEqual({ 結果, 後: 前 });
+  });
+
+  it('PARKING-API-8 PBI が取り下げてあるか完了していれば、PBI が見つからないと返す', async () => {
+    // why: 一覧に無い PBI に親を付けないため。完了の PBI に未完了のタスクを足すと、PBI の状態が黙って戻る
+    const { data, 親を付ける } = 準備();
+    await data.pbis.save(must(await data.pbis.get(127)).remove());
+    const res = [
+      (await 親を付ける(170, { parentId: 127, sprintId: null })).body.kind,
+      (await 親を付ける(170, { parentId: 120, sprintId: null })).body.kind,
+    ];
+    expect({ 結果: res, 後: await タスク(data, 170) }).toEqual({
+      結果: ['parentNotFound', 'parentNotFound'],
+      後: { rev: 1, parentId: null, iterationPath: ルート, state: 'todo' },
+    });
+  });
+
+  it('PARKING-API-9 スプリントがチームのスプリントに無ければ、スプリントが見つからないと返す', async () => {
+    // why: 画面から届いたスプリントの id は、チームのスプリントの一覧と照らしてから使うため(計画 sprint-navigation の D9)
+    const { data, 親を付ける } = 準備();
+    const res = await 親を付ける(170, { parentId: 127, sprintId: 'no-such-sprint' });
+    expect({ 結果: res.body.kind, 後: await タスク(data, 170) }).toEqual({
+      結果: 'sprintNotFound',
+      後: { rev: 1, parentId: null, iterationPath: ルート, state: 'todo' },
+    });
   });
 
   it('PARKING-API-10 もうその PBI の子なら、何も保存せずに付けたと返す', async () => {
@@ -174,14 +206,17 @@ describe('置き場のタスクを取り下げる', () => {
     });
   });
 
-  it.each([
-    { id: 'PARKING-API-13 タスクが無ければ、見つからないと返す', タスク: 999, 期待: 'notFound', 期待する状態: null },
-    { id: 'PARKING-API-14 別の PBI の子になっていれば、取り下げずに置き場に無いと返す', タスク: 160, 期待: 'notParked', 期待する状態: 'todo' },
-  ])('$id', async ({ タスク: id, 期待, 期待する状態 }) => {
+  it('PARKING-API-13 タスクが無ければ、見つからないと返す', async () => {
+    // why: 画面で見たあとに DevOps で消されたタスクを、取り下げたように見せないため
+    const { 取り下げる } = 準備();
+    expect((await 取り下げる(999)).body.kind).toBe('notFound');
+  });
+
+  it('PARKING-API-14 別の PBI の子になっていれば、取り下げずに置き場に無いと返す', async () => {
     // why: 画面で見たあとに他の人が PBI に付けたタスクを、黙って取り下げないため(計画 task-parking の D4)
     const { data, 取り下げる } = 準備();
-    const res = await 取り下げる(id);
-    expect({ 結果: res.body.kind, 状態: id === 999 ? null : (await タスク(data, id)).state }).toEqual({ 結果: 期待, 状態: 期待する状態 });
+    const res = await 取り下げる(160);
+    expect({ 結果: res.body.kind, 状態: (await タスク(data, 160)).state }).toEqual({ 結果: 'notParked', 状態: 'todo' });
   });
 
   it('PARKING-API-15 もう取り下げてあれば、何も保存せずに取り下げたと返す', async () => {
@@ -195,9 +230,7 @@ describe('置き場のタスクを取り下げる', () => {
 });
 
 describe('タスク置き場の API の入口', () => {
-  it.each([
-    { id: 'PARKING-API-16 id や PBI やスプリントの形が誤っていれば、要求の誤りと返す', 呼び方: 'すべて' },
-  ])('$id', async () => {
+  it('PARKING-API-16 id や PBI やスプリントの形が誤っていれば、要求の誤りと返す', async () => {
     // why: 画面以外から届いた形の誤った値で、DevOps を読みにいかないため
     const { 親を付ける, 取り下げる } = 準備();
     const statuses = [
@@ -217,5 +250,33 @@ describe('タスク置き場の API の入口', () => {
       'notConfigured',
       'notConfigured',
     ]);
+  });
+});
+
+describe('取り下げたタスクは詳細からも変えない', () => {
+  it('PARKING-API-18 取り下げたタスクは、詳細を読んでもタイトルを変えても見つからないと返す', async () => {
+    // why: 取り下げたタスクを画面に出したり、黙って書き換えたりしないため(読み取りは取り下げたタスクを返さない約束)
+    const { data, 取り下げる } = 準備();
+    await 取り下げる(170);
+    const app = createApp({
+      port: PORT,
+      sessionToken: TOKEN,
+      staticRoot,
+      dataSource: 'mock',
+      data,
+      connection: createMockConnection(connectionSeed()),
+      settings: createMemorySettingsStore(チームAの設定),
+      today: () => TODAY,
+      log: () => {},
+    });
+    const 詳細 = await (await app.request('/api/tasks/170', { headers })).json();
+    const 題名 = await (
+      await app.request('/api/tasks/170/title', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ base: 'READMEのセットアップ手順を直す', title: '別の題名' }),
+      })
+    ).json();
+    expect({ 詳細, 題名 }).toEqual({ 詳細: { kind: 'notFound' }, 題名: { kind: 'notFound' } });
   });
 });

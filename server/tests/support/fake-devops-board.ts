@@ -35,7 +35,7 @@ type Handled = { status: number; body?: unknown; headers?: Record<string, string
 
 const WIKI_ID = 'f1e2d3c4-b5a6-4978-8a6b-5c4d3e2f1a0b';
 const CODE_WIKI_ID = 'c0de0000-b5a6-4978-8a6b-5c4d3e2f1a0b';
-const TASK_STATES: Record<TaskState, string> = { todo: 'To Do', inProgress: 'In Progress', done: 'Done' };
+const TASK_STATES: Record<TaskState, string> = { todo: 'To Do', inProgress: 'In Progress', done: 'Done', removed: 'Removed' };
 const PBI_STATES: Record<PbiState, string> = { new: 'New', approved: 'Approved', committed: 'Committed', done: 'Done', removed: 'Removed' };
 
 const timestamp = (date: string | null) => (date === null ? undefined : `${date}T00:00:00Z`);

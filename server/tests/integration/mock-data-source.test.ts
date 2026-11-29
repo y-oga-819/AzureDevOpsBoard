@@ -29,11 +29,13 @@ describe('モック版はインスタンスごとにデータを持つ', () => {
 });
 
 describe('モック版は取り下げたタスクを読み取りに返さない', () => {
-  it('MOCK-DATA-5 取り下げたタスクは、スプリントのタスク、バックログ、PBI の子タスクのどれにも返さない', async () => {
+  it('MOCK-DATA-5 取り下げたタスクは、スプリントのタスク、バックログ、PBI の子タスク、タスク詳細のどれにも返さない', async () => {
     // why: DevOps 版の読み取りは取り下げたタスクを除く(ポートの約束)。モック版も同じにしないと、取り下げたタスクが画面に残り、PBI の状態の計算も変わるため(計画 task-parking)
     const seed = sampleSeed('2026-11-27');
     const data = createMockDataSource({ seed, now: () => new Date('2026-11-27T01:00:00.000Z') });
-    for (const id of [137, 160, 172]) await data.tasks.save(must(await data.tasks.get(id)).remove());
+    await data.tasks.save(must(await data.tasks.get(137)).remove());
+    await data.tasks.save(must(await data.tasks.get(160)).remove());
+    await data.tasks.save(must(await data.tasks.get(172)).remove());
     const スプリント12 = await data.query.listSprintWorkItems('スクラムアプリ\\スプリント 12');
     const バックログ = await data.query.listBacklog();
     const ids = (tasks: { id: number }[]) => tasks.map((t) => t.id);
@@ -42,6 +44,13 @@ describe('モック版は取り下げたタスクを読み取りに返さない'
       バックログの子に160: ids(バックログ.tasks).includes(160),
       置き場に172: ids(バックログ.parkedTasks).includes(172),
       '#122の子タスク': ids(await data.query.listChildTasks(122)),
-    }).toEqual({ スプリント12に137: false, バックログの子に160: false, 置き場に172: false, '#122の子タスク': [135, 136] });
+      '#172の詳細': await data.query.getTask(172),
+    }).toEqual({
+      スプリント12に137: false,
+      バックログの子に160: false,
+      置き場に172: false,
+      '#122の子タスク': [135, 136],
+      '#172の詳細': null,
+    });
   });
 });
