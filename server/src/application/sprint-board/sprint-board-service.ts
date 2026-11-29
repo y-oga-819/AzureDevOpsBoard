@@ -3,7 +3,7 @@ import { DataSourceError, type DataSource } from '../../ports/data-source.js';
 import type { Person } from '../../ports/types.js';
 import { businessDays, type BusinessDays } from '../../domain/sprint/business-days.js';
 import { sprintBacklog, type CompletedPbi, type PbiLane, type TeamLane } from '../../domain/sprint/sprint-backlog.js';
-import type { SprintRef } from '../../domain/sprint/sprint-navigation.js';
+import { adjacentSprints, selectSprint, type SprintRef } from '../../domain/sprint/sprint-navigation.js';
 import { sprintProgress, type SprintProgress } from '../../domain/sprint/sprint-progress.js';
 import { sprintSituation, type NoCurrentSprintReason } from '../../domain/sprint/sprint-situation.js';
 import { sprintGoal, sprintPagePath } from '../../domain/wiki/sprint-page.js';
@@ -39,17 +39,27 @@ export type SprintBoardView =
 /** スプリント画面のクエリサービス。ポートの DTO とドメインの純粋関数から、リードモデルを組み立てる */
 export function createSprintBoardService(data: DataSource, settings: SettingsStore) {
   return {
-    /** today は利用者の PC の日付(YYYY-MM-DD)。sprintId は見るスプリント(無ければ今日のスプリント)。未実装 */
+    /** today は利用者の PC の日付(YYYY-MM-DD)。sprintId は見るスプリント(無ければ今日のスプリント) */
     getSprintBoard: async (today: string, sprintId?: string): Promise<SprintBoardView> => {
-      void sprintId;
       // 接続設定は要求のたびに読む。無いか読めなければ、画面は接続設定へ移る(計画の D9)
       const load = await settings.load();
       if (load.kind !== 'saved') return { kind: 'notConfigured' };
       try {
         const { sprints } = await data.query.listSprints();
-        const situation = sprintSituation(sprints, today);
-        if (situation.kind === 'none') return { kind: 'noCurrentSprint', today, reason: situation.reason, previous: null, next: null };
-        const { sprint } = situation;
+        let selected;
+        if (sprintId === undefined) {
+          const situation = sprintSituation(sprints, today);
+          if (situation.kind === 'none') {
+            const around = adjacentSprints(sprints, { kind: 'today', today });
+            return { kind: 'noCurrentSprint', today, reason: situation.reason, ...around };
+          }
+          selected = { sprint: situation.sprint, isCurrent: true };
+        } else {
+          // 受け取った id は一覧と照らし、見つけたスプリントの値だけを使う(計画 sprint-navigation の D9)
+          selected = selectSprint(sprints, sprintId, today);
+          if (selected === null) return { kind: 'sprintNotFound' };
+        }
+        const { sprint, isCurrent } = selected;
         const { startDate, finishDate } = sprint;
 
         const [calendar, workItems, members, page] = await Promise.all([
@@ -65,11 +75,10 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
           kind: 'found',
           sprint: { name: sprint.name, startDate, finishDate, businessDays: days },
           goal: page === null ? null : sprintGoal(page.content),
-          progress: sprintProgress(workItems.tasks, days),
+          progress: sprintProgress(workItems.tasks, days, startDate <= today && today <= finishDate),
           ...backlog,
-          previous: null,
-          next: null,
-          isCurrent: true,
+          ...adjacentSprints(sprints, { kind: 'sprint', id: sprint.id }),
+          isCurrent,
         };
       } catch (err) {
         // 読んでいる途中で接続設定が消された(DevOps 版は要求のたびに接続設定を読む)
