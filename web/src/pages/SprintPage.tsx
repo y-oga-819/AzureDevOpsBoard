@@ -3,6 +3,8 @@ import { useId, useState, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router';
 import { ApiFailure, type Failure } from '../api/connection';
 import { changeTaskState } from '../api/tasks';
+import { failureMessage } from './load-failure';
+import { TASK_DETAIL_QUERY, TaskDetail } from './TaskDetail';
 import {
   fetchSprintBoard,
   type CompletedPbi,
@@ -133,31 +135,6 @@ function SprintNav({
       </button>
     </div>
   );
-}
-
-/** 読み込めなかった理由ごとの案内。文言は接続設定の画面にそろえる(計画の D16) */
-function failureMessage(failure: Failure): string {
-  switch (failure.kind) {
-    case 'signInRequired':
-      return 'ログインが必要か、この組織に参加していません。接続設定でログインの状態を確かめてください';
-    case 'forbidden':
-      return 'この組織を読む権限がありません';
-    case 'throttled':
-      return failure.retryAfterSeconds === null
-        ? 'DevOps が混み合っています。少し待ってから画面を開き直してください'
-        : `DevOps が混み合っています。${failure.retryAfterSeconds} 秒後に画面を開き直してください`;
-    case 'unavailable':
-      return 'DevOps に接続できません。ネットワークを確かめてから画面を開き直してください';
-    case 'sessionExpired':
-      return 'アプリが再起動されました。画面を開き直してください';
-    case 'targetNotFound':
-      return '接続先のチームが見つからないか、見る権限がありません。接続設定を確かめてください';
-    case 'invalidOrganizationUrl':
-    case 'invalidSettings':
-    case 'notImplemented':
-    case 'failed':
-      return 'スプリント画面を読み込めませんでした。画面を開き直してください';
-  }
 }
 
 /** 11/25(水)。日付だけを扱うので UTC で曜日を出す */
@@ -321,6 +298,9 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
   const [filter, setFilter] = useState<Filter>({ kind: 'all' });
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [completedOpen, setCompletedOpen] = useState(false);
+  // 開いているタスク詳細。画面の中だけで覚え、スプリントを移ると閉じる(計画 task-assignee の D1)
+  const [openTaskId, setOpenTaskId] = useState<number | null>(null);
+  const queryClient = useQueryClient();
   const { overrides, dragging, notice, move, startDrag, endDrag } = useTaskMoves();
 
   /** 保存中と、保存したが読み直しがまだのカードは、画面で動かした状態と新しい rev を出す(読み直しで消さない) */
@@ -446,6 +426,7 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
                           <KanbanCard
                             key={t.id}
                             card={t}
+                            onOpen={() => setOpenTaskId(t.id)}
                             onDragStart={() => startDrag({ id: t.id, laneKey: lane.key })}
                             onDragEnd={endDrag}
                           />
@@ -458,9 +439,9 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
                   {lane.tasks.map((t) => (
                     <li key={t.id} className="task-row">
                       <span className={`state is-${t.state}`}>{STATE_LABELS[t.state]}</span>
-                      <span className="task-title">
+                      <button type="button" className="task-title task-link" onClick={() => setOpenTaskId(t.id)}>
                         #{t.id} {t.title}
-                      </span>
+                      </button>
                       {t.isDecompose && <span className="badge">自動生成</span>}
                       <span className={t.assignee === null ? 'who is-none' : 'who'}>{t.assignee?.displayName ?? '未割当'}</span>
                     </li>
@@ -473,6 +454,14 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
 
       {board.completedPbis.length > 0 && (
         <CompletedPbis pbis={board.completedPbis} open={completedOpen} onToggle={() => setCompletedOpen((v) => !v)} />
+      )}
+
+      {openTaskId !== null && (
+        <TaskDetail
+          id={openTaskId}
+          onClose={() => setOpenTaskId(null)}
+          onSaved={() => void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY })}
+        />
       )}
     </section>
   );
@@ -521,7 +510,11 @@ function useTaskMoves() {
       else next.set(id, value);
       return next;
     });
-  const reload = () => void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY });
+  // タスク詳細を開いていれば、それも読み直す(新しい rev を出し、自分の操作どうしで競合しないため。計画 task-assignee)
+  const reload = () => {
+    void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY });
+    void queryClient.invalidateQueries({ queryKey: TASK_DETAIL_QUERY });
+  };
 
   const move = (card: MovableCard, to: TaskState) => {
     if (card.saving || card.state === to) return;
@@ -580,7 +573,17 @@ function moveFailureMessage(failure: Failure): string {
 }
 
 /** カンバンのカード。横にドラッグして状態を変える。保存中は動かせない(計画 task-state の D3) */
-function KanbanCard({ card, onDragStart, onDragEnd }: { card: MovableCard; onDragStart: () => void; onDragEnd: () => void }) {
+function KanbanCard({
+  card,
+  onOpen,
+  onDragStart,
+  onDragEnd,
+}: {
+  card: MovableCard;
+  onOpen: () => void;
+  onDragStart: () => void;
+  onDragEnd: () => void;
+}) {
   return (
     <li
       className={card.saving ? 'task-card is-saving' : 'task-card'}
@@ -591,9 +594,9 @@ function KanbanCard({ card, onDragStart, onDragEnd }: { card: MovableCard; onDra
       }}
       onDragEnd={onDragEnd}
     >
-      <div className="task-title">
+      <button type="button" className="task-title task-link" onClick={onOpen}>
         #{card.id} {card.title}
-      </div>
+      </button>
       <div className="task-meta">
         {card.isDecompose && <span className="badge">自動生成</span>}
         <span className={card.assignee === null ? 'who is-none' : 'who'}>{card.assignee?.displayName ?? '未割当'}</span>

@@ -201,6 +201,36 @@ for (const { create } of allMethods) {
       });
     });
 
+    it('PORT-CONTRACT-21 タスク 1 件と、その親の PBI を返す', async () => {
+      // why: タスク詳細は、タスクと親 PBI の題名だけを出すので、スプリント全体を読まずに済ませるため(計画 task-assignee)
+      const ds = await create(seed, () => T1);
+      const found = await ds.query.getTask(301);
+      expect({ task: found?.task.id, title: found?.task.title, parent: found?.parent?.id }).toEqual({
+        task: 301,
+        title: 'タスク 301',
+        parent: 201,
+      });
+    });
+
+    it('PORT-CONTRACT-22 親の無いタスクと、親の PBI が無いタスクは、親を null で返す', async () => {
+      // why: チームタスクと、親の PBI が DevOps で消されたタスクも、詳細を開けるようにするため(計画 task-assignee)
+      const ds = await create(seed, () => T1);
+      const 親が消えた = await ds.tasks.create({ title: '親が消えたタスク', parentId: 999, iterationPath: 'P' });
+      const 親なし = await ds.query.getTask(304);
+      const 消えた = await ds.query.getTask(親が消えた.id);
+      expect({ 親なし: 親なし?.parent, 消えた: 消えた?.parent, 親の番号: 消えた?.task.parentId }).toEqual({
+        親なし: null,
+        消えた: null,
+        親の番号: 999,
+      });
+    });
+
+    it('PORT-CONTRACT-23 タスクが無ければ null を返す', async () => {
+      // why: DevOps で消されたタスクの詳細を開いたときに、無いと知らせるため
+      const ds = await create(seed, () => T1);
+      expect(await ds.query.getTask(9999)).toBeNull();
+    });
+
     it('PORT-CONTRACT-5 変わった作業項目は、指定した時刻より後に変わったものだけを返し、同じ時刻のものは含めない', async () => {
       // why: 30 秒ごとの取り込みで、前回取り込んだ時刻のものをもう一度取り込まないため
       let now = T1;

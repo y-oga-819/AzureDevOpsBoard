@@ -1,0 +1,26 @@
+import type { Failure } from '../api/connection';
+
+/** 読み込めなかった理由ごとの案内。文言は接続設定の画面にそろえる(計画の D16) */
+export function failureMessage(failure: Failure): string {
+  switch (failure.kind) {
+    case 'signInRequired':
+      return 'ログインが必要か、この組織に参加していません。接続設定でログインの状態を確かめてください';
+    case 'forbidden':
+      return 'この組織を読む権限がありません';
+    case 'throttled':
+      return failure.retryAfterSeconds === null
+        ? 'DevOps が混み合っています。少し待ってから画面を開き直してください'
+        : `DevOps が混み合っています。${failure.retryAfterSeconds} 秒後に画面を開き直してください`;
+    case 'unavailable':
+      return 'DevOps に接続できません。ネットワークを確かめてから画面を開き直してください';
+    case 'sessionExpired':
+      return 'アプリが再起動されました。画面を開き直してください';
+    case 'targetNotFound':
+      return '接続先のチームが見つからないか、見る権限がありません。接続設定を確かめてください';
+    case 'invalidOrganizationUrl':
+    case 'invalidSettings':
+    case 'notImplemented':
+    case 'failed':
+      return 'スプリント画面を読み込めませんでした。画面を開き直してください';
+  }
+}
