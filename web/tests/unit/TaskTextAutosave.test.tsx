@@ -25,6 +25,11 @@ const タイトルを保存した = (title: string, rev = 5): ApiResponse => ({
   body: { kind: 'saved', task: { id: 134, rev, title } },
 });
 const メモを保存した = (memo: string, rev = 5): ApiResponse => ({ status: 200, body: { kind: 'saved', task: { id: 134, rev, memo } } });
+/** 他の人が先にメモを変えていた(読んだときのメモは空) */
+const メモが競合した: ApiResponse = {
+  status: 200,
+  body: { kind: 'conflict', latest: { rev: 5, memo: '共通の行\n他の人の行' }, both: '共通の行\n自分の行\n他の人の行' },
+};
 /** 入力欄に書いて、離れる */
 const 書いて離れる = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
   fireEvent.change(field, { target: { value } });
@@ -133,7 +138,10 @@ describe('タイトルとメモを自動で保存する', () => {
         読んだ += 1;
         return 読んだ === 1 ? 詳細() : 詳細({ rev: 5, assignee: { displayName: 'dev2' } });
       },
-      'PATCH /api/tasks/134/assignee': { status: 200, body: { kind: 'conflict' } },
+      'PATCH /api/tasks/134/assignee': {
+        status: 200,
+        body: { kind: 'conflict', latest: { assignee: { displayName: 'dev2' }, assignedToMe: false } },
+      },
     });
     await 準備();
     const drawer = await 詳細を開く(`#134 ${元のタイトル}`);
@@ -165,8 +173,123 @@ describe('タイトルとメモを自動で保存する', () => {
     expect(タイトル欄(drawer).value).toBe(長い);
   });
 
-  it('TASK-DETAIL-SCREEN-29 他の人が同じ項目を先に変えていたら、入力を残し、DevOps の最新を並べて出す', async () => {
-    // why: 同じ項目を両方が変えたときだけ利用者に選んでもらう(ADR-0009)。もう一度離れると、最新を見た上での自分の内容として保存するため(計画 task-text-autosave の D6)
+  it('TASK-DETAIL-SCREEN-29 他の人が同じメモを先に変えていたら、入力を残し、あなたの編集と DevOps の最新を並べたパネルと 3 つのボタンを出す', async () => {
+    // why: 同じ項目を両方が変えたときだけ、見比べて選んでもらうため(ADR-0009、画面イメージのタスク詳細の競合パネル)
+    開く({ 'PATCH /api/tasks/134/memo': メモが競合した });
+    await 準備();
+    const drawer = await 詳細を開く(`#134 ${元のタイトル}`);
+    await 読み終わる(drawer);
+    書いて離れる(メモ欄(drawer), '共通の行\n自分の行');
+    const panel = await within(drawer).findByRole('group', { name: 'メモが競合しています' });
+    expect({
+      入力: メモ欄(drawer).value,
+      あなたの編集: within(panel).getByLabelText('あなたの編集').textContent,
+      最新: within(panel).getByLabelText('DevOps の最新').textContent,
+      ボタン: within(panel)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+      知らせ: within(drawer).getByRole('alert').textContent,
+    }).toEqual({
+      入力: '共通の行\n自分の行',
+      あなたの編集: '共通の行\n自分の行',
+      最新: '共通の行\n他の人の行',
+      ボタン: ['両方を残して編集', 'DevOps の内容を使う', '自分の内容で上書き'],
+      知らせ: '先にメモが変わっていました。下のパネルで、残す内容を選んでください',
+    });
+  });
+
+  it('TASK-DETAIL-SCREEN-35 パネルを出している間は、入力欄を直せず、競合の前に列で待っていた保存も送らない', async () => {
+    // why: 選ぶ前に保存すると、他の人の変更を黙って上書きすることになるため(ADR-0009)。直せると、「両方を残して編集」の内容が直した分を消すため(計画 conflict-resolution)
+    const { gate, route } = 待たせる();
+    開く({ 'PATCH /api/tasks/134/memo': route });
+    await 準備();
+    const drawer = await 詳細を開く(`#134 ${元のタイトル}`);
+    await 読み終わる(drawer);
+    書いて離れる(メモ欄(drawer), '共通の行\n自分の行');
+    await waitFor(() => expect(gate.答える).toBeDefined());
+    書いて離れる(メモ欄(drawer), '共通の行\n自分の行を直した');
+    gate.答える?.(メモが競合した);
+    const panel = await within(drawer).findByRole('group', { name: 'メモが競合しています' });
+    fireEvent.blur(メモ欄(drawer));
+    await waitFor(() => expect(within(drawer).queryByText(/保存しています/)).toBeNull());
+    expect({
+      送った回数: 送った().length,
+      読み取り専用: メモ欄(drawer).readOnly,
+      あなたの編集: within(panel).getByLabelText('あなたの編集').textContent,
+    }).toEqual({ 送った回数: 1, 読み取り専用: true, あなたの編集: '共通の行\n自分の行を直した' });
+  });
+
+  it('TASK-DETAIL-SCREEN-40 詳細を閉じてもパネルが残っていれば、スプリント画面でタスクの番号付きで知らせ、別の項目を保存しても消えない', async () => {
+    // why: 閉じたあとも、選んでいない書きかけがあることに気づけるようにするため。保存の失敗の知らせとは分けて持ち、別の項目の保存で消さない(計画 conflict-resolution)
+    開く({ 'PATCH /api/tasks/134/memo': メモが競合した, 'PATCH /api/tasks/134/title': タイトルを保存した('新しいタイトル') });
+    await 準備();
+    const drawer = await 詳細を開く(`#134 ${元のタイトル}`);
+    const title = await 読み終わる(drawer);
+    書いて離れる(メモ欄(drawer), '共通の行\n自分の行');
+    await within(drawer).findByRole('group', { name: 'メモが競合しています' });
+    書いて離れる(title, '新しいタイトル');
+    await within(drawer).findByText(/保存済み/);
+    const 詳細の知らせ = within(drawer).getByRole('alert').textContent;
+    閉じる(drawer);
+    expect({ 詳細の知らせ, スプリント画面: (await screen.findByRole('alert')).textContent }).toEqual({
+      詳細の知らせ: '先にメモが変わっていました。下のパネルで、残す内容を選んでください',
+      スプリント画面: 'タスク #134: 先に DevOps で変わっていた内容があります。タスクを開いて、残す内容を選んでください',
+    });
+  });
+
+  it('TASK-DETAIL-SCREEN-36 「両方を残して編集」を押すと、両方を残した内容を入力欄に入れ、離れると最新を元にして送る', async () => {
+    // why: 自分の行も他の人の行も消さずに 1 つにし、直してから保存できるようにするため。まとめ方はサーバーが返した内容を使う(計画 conflict-resolution)
+    let 回数 = 0;
+    開く({
+      'PATCH /api/tasks/134/memo': () => {
+        回数 += 1;
+        return 回数 === 1 ? メモが競合した : メモを保存した('共通の行\n自分の行\n他の人の行(直した)', 6);
+      },
+    });
+    await 準備();
+    const drawer = await 詳細を開く(`#134 ${元のタイトル}`);
+    await 読み終わる(drawer);
+    書いて離れる(メモ欄(drawer), '共通の行\n自分の行');
+    const panel = await within(drawer).findByRole('group', { name: 'メモが競合しています' });
+    fireEvent.click(within(panel).getByRole('button', { name: '両方を残して編集' }));
+    const 入れた内容 = メモ欄(drawer).value;
+    const 入力欄に移った = document.activeElement === メモ欄(drawer);
+    書いて離れる(メモ欄(drawer), '共通の行\n自分の行\n他の人の行(直した)');
+    await within(drawer).findByText(/保存済み/);
+    expect({
+      入れた内容,
+      入力欄に移った,
+      パネル: within(drawer).queryByRole('group', { name: 'メモが競合しています' }),
+      もう一度: 送った()[1],
+    }).toEqual({
+      入れた内容: '共通の行\n自分の行\n他の人の行',
+      入力欄に移った: true,
+      パネル: null,
+      もう一度: { path: '/api/tasks/134/memo', body: { base: '共通の行\n他の人の行', memo: '共通の行\n自分の行\n他の人の行(直した)' } },
+    });
+  });
+
+  it('TASK-DETAIL-SCREEN-37 「DevOps の内容を使う」を押すと、入力を捨てて最新を出し、何も送らない', async () => {
+    // why: 他の人の内容で足りるときに、自分の入力を残したままにして、後で間違って保存しないため
+    開く({ 'PATCH /api/tasks/134/memo': メモが競合した });
+    await 準備();
+    const drawer = await 詳細を開く(`#134 ${元のタイトル}`);
+    await 読み終わる(drawer);
+    書いて離れる(メモ欄(drawer), '共通の行\n自分の行');
+    const panel = await within(drawer).findByRole('group', { name: 'メモが競合しています' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'DevOps の内容を使う' }));
+    fireEvent.blur(メモ欄(drawer));
+    await waitFor(() => expect(within(drawer).queryByText(/保存しています/)).toBeNull());
+    expect({
+      入力: メモ欄(drawer).value,
+      パネル: within(drawer).queryByRole('group', { name: 'メモが競合しています' }),
+      知らせ: within(drawer).queryByRole('alert'),
+      送った回数: 送った().length,
+    }).toEqual({ 入力: '共通の行\n他の人の行', パネル: null, 知らせ: null, 送った回数: 1 });
+  });
+
+  it('TASK-DETAIL-SCREEN-38 「自分の内容で上書き」を押すと、最新を元にしてすぐ送る。タイトルのパネルには「両方を残して編集」を出さない', async () => {
+    // why: 他の人の変更を見た上で、自分の内容を残すと決めたときに、もう一度離れなくても保存されるようにするため。1 行のタイトルに両方を残す意味は無い(計画 conflict-resolution の Q1)
     let 回数 = 0;
     開く({
       'PATCH /api/tasks/134/title': () => {
@@ -179,23 +302,55 @@ describe('タイトルとメモを自動で保存する', () => {
     await 準備();
     const drawer = await 詳細を開く(`#134 ${元のタイトル}`);
     書いて離れる(await 読み終わる(drawer), '自分のタイトル');
-    const 最新 = await within(drawer).findByRole<HTMLInputElement>('textbox', { name: 'DevOps の最新のタイトル' });
-    const 見えたもの = {
+    const panel = await within(drawer).findByRole('group', { name: 'タイトルが競合しています' });
+    const ボタン = within(panel)
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+    fireEvent.click(within(panel).getByRole('button', { name: '自分の内容で上書き' }));
+    await within(drawer).findByText(/保存済み/);
+    expect({
+      ボタン,
       入力: タイトル欄(drawer).value,
-      最新: 最新.value,
-      読み取り専用: 最新.readOnly,
-      知らせ: within(drawer).getByRole('alert').textContent,
-    };
-    fireEvent.blur(タイトル欄(drawer));
-    await waitFor(() => expect(within(drawer).queryByRole('textbox', { name: 'DevOps の最新のタイトル' })).toBeNull());
-    expect({ 見えたもの, もう一度: 送った()[1] }).toEqual({
-      見えたもの: {
-        入力: '自分のタイトル',
-        最新: '他の人のタイトル',
-        読み取り専用: true,
-        知らせ: '他の人が先にタイトルを変えていました。DevOps の最新を見て、残す内容に直してから入力欄を離れてください',
-      },
+      パネル: within(drawer).queryByRole('group', { name: 'タイトルが競合しています' }),
+      もう一度: 送った()[1],
+    }).toEqual({
+      ボタン: ['DevOps の内容を使う', '自分の内容で上書き'],
+      入力: '自分のタイトル',
+      パネル: null,
       もう一度: { path: '/api/tasks/134/title', body: { base: '他の人のタイトル', title: '自分のタイトル' } },
+    });
+  });
+
+  it('TASK-DETAIL-SCREEN-39 上書きを送ってもまた他の人が変えていたら、新しい最新でパネルを出し直す', async () => {
+    // why: 選んでいる間に他の人がまた変えたときも、その変更を黙って上書きしないため(ADR-0009)
+    let 回数 = 0;
+    開く({
+      'PATCH /api/tasks/134/memo': () => {
+        回数 += 1;
+        return 回数 === 1
+          ? メモが競合した
+          : {
+              status: 200,
+              body: { kind: 'conflict', latest: { rev: 6, memo: '他の人がまた直した' }, both: '共通の行\n自分の行\n他の人がまた直した' },
+            };
+      },
+    });
+    await 準備();
+    const drawer = await 詳細を開く(`#134 ${元のタイトル}`);
+    await 読み終わる(drawer);
+    書いて離れる(メモ欄(drawer), '共通の行\n自分の行');
+    const panel = await within(drawer).findByRole('group', { name: 'メモが競合しています' });
+    fireEvent.click(within(panel).getByRole('button', { name: '自分の内容で上書き' }));
+    await within(drawer).findByText('他の人がまた直した');
+    const 出し直した = within(drawer).getByRole('group', { name: 'メモが競合しています' });
+    expect({
+      最新: within(出し直した).getByLabelText('DevOps の最新').textContent,
+      入力: メモ欄(drawer).value,
+      上書き: 送った()[1],
+    }).toEqual({
+      最新: '他の人がまた直した',
+      入力: '共通の行\n自分の行',
+      上書き: { path: '/api/tasks/134/memo', body: { base: '共通の行\n他の人の行', memo: '共通の行\n自分の行' } },
     });
   });
 
@@ -272,7 +427,7 @@ describe('タイトルとメモを自動で保存する', () => {
   });
 
   it('TASK-DETAIL-SCREEN-34 タイトルかメモの保存中は、担当のボタンと状態を押せない', async () => {
-    // why: 担当と状態は読んだ rev で競合を決める。タイトルの保存で rev が進む間に送ると、自分の保存どうしで競合するため(計画 task-text-autosave の D8)
+    // why: 保存中の表示を 1 つにし、詳細に保存の結果を入れる順番を単純にしておくため(計画 task-text-autosave の D8、計画 conflict-resolution で rev を送らなくなっても残す)
     const { gate, route } = 待たせる();
     開く({ 'PATCH /api/tasks/134/title': route });
     await 準備();

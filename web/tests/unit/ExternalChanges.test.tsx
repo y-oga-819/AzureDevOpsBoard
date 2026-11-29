@@ -193,8 +193,8 @@ describe('外の変更を取り込む', () => {
     });
   });
 
-  it('EXTERNAL-CHANGES-SCREEN-11 詳細の保存中に取り込みの読み直しが重なっても、保存した内容と rev を古い読み取りで戻さない', async () => {
-    // why: 古い読み取りで戻ると、保存したのに画面が前の値になり、次の操作が古い rev で競合するため
+  it('EXTERNAL-CHANGES-SCREEN-11 詳細の保存中に取り込みの読み直しが重なっても、保存した内容を古い読み取りで戻さず、次の操作は保存した内容を元にして送る', async () => {
+    // why: 古い読み取りで戻ると、保存したのに画面が前の値になり、次の操作が古い値を見た値として送って競合するため(計画 conflict-resolution)
     const 古い読み取り = 待たせる();
     let 読んだ = 0;
     開く({
@@ -219,13 +219,13 @@ describe('外の変更を取り込む', () => {
     await within(drawer).findByRole('button', { name: '外す' });
     古い読み取り.gate.答える?.(詳細());
     await 進める(1);
-    fireEvent.change(within(drawer).getByRole('combobox', { name: '状態' }), { target: { value: 'done' } });
-    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input) === '/api/tasks/134/state')).toBe(true));
-    const 状態を送った = vi.mocked(fetch).mock.calls.find(([input]) => String(input) === '/api/tasks/134/state');
-    expect({
-      担当: within(drawer).queryByRole('button', { name: '外す' }) !== null,
-      送ったrev: JSON.parse(String(状態を送った?.[1]?.body)).rev,
-    }).toEqual({ 担当: true, 送ったrev: 5 });
+    const 担当 = within(drawer).queryByRole('button', { name: '外す' }) !== null;
+    fireEvent.click(within(drawer).getByRole('button', { name: '外す' }));
+    await waitFor(() =>
+      expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === '/api/tasks/134/assignee')).toHaveLength(2),
+    );
+    const 外すを送った = vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === '/api/tasks/134/assignee')[1];
+    expect({ 担当, 送った: JSON.parse(String(外すを送った?.[1]?.body)) }).toEqual({ 担当: true, 送った: { base: 'me', assignee: null } });
   });
 
   it('EXTERNAL-CHANGES-SCREEN-12 取り込みの読み直しに失敗しても、スプリント画面と詳細の中身を残し、次の回に同じ起点でもう一度取り込む', async () => {
