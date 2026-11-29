@@ -65,5 +65,8 @@ export const sprintBoard = (change: Partial<Extract<SprintBoard, { kind: 'found'
   ],
   teamLane: { tasks: teamTasks, columns: columnsOf(teamTasks), ...countOf(teamTasks) },
   completedPbis: [{ id: 120, title: '開発環境を用意する', doneCount: 3, totalCount: 3 }],
+  previous: { id: 's11' },
+  next: { id: 's13' },
+  isCurrent: true,
   ...change,
 });

@@ -7,6 +7,7 @@ import type { DataSource } from '../ports/data-source.js';
 export function sprintBoardRoutes(data: DataSource, settings: SettingsStore, today: () => string): Hono {
   const service = createSprintBoardService(data, settings);
   const routes = new Hono();
-  routes.get('/', async (c) => c.json(await service.getSprintBoard(today())));
+  // 見るスプリントの指定(?sprint=<id>)。空なら指定なし。値は応答にもログにも出さない(計画 sprint-navigation の D9)
+  routes.get('/', async (c) => c.json(await service.getSprintBoard(today(), c.req.query('sprint') || undefined)));
   return routes;
 }

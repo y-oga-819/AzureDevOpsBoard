@@ -263,6 +263,21 @@ select {
 }
 
 /* スプリント画面(画面イメージのスプリント画面) */
+.sprint-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sprint-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sprint-nav .button {
+  height: 36px;
+}
 .empty-sprint {
   background: var(--surface);
   border: 1px solid var(--line);

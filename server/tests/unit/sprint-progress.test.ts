@@ -66,6 +66,14 @@ describe('進捗バーは計画タスクと計画外を同じ目盛りの件数�
     expect(sprintProgress([], { elapsed: 0, total: 0 }).todayRatio).toBeNull();
   });
 
+  it('SPRINT-PROGRESS-9 今日がスプリントの期間の外なら、今日の線を出さない', () => {
+    // why: 終わったスプリントやこれからのスプリントで、そのスプリントに無い「今日」を端に出さないため(計画 sprint-navigation の D10)
+    expect([
+      sprintProgress([], { elapsed: 10, total: 10 }, false).todayRatio,
+      sprintProgress([], { elapsed: 0, total: 10 }, false).todayRatio,
+    ]).toEqual([null, null]);
+  });
+
   it('SPRINT-PROGRESS-8 タスクが全部完了した PBI のタスクも、計画タスクに数える', () => {
     // why: カンバンでは畳む PBI も、スプリントで計画して終わった作業なので、進捗から消さないため(計画の D3)
     const 数える = (state: 'todo' | 'done', parentId: number) => ({ parentId, state, tags: [] });

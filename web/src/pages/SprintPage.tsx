@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router';
 import { ApiFailure, type Failure } from '../api/connection';
@@ -8,6 +8,7 @@ import {
   type NoCurrentSprintReason,
   type ProgressBar,
   type SprintBoard,
+  type SprintRef,
   type SprintSummary,
   type TaskCard,
   type TaskState,
@@ -29,7 +30,20 @@ const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
  * 画面で行うのは、人のチップでカードを隠すことと、見えているカードを数えることだけ(計画の D5)。
  */
 export function SprintPage() {
-  const query = useQuery({ queryKey: SPRINT_BOARD_QUERY, queryFn: fetchSprintBoard });
+  // 見ているスプリント。画面の中だけで覚え、開き直すと今日のスプリントに戻る(計画 sprint-navigation の D1)
+  const [sprintId, setSprintId] = useState<string | undefined>(undefined);
+  // カンバンとリストの切り替えは、スプリントを移っても残す(計画 sprint-navigation の D13)
+  const [view, setView] = useState<View>('kanban');
+  const query = useQuery({
+    queryKey: [...SPRINT_BOARD_QUERY, sprintId ?? 'current'],
+    queryFn: () => fetchSprintBoard(sprintId),
+    // 移るときは前の中身を出したまま読む(計画 sprint-navigation の D12)
+    placeholderData: keepPreviousData,
+  });
+  const moving = query.isPlaceholderData;
+  const nav = (refs: { previous: SprintRef | null; next: SprintRef | null; isCurrent: boolean }) => (
+    <SprintNav {...refs} disabled={moving} onMove={setSprintId} />
+  );
 
   if (query.isPending) {
     return (
@@ -56,8 +70,68 @@ export function SprintPage() {
   }
   const board = query.data;
   if (board.kind === 'notConfigured') return <Navigate to="/connect" replace />;
-  if (board.kind === 'noCurrentSprint') return <EmptySprint today={board.today} reason={board.reason} />;
-  return <SprintBoardView board={board} />;
+  if (board.kind === 'noCurrentSprint') {
+    return (
+      <EmptySprint today={board.today} reason={board.reason} nav={nav({ previous: board.previous, next: board.next, isCurrent: true })} />
+    );
+  }
+  if (board.kind === 'sprintNotFound') {
+    return (
+      <div className="sprint">
+        <div className="sprint-head">
+          <h1>スプリント</h1>
+          {nav({ previous: null, next: null, isCurrent: false })}
+        </div>
+        <div className="notice is-warning" role="alert">
+          このスプリントは見つかりません。DevOps で消されたか、日付が外された可能性があります
+        </div>
+      </div>
+    );
+  }
+  return (
+    // スプリントを移ったら、人の絞り込みと段の開閉は戻す(計画 sprint-navigation の D13)
+    <SprintBoardView
+      key={sprintId ?? 'current'}
+      board={board}
+      view={view}
+      onViewChange={setView}
+      nav={nav({ previous: board.previous, next: board.next, isCurrent: board.isCurrent })}
+    />
+  );
+}
+
+/**
+ * 見出しの「‹ 前のスプリント」「次 ›」と、今日のスプリントでないときの「今日のスプリントへ」。
+ * 前後はサーバーが決める。端のスプリントではボタンを出したまま押せなくする(計画 sprint-navigation の D2、D4)
+ */
+function SprintNav({
+  previous,
+  next,
+  isCurrent,
+  disabled,
+  onMove,
+}: {
+  previous: SprintRef | null;
+  next: SprintRef | null;
+  isCurrent: boolean;
+  disabled: boolean;
+  onMove: (sprintId: string | undefined) => void;
+}) {
+  return (
+    <div className="sprint-nav">
+      {!isCurrent && (
+        <button type="button" className="button" disabled={disabled} onClick={() => onMove(undefined)}>
+          今日のスプリントへ
+        </button>
+      )}
+      <button type="button" className="button" disabled={disabled || previous === null} onClick={() => onMove(previous?.id)}>
+        ‹ 前のスプリント
+      </button>
+      <button type="button" className="button" disabled={disabled || next === null} onClick={() => onMove(next?.id)}>
+        次 ›
+      </button>
+    </div>
+  );
 }
 
 /** 読み込めなかった理由ごとの案内。文言は接続設定の画面にそろえる(計画の D16) */
@@ -140,12 +214,15 @@ function emptyMessage(reason: NoCurrentSprintReason): { heading: string; body: R
 }
 
 /** 画面イメージのスプリント画面(開始前・空の状態)。「計画を始める」と DevOps へのリンクは #17、#30 で足す(Q1) */
-function EmptySprint({ today, reason }: { today: string; reason: NoCurrentSprintReason }) {
+function EmptySprint({ today, reason, nav }: { today: string; reason: NoCurrentSprintReason; nav: ReactNode }) {
   const headingId = useId();
   const { heading, body } = emptyMessage(reason);
   return (
     <div className="sprint">
-      <h1>スプリント</h1>
+      <div className="sprint-head">
+        <h1>スプリント</h1>
+        {nav}
+      </div>
       <section className="empty-sprint" aria-labelledby={headingId}>
         <div className="sub">今日 {shortDate(today)}</div>
         <h2 id={headingId}>{heading}</h2>
@@ -158,16 +235,29 @@ function EmptySprint({ today, reason }: { today: string; reason: NoCurrentSprint
 
 const percent = (ratio: number) => `${Math.round(ratio * 1000) / 10}%`;
 
-function SprintBoardView({ board }: { board: Found }) {
+function SprintBoardView({
+  board,
+  view,
+  onViewChange,
+  nav,
+}: {
+  board: Found;
+  view: View;
+  onViewChange: (view: View) => void;
+  nav: ReactNode;
+}) {
   const { sprint, goal, progress } = board;
   const { elapsed, total } = sprint.businessDays;
   return (
     <div className="sprint">
       <div className="sprint-head">
-        <h1>{sprint.name}</h1>
-        <div className="sub">
-          {shortDate(sprint.startDate)}〜{shortDate(sprint.finishDate)} ・ 営業日 {elapsed} / {total} 日経過
+        <div>
+          <h1>{sprint.name}</h1>
+          <div className="sub">
+            {shortDate(sprint.startDate)}〜{shortDate(sprint.finishDate)} ・ 営業日 {elapsed} / {total} 日経過
+          </div>
         </div>
+        {nav}
       </div>
 
       <section className="card" aria-label="スプリントゴール">
@@ -194,7 +284,7 @@ function SprintBoardView({ board }: { board: Found }) {
         <div className="hint">濃い色＝完了、薄い色＝残り。計画外＝PBIに紐づかないチームタスク。</div>
       </section>
 
-      <Backlog board={board} />
+      <Backlog board={board} view={view} onViewChange={onViewChange} />
     </div>
   );
 }
@@ -224,8 +314,7 @@ function ProgressRow({ label, bar, tone }: { label: string; bar: ProgressBar; to
 
 type LaneModel = { key: string; title: string; isTeam: boolean; count: string; tasks: TaskCard[] };
 
-function Backlog({ board }: { board: Found }) {
-  const [view, setView] = useState<View>('kanban');
+function Backlog({ board, view, onViewChange: setView }: { board: Found; view: View; onViewChange: (view: View) => void }) {
   const [filter, setFilter] = useState<Filter>({ kind: 'all' });
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [completedOpen, setCompletedOpen] = useState(false);
