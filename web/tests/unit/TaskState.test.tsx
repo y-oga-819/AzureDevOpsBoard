@@ -5,8 +5,14 @@ import { signedInRoutes, stubApi, type ApiResponse, type Route } from '../suppor
 import { sprintBoard } from '../support/sprint-board';
 
 /** スプリント画面を開く。状態を変える API の応答は save(既定は保存できた) */
-const 開く = (save: Route = (url) => 保存できた(url)) => {
-  stubApi({ ...signedInRoutes(), 'GET /api/sprint-board': { status: 200, body: sprintBoard() }, 'PATCH /api/tasks/134/state': save, 'PATCH /api/tasks/133/state': save });
+const 開く = (save: Route = (url) => 保存できた(url), routes: Record<string, Route> = {}) => {
+  stubApi({
+    ...signedInRoutes(),
+    'GET /api/sprint-board': { status: 200, body: sprintBoard() },
+    'PATCH /api/tasks/134/state': save,
+    'PATCH /api/tasks/133/state': save,
+    ...routes,
+  });
   window.history.pushState({}, '', '/');
   render(<App />);
 };
@@ -149,6 +155,62 @@ describe('カンバンでタスクの状態を変える', () => {
     const lane = await 準備();
     fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('状態を変えられませんでした。少し待ってから、もう一度動かしてください');
+    expect(番号(列(lane, '未着手'))).toEqual([134]);
+  });
+
+  it('SPRINT-SCREEN-47 保存できたら、読み直しを待たずに、続けて動かすと新しい rev を送る', async () => {
+    // why: 保存した直後に続けて動かしても、古い rev を送って自分の変更どうしで競合しないようにするため
+    let 読み込み = 0;
+    開く(undefined, {
+      // 2 回目からの読み直しは返さない(読み直しの前に動かす)
+      'GET /api/sprint-board': () => (++読み込み === 1 ? { status: 200, body: sprintBoard() } : new Promise<ApiResponse>(() => {})),
+    });
+    const lane = await 準備();
+    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
+    await waitFor(() => expect(押せない(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }))).toBe(false));
+    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
+    expect(送った()).toEqual([
+      { path: '/api/tasks/134/state', body: { rev: 4, state: 'inProgress' } },
+      { path: '/api/tasks/134/state', body: { rev: 99, state: 'done' } },
+    ]);
+  });
+
+  it('SPRINT-SCREEN-48 別のカードの保存中に読み直しても、そのカードは移した列のまま', async () => {
+    // why: 自分のまだ保存していない変更を、読み直した古い内容で消さないため(docs/design/sync.md)
+    const { route } = 待たせる();
+    開く(undefined, { 'PATCH /api/tasks/134/state': route });
+    const lane = await 準備();
+    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
+    fireEvent.click(within(カード(lane, 133)).getByRole('button', { name: '右の列へ移す' }));
+    await waitFor(() => expect(読み込んだ回数()).toBe(2));
+    await screen.findByRole('heading', { level: 1, name: 'スプリント 12' });
+    expect({ 未着手: 番号(列(lane, '未着手')), 進行中: 番号(列(lane, '進行中')) }).toEqual({ 未着手: [], 進行中: [133, 134] });
+  });
+
+  it('SPRINT-SCREEN-49 DevOps 版でまだ状態を変えられなければ、元の列に戻し、準備中と知らせる', async () => {
+    // why: DevOps 版のタスクの保存はまだ無いので、何度動かしても失敗する理由を伝えるため(計画 task-state の D11)
+    開く({ status: 501, body: { error: 'notImplemented' } });
+    const lane = await 準備();
+    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('この接続では、まだ状態を変えられません(DevOps 版は準備中です)');
+    expect(番号(列(lane, '未着手'))).toEqual([134]);
+  });
+
+  it('SPRINT-SCREEN-50 タスクが見つからなければ、元の列に戻し、消された可能性を知らせる', async () => {
+    // why: DevOps で消されたタスクのカードが残っていたことを伝え、最新の内容に直すため
+    開く({ status: 200, body: { kind: 'notFound' } });
+    const lane = await 準備();
+    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('このタスクは見つかりません。DevOps で消された可能性があります。最新の内容を読み直しました');
+    expect({ 未着手: 番号(列(lane, '未着手')), 読み込んだ回数: 読み込んだ回数() }).toEqual({ 未着手: [134], 読み込んだ回数: 2 });
+  });
+
+  it('SPRINT-SCREEN-51 DevOps のログインが要れば、元の列に戻し、ログインの状態を確かめるよう案内する', async () => {
+    // why: トークンが切れたときに、何をすれば直るかを伝えるため。文言はスプリント画面の読み込みと同じにする
+    開く({ status: 401, body: { error: 'signInRequired' } });
+    const lane = await 準備();
+    fireEvent.click(within(カード(lane, 134)).getByRole('button', { name: '右の列へ移す' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('ログインが必要か、この組織に参加していません。接続設定でログインの状態を確かめてください');
     expect(番号(列(lane, '未着手'))).toEqual([134]);
   });
 });
