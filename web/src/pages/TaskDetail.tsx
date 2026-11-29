@@ -133,6 +133,7 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
         label={field === 'title' ? 'タイトル' : 'メモ'}
         mine={shown(task, field)}
         latest={conflict.latest}
+        latestBy={conflict.by}
         canKeepBoth={conflict.both !== null}
         onChoose={(choice) => choose(field, choice)}
       />
@@ -259,12 +260,15 @@ function ConflictPanel({
   label,
   mine,
   latest,
+  latestBy,
   canKeepBoth,
   onChoose,
 }: {
   label: string;
   mine: string;
   latest: string;
+  /** 最新を書いた人の表示名。分からなければ出さない */
+  latestBy: string | null;
   canKeepBoth: boolean;
   onChoose: (choice: ConflictChoice) => void;
 }) {
@@ -287,7 +291,7 @@ function ConflictPanel({
         </div>
         <div className="conflict-col">
           <div id={latestId} className="conflict-label">
-            DevOps の最新
+            {latestBy === null ? 'DevOps の最新' : `DevOps の最新(${latestBy})`}
           </div>
           <div className="conflict-text" aria-labelledby={latestId}>
             {latest}

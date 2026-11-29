@@ -10,7 +10,8 @@ export const TASK_DETAIL_QUERY = ['task'] as const;
 export type TextField = 'title' | 'memo';
 /** 書きかけの入力。base は書き始めたときに元にした値(読んだ値か、前に保存できた値か、競合のときの DevOps の最新) */
 type Draft = { base: string; value: string };
-type Conflict = { latest: string; both: string | null };
+/** by は最新を書いた人の表示名(分からなければ null) */
+type Conflict = { latest: string; both: string | null; by: string | null };
 /** パネルで選ぶこと。両方を残して編集・DevOps の内容を使う・自分の内容で上書き */
 export type ConflictChoice = 'both' | 'latest' | 'mine';
 
@@ -186,7 +187,7 @@ export class TaskEdits {
         const latest = 'title' in result.latest ? result.latest.title : result.latest.memo;
         this.setServer(id, field, result.latest.rev, latest);
         // 入力は残し、元にした値は変えない。変えるのはパネルで選んだときだけ(列で待っている保存を黙って当てないため)
-        const conflict: Conflict = { latest, both: 'both' in result ? result.both : null };
+        const conflict: Conflict = { latest, both: 'both' in result ? result.both : null, by: result.latest.changedBy ?? null };
         this.update(id, (s) => ({ ...s, conflicts: { ...s.conflicts, [field]: conflict } }));
         break;
       }
