@@ -7,6 +7,7 @@ import type { ConnectionPort, SettingsStore } from '../ports/connection.js';
 import type { DataSource as DataSourcePort } from '../ports/data-source.js';
 import { connectionRoutes } from './connection-routes.js';
 import { errorResponse } from './errors.js';
+import { sprintBoardRoutes } from './sprint-board-routes.js';
 import { hostOriginGuard, SESSION_COOKIE, sessionGuard, type GuardOptions } from './guard.js';
 
 export type DataSource = 'mock' | 'ado';
@@ -21,6 +22,8 @@ export interface AppOptions extends GuardOptions {
   connection: ConnectionPort;
   /** 接続設定の保存先。モック版はメモリ、DevOps 版は利用者の設定フォルダのファイル(ADR-0012) */
   settings: SettingsStore;
+  /** 今日の日付(YYYY-MM-DD)。既定は利用者の PC の日付。テストで固定できるよう引数で受け取る */
+  today?: () => string;
   /** ログの出力先。既定は標準エラー。トークンや DevOps の応答の本文を渡さない(docs/design/security.md) */
   log?: (line: string) => void;
 }
@@ -42,6 +45,8 @@ export function createApp(options: AppOptions): Hono {
   api.use('*', sessionGuard(options.sessionToken));
   api.get('/health', (c) => c.json({ status: 'ok', dataSource: options.dataSource }));
   api.route('/connection', connectionRoutes(options.connection, options.settings));
+  const today = options.today ?? (() => new Date().toLocaleDateString('sv-SE'));
+  api.route('/sprint-board', sprintBoardRoutes(options.data, options.settings, today));
   const log = options.log ?? ((line: string) => console.error(line));
   api.onError((err, c) => errorResponse(err, c, log));
   api.all('*', (c) => c.json({ error: 'not_found' }, 404));

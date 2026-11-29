@@ -1,0 +1,269 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ConnectionSettings } from '../../src/domain/connection/settings.js';
+import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
+import { DataSourceError } from '../../src/ports/data-source.js';
+import { createMemorySettingsStore } from '../../src/ports/mock/mock-connection.js';
+import type { DataSourceSeed } from '../../src/ports/seed.js';
+import type { TaskFields } from '../../src/ports/types.js';
+import { FakeAz } from '../support/fake-az.js';
+import type { FakeBoardOptions } from '../support/fake-devops-board.js';
+import { startFakeDevOps } from '../support/fake-devops.js';
+import { PROJECT, TEAM_A, connectionSeed, signedIn } from '../support/connection-seed.js';
+
+/**
+ * DevOps 版だけの振る舞い(計画 sprint-board の「DevOps 版の読み取り」の表のうち、契約テストと既存のテストで守られていないもの)。
+ * 偽の DevOps サーバーと偽の az に対して流す。
+ */
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+const S12 = 'スクラムアプリ\\スプリント 12';
+const S12_ID = '00000000-0000-4000-8000-000000000012';
+const AREA = 'スクラムアプリ\\チームA';
+const settingsOf = (team = TEAM_A): ConnectionSettings => ({ organization: 'my-org', project: PROJECT, team, pollIntervalSeconds: 30 });
+const dev1 = { id: 'dev1', displayName: 'dev1' };
+
+const task = (id: number, parentId: number | null, change: Partial<TaskFields> = {}) => ({
+  id,
+  title: `タスク ${id}`,
+  state: 'todo' as const,
+  assignedTo: null,
+  iterationPath: S12,
+  description: '',
+  parentId,
+  predecessorIds: [],
+  tags: [],
+  ...change,
+});
+const pbi = (id: number) => ({
+  id,
+  title: `PBI ${id}`,
+  state: 'committed' as const,
+  iterationPath: S12,
+  description: '',
+  acceptanceCriteria: '',
+});
+
+const data = (change: Partial<DataSourceSeed> = {}): DataSourceSeed => ({
+  me: dev1,
+  members: [dev1],
+  rootPath: 'スクラムアプリ',
+  sprints: [{ id: S12_ID, name: 'スプリント 12', path: S12, startDate: '2026-11-25', finishDate: '2026-12-08' }],
+  workingDays: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+  teamDaysOff: [],
+  pbis: [pbi(121)],
+  tasks: [task(1, 121)],
+  wikiPages: [],
+  ...change,
+});
+
+async function setup(
+  board: Partial<FakeBoardOptions> & { data?: DataSourceSeed } = {},
+  options: { settings?: ConnectionSettings | null; pageSize?: number } = {},
+) {
+  const devops = await startFakeDevOps({
+    seed: connectionSeed(),
+    ...(options.pageSize === undefined ? {} : { pageSize: options.pageSize }),
+    board: { teamId: TEAM_A.id, data: data(), ...board },
+  });
+  const az = new FakeAz();
+  az.set('ok', [signedIn]);
+  cleanups.push(
+    () => devops.close(),
+    () => az.restore(),
+  );
+  const settings = createMemorySettingsStore(options.settings === undefined ? settingsOf() : options.settings);
+  return createAdoDataSource({ settings, organizationBaseUrl: devops.organizationBaseUrl });
+}
+
+const failureOf = async (promise: Promise<unknown>) => {
+  const error = await promise.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  return error instanceof DataSourceError ? error.kind : error;
+};
+const ids = (items: readonly { id: number }[]) => items.map((i) => i.id).sort((a, b) => a - b);
+
+describe('DevOps 版はチームの範囲の作業項目を読む', () => {
+  it('DEVOPS-DATA-SOURCE-1 スプリントの作業項目は、チームのエリアのタスクだけを返し、配下を含む設定なら配下のタスクも返す', async () => {
+    // why: 同じスプリントを共有する別のチームのタスクを、画面と進捗に混ぜないため(計画の D6)
+    const tasks = [task(1, null), task(2, null), task(3, null), task(4, null)];
+    const areaPaths = { 2: `${AREA}\\基盤`, 3: 'スクラムアプリ\\チームB', 4: 'スクラムアプリ' };
+    const 配下を含む = await setup({ data: data({ tasks }), areaPaths, teamAreas: [{ value: AREA, includeChildren: true }] });
+    const 配下を含まない = await setup({ data: data({ tasks }), areaPaths, teamAreas: [{ value: AREA, includeChildren: false }] });
+    expect({
+      配下を含む: ids((await 配下を含む.query.listSprintWorkItems(S12)).tasks),
+      配下を含まない: ids((await 配下を含まない.query.listSprintWorkItems(S12)).tasks),
+    }).toEqual({ 配下を含む: [1, 2], 配下を含まない: [1] });
+  });
+
+  it('DEVOPS-DATA-SOURCE-10 チームのエリアが複数あれば、どれかのエリアのタスクを返す', async () => {
+    // why: チームの設定には複数のエリアを入れられるので、最初のエリアだけで絞るとタスクが黙って欠けるため(計画の D6)
+    const tasks = [task(1, null), task(2, null), task(3, null)];
+    const areaPaths = { 1: AREA, 2: 'スクラムアプリ\\共通', 3: 'スクラムアプリ\\チームB' };
+    const ds = await setup({
+      data: data({ tasks }),
+      areaPaths,
+      teamAreas: [
+        { value: AREA, includeChildren: true },
+        { value: 'スクラムアプリ\\共通', includeChildren: false },
+      ],
+    });
+    expect(ids((await ds.query.listSprintWorkItems(S12)).tasks)).toEqual([1, 2]);
+  });
+
+  it("DEVOPS-DATA-SOURCE-11 スプリントやエリアの名前に「'」があっても、そのスプリントのタスクを返す", async () => {
+    // why: 名前は利用者が決めるので、WIQL の文字列の中の「'」を重ねずに送ると、問い合わせが壊れるか別の条件になるため(security.md)
+    const スプリント = "スクラムアプリ\\O'Brien のスプリント";
+    const エリア = "スクラムアプリ\\チーム'A";
+    const ds = await setup({
+      data: data({
+        sprints: [{ id: S12_ID, name: "O'Brien のスプリント", path: スプリント, startDate: '2026-11-25', finishDate: '2026-12-08' }],
+        pbis: [{ ...pbi(121), iterationPath: スプリント }],
+        tasks: [task(1, 121, { iterationPath: スプリント }), task(2, null, { iterationPath: スプリント })],
+      }),
+      areaPaths: { 1: エリア, 2: エリア },
+      teamAreas: [{ value: エリア, includeChildren: true }],
+    });
+    expect(ids((await ds.query.listSprintWorkItems(スプリント)).tasks)).toEqual([1, 2]);
+  });
+
+  it('DEVOPS-DATA-SOURCE-2 取り下げたタスクは、スプリントの作業項目に含めない', async () => {
+    // why: やらないと決めたタスクを、カードにも進捗の件数にも出さないため
+    const ds = await setup({ data: data({ tasks: [task(1, 121), task(2, 121)] }), removedTaskIds: [2] });
+    expect(ids((await ds.query.listSprintWorkItems(S12)).tasks)).toEqual([1]);
+  });
+
+  it('DEVOPS-DATA-SOURCE-3 タスクが 200 件を超えても、全部をタスクの順に返す', async () => {
+    // why: DevOps の作業項目のまとめての取得は 1 回 200 件までなので、分けて取らないと残りのカードが黙って消えるため。分けても順番を崩さない
+    const tasks = Array.from({ length: 201 }, (_, i) => task(2000 - i, null));
+    const ds = await setup({ data: data({ tasks }) });
+    expect((await ds.query.listSprintWorkItems(S12)).tasks.map((t) => t.id)).toEqual(tasks.map((t) => t.id));
+  });
+
+  it('DEVOPS-DATA-SOURCE-12 親の PBI が 200 件を超えても、全部返す', async () => {
+    // why: 親の PBI もまとめての取得で読むので、分けて取らないとレーンの題名が黙って欠けるため
+    const pbis = Array.from({ length: 201 }, (_, i) => pbi(3000 + i));
+    const tasks = pbis.map((p, i) => task(5000 + i, p.id));
+    const ds = await setup({ data: data({ pbis, tasks }) });
+    expect((await ds.query.listSprintWorkItems(S12)).parents).toHaveLength(201);
+  });
+
+  it('DEVOPS-DATA-SOURCE-4 親の PBI は、チームのエリアの外にあっても返す', async () => {
+    // why: タスクはチームのものなので、PBI が別のエリアに置かれていてもレーンの題名を出すため
+    const ds = await setup({ areaPaths: { 121: 'スクラムアプリ\\企画' } });
+    expect(ids((await ds.query.listSprintWorkItems(S12)).parents)).toEqual([121]);
+  });
+
+  it('DEVOPS-DATA-SOURCE-13 親の PBI の一部が読めなくても、読めた分の親とタスクを返す', async () => {
+    // why: 1 件の PBI が消されたり読む権限が無かったりするだけで、スプリント画面の全体を出せなくしないため(計画の D7)
+    const ds = await setup({ data: data({ pbis: [pbi(121), pbi(122)], tasks: [task(1, 121), task(2, 122)] }), unreadableIds: [122] });
+    const { tasks, parents } = await ds.query.listSprintWorkItems(S12);
+    expect({ tasks: ids(tasks), parents: ids(parents) }).toEqual({ tasks: [1, 2], parents: [121] });
+  });
+
+  it('DEVOPS-DATA-SOURCE-14 WIQL の後に消されたタスクは、含めずに返す', async () => {
+    // why: WIQL で ID を取ってから中身を読むまでの間に、DevOps の画面でタスクが消されることがあるため
+    const ds = await setup({ data: data({ tasks: [task(1, 121), task(2, 121)] }), unreadableIds: [2] });
+    expect(ids((await ds.query.listSprintWorkItems(S12)).tasks)).toEqual([1]);
+  });
+
+  it('DEVOPS-DATA-SOURCE-15 優先順の値の無い親の PBI は、最後に並べる', async () => {
+    // why: 優先順の値はバックログに入れたときに付くので、値の無い PBI もあり、その位置を決めておくため(計画の D7)
+    const ds = await setup({
+      data: data({ pbis: [pbi(121), pbi(122), pbi(123)], tasks: [task(1, 121), task(2, 122), task(3, 123)] }),
+      noPriorityIds: [121],
+    });
+    expect((await ds.query.listSprintWorkItems(S12)).parents.map((p) => p.id)).toEqual([122, 123, 121]);
+  });
+
+  it('DEVOPS-DATA-SOURCE-8 チームのメンバーが 1 ページに収まらなくても、全部返す', async () => {
+    // why: メンバーの一覧は DevOps がページに分けて返すので、続きを読まないと人のチップから人が漏れるため
+    const members = [dev1, { id: 'dev2', displayName: 'dev2' }, { id: 'dev3', displayName: 'dev3' }];
+    const ds = await setup({ data: data({ members }) }, { pageSize: 2 });
+    expect((await ds.query.listTeamMembers()).map((m) => m.id)).toEqual(['dev1', 'dev2', 'dev3']);
+  });
+
+  it('DEVOPS-DATA-SOURCE-9 スプリントの日付は、UTC より遅れた時差の PC でも、DevOps の日付のまま返す', async () => {
+    // why: DevOps は日付を 0 時の UTC の時刻で返すので、時刻として PC の時差に直すと前の日になるため(計画の D2)
+    const before = process.env.TZ;
+    process.env.TZ = 'America/Los_Angeles';
+    cleanups.push(() => {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    });
+    const ds = await setup();
+    const { sprints } = await ds.query.listSprints();
+    expect(sprints.map((s) => [s.startDate, s.finishDate])).toEqual([['2026-11-25', '2026-12-08']]);
+  });
+});
+
+describe('DevOps 版は Wiki と接続先が無いときを扱う', () => {
+  it('DEVOPS-DATA-SOURCE-5 プロジェクトの Wiki が無ければ、ページは無いと返す', async () => {
+    // why: Wiki を作っていないプロジェクトでも、ゴールの無いスプリント画面を出せるようにするため
+    const ds = await setup({ hasProjectWiki: false });
+    expect(await ds.query.getWikiPage('/スプリント/チームA/スプリント 12')).toBeNull();
+  });
+
+  it('DEVOPS-DATA-SOURCE-16 コードの Wiki があっても、プロジェクトの Wiki のページを読む', async () => {
+    // why: Wiki の一覧にはリポジトリを出したコードの Wiki も並ぶので、最初の Wiki を読むと別の Wiki のページを読むため
+    const path = '/スプリント/チームA/スプリント 12';
+    const ds = await setup({
+      data: data({ wikiPages: [{ path, content: '## ゴール\nプロジェクトの Wiki のページ' }] }),
+      hasCodeWiki: true,
+    });
+    expect((await ds.query.getWikiPage(path))?.content).toBe('## ゴール\nプロジェクトの Wiki のページ');
+  });
+
+  it('DEVOPS-DATA-SOURCE-6 チームが見つからなければ、接続先が見つからないとして失敗する', async () => {
+    // why: 接続設定の後で DevOps からチームが消されたことを、画面で案内できるようにするため(計画の D9)
+    const ds = await setup({}, { settings: settingsOf({ id: 'ffffffff-ffff-4fff-bfff-ffffffffffff', name: '消えたチーム' }) });
+    expect(await failureOf(ds.query.listSprints())).toBe('targetNotFound');
+  });
+
+  it('DEVOPS-DATA-SOURCE-7 接続設定が無ければ、接続設定が無いとして失敗する', async () => {
+    // why: 接続先が分からないまま DevOps に問い合わせないため
+    const ds = await setup({}, { settings: null });
+    expect(await failureOf(ds.query.listSprints())).toBe('notConfigured');
+  });
+
+  it('DEVOPS-DATA-SOURCE-17 接続設定を保存し直すと、次の読み取りから新しいチームを読む', async () => {
+    // why: 接続設定の画面で保存した後に、アプリを起動し直さずにスプリント画面へ移るため(ADR-0012)
+    const settings = createMemorySettingsStore(null);
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: data() } });
+    const az = new FakeAz();
+    az.set('ok', [signedIn]);
+    cleanups.push(
+      () => devops.close(),
+      () => az.restore(),
+    );
+    const ds = createAdoDataSource({ settings, organizationBaseUrl: devops.organizationBaseUrl });
+    const 保存する前 = await failureOf(ds.query.listSprints());
+    await settings.save(settingsOf());
+    const 保存した後 = (await ds.query.listSprints()).sprints.map((s) => s.name);
+    expect({ 保存する前, 保存した後 }).toEqual({ 保存する前: 'notConfigured', 保存した後: ['スプリント 12'] });
+  });
+
+  it('DEVOPS-DATA-SOURCE-18 スプリントの ID が GUID の形でなければ、DevOps に問い合わせずに失敗する', async () => {
+    // why: URL のパスに入れる値は GUID の形のときだけにし、別の API のパスを作られないようにするため(security.md)
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: data() } });
+    const az = new FakeAz();
+    az.set('ok', [signedIn]);
+    cleanups.push(
+      () => devops.close(),
+      () => az.restore(),
+    );
+    const ds = createAdoDataSource({ settings: createMemorySettingsStore(settingsOf()), organizationBaseUrl: devops.organizationBaseUrl });
+    const failure = await ds.query.getTeamCalendar('../../_apis/projects').then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect({
+      失敗した: failure instanceof Error,
+      問い合わせ: devops.requests(),
+    }).toEqual({ 失敗した: true, 問い合わせ: [] });
+  });
+});

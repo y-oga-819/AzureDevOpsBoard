@@ -1,0 +1,249 @@
+import type { DataSourceSeed } from '../../src/ports/seed.js';
+import type { PbiState, TaskState } from '../../src/ports/types.js';
+
+/**
+ * 偽の DevOps サーバーの、チームの Boards と Wiki の読み取り(テスト用。計画 sprint-board)。
+ * DevOps 版が頼る形だけを真似る。本物と違うと分かったら、ここを直してからテストを直す。
+ * - スプリントの日付は、日付の 0 時の UTC(`2026-11-25T00:00:00Z`)で返す(推測。計画の「確かめられていないこと」)
+ * - WIQL は、DevOps 版が使う条件(作業項目の種類、Iteration Path、状態、エリアパス)だけを解釈する。知らない条件は 400 を返す
+ *   エリアパスの条件どうしは「または」、ほかの条件は「かつ」として扱う。結果は seed の配列の順(= 優先順)
+ * - 作業項目のまとめての取得は 200 件まで。リンク($expand)とフィールドの指定を一緒に送ると 400(推測)
+ *   読めない ID があると、`errorPolicy: Omit` なら その位置を null にして返し、指定しなければ全体を 404 にする(推測。計画の D7)
+ * - seed の配列の順番を、BacklogPriority の値にする(PBI もタスクも)
+ * - Wiki のページの本文は `includeContent=true` のときだけ返す
+ */
+export interface FakeBoardOptions {
+  /** このデータを持つチーム */
+  teamId: string;
+  /** 作業項目ごとのエリアパス。書いていない作業項目は `<プロジェクト>\<チーム>` */
+  areaPaths?: Record<number, string>;
+  /** チームの範囲(Team Field Values)。既定は `<プロジェクト>\<チーム>` で配下を含む */
+  teamAreas?: { value: string; includeChildren: boolean }[];
+  /** 取り下げた(Removed)タスク */
+  removedTaskIds?: readonly number[];
+  /** プロジェクトの Wiki があるか。既定はある */
+  hasProjectWiki?: boolean;
+  /** コードの Wiki(リポジトリを Wiki として出したもの)も、プロジェクトの Wiki より前に一覧に出すか */
+  hasCodeWiki?: boolean;
+  /** WIQL には出るが、まとめての取得では読めない作業項目(消された、エリアの権限が無い) */
+  unreadableIds?: readonly number[];
+  /** 優先順の値(BacklogPriority)が無い作業項目 */
+  noPriorityIds?: readonly number[];
+}
+
+type Handled = { status: number; body?: unknown; headers?: Record<string, string> } | null;
+
+const WIKI_ID = 'f1e2d3c4-b5a6-4978-8a6b-5c4d3e2f1a0b';
+const CODE_WIKI_ID = 'c0de0000-b5a6-4978-8a6b-5c4d3e2f1a0b';
+const TASK_STATES: Record<TaskState, string> = { todo: 'To Do', inProgress: 'In Progress', done: 'Done' };
+const PBI_STATES: Record<PbiState, string> = { new: 'New', approved: 'Approved', committed: 'Committed', done: 'Done', removed: 'Removed' };
+
+const timestamp = (date: string | null) => (date === null ? undefined : `${date}T00:00:00Z`);
+
+export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSeed }, projectName: string, teamName: string) {
+  const { data, teamId } = options;
+  const removed = new Set(options.removedTaskIds ?? []);
+  const unreadable = new Set(options.unreadableIds ?? []);
+  const noPriority = new Set(options.noPriorityIds ?? []);
+  const wikiVersions = new Map(data.wikiPages.map((p) => [p.path, 1]));
+
+  const items = () => {
+    const defaultArea = `${projectName}\\${teamName}`;
+    const areaOf = (id: number) => options.areaPaths?.[id] ?? defaultArea;
+    const tasks = data.tasks.map((t, index) => ({
+      id: t.id,
+      type: 'Task',
+      state: removed.has(t.id) ? 'Removed' : TASK_STATES[t.state],
+      iterationPath: t.iterationPath,
+      areaPath: areaOf(t.id),
+      priority: (index + 1) * 10,
+      fields: {
+        'System.Title': t.title,
+        'System.Description': t.description,
+        'System.Tags': t.tags.join('; '),
+        ...(t.assignedTo === null
+          ? {}
+          : {
+              'System.AssignedTo': {
+                id: t.assignedTo.id,
+                displayName: t.assignedTo.displayName,
+                uniqueName: `${t.assignedTo.id}@contoso.com`,
+              },
+            }),
+      },
+      relations: [
+        ...(t.parentId === null
+          ? []
+          : [{ rel: 'System.LinkTypes.Hierarchy-Reverse', url: `https://fake/_apis/wit/workItems/${t.parentId}` }]),
+        ...t.predecessorIds.map((id) => ({ rel: 'System.LinkTypes.Dependency-Reverse', url: `https://fake/_apis/wit/workItems/${id}` })),
+      ],
+    }));
+    const pbis = data.pbis.map((p, index) => ({
+      id: p.id,
+      type: 'Product Backlog Item',
+      state: PBI_STATES[p.state],
+      iterationPath: p.iterationPath,
+      areaPath: areaOf(p.id),
+      priority: (index + 1) * 10,
+      fields: {
+        'System.Title': p.title,
+        'System.Description': p.description,
+        'Microsoft.VSTS.Common.AcceptanceCriteria': p.acceptanceCriteria,
+      },
+      relations: [] as { rel: string; url: string }[],
+    }));
+    return [...tasks, ...pbis];
+  };
+
+  const teamAreas = () => options.teamAreas ?? [{ value: `${projectName}\\${teamName}`, includeChildren: true }];
+
+  /** DevOps 版が使う条件だけを解釈する。知らない条件があれば null */
+  const runWiql = (query: string): number[] | null => {
+    const condition = /\[([\w.]+)\]\s*(=|<>|UNDER)\s*'((?:[^']|'')*)'/gi;
+    const conditions = [...query.matchAll(condition)].map((m) => ({
+      field: m[1] ?? '',
+      op: (m[2] ?? '').toUpperCase(),
+      value: (m[3] ?? '').replace(/''/g, "'"),
+    }));
+    const leftover = query
+      .replace(condition, '')
+      .replace(/\[System\.TeamProject\]\s*=\s*@project/gi, '')
+      .replace(/SELECT\s+\[System\.Id\]\s+FROM\s+WorkItems\s+WHERE/i, '')
+      .replace(/ORDER\s+BY\s+\[[\w.]+\](\s+(ASC|DESC))?(\s*,\s*\[[\w.]+\](\s+(ASC|DESC))?)*/i, '')
+      .replace(/\b(AND|OR)\b|[()]/gi, '')
+      .trim();
+    const known = new Set(['System.WorkItemType', 'System.IterationPath', 'System.State', 'System.AreaPath']);
+    if (leftover !== '' || conditions.some((c) => !known.has(c.field))) return null;
+    const matches = (value: string, c: { op: string; value: string }) =>
+      c.op === '=' ? value === c.value : c.op === '<>' ? value !== c.value : value === c.value || value.startsWith(`${c.value}\\`);
+    const areaConditions = conditions.filter((c) => c.field === 'System.AreaPath');
+    const others = conditions.filter((c) => c.field !== 'System.AreaPath');
+    const valueOf = (item: ReturnType<typeof items>[number], field: string) =>
+      field === 'System.WorkItemType'
+        ? item.type
+        : field === 'System.IterationPath'
+          ? item.iterationPath
+          : field === 'System.State'
+            ? item.state
+            : item.areaPath;
+    return items()
+      .filter((item) => others.every((c) => matches(valueOf(item, c.field), c)))
+      .filter((item) => areaConditions.length === 0 || areaConditions.some((c) => matches(item.areaPath, c)))
+      .sort((a, b) => a.priority - b.priority)
+      .map((item) => item.id);
+  };
+
+  return {
+    teamId,
+
+    authenticatedUser: () => ({ id: data.me.id, providerDisplayName: data.me.displayName }),
+
+    members: () => data.members.map((m) => ({ identity: { id: m.id, displayName: m.displayName, uniqueName: `${m.id}@contoso.com` } })),
+
+    /** /<組織>/<プロジェクト>/<チーム>/_apis/... */
+    handleTeam: async (teamPath: string, url: URL, method: string, body: () => Promise<string>): Promise<Handled> => {
+      if (teamPath === '_apis/work/teamsettings/iterations' && method === 'GET') {
+        return {
+          status: 200,
+          body: {
+            count: data.sprints.length,
+            value: data.sprints.map((s) => ({
+              id: s.id,
+              name: s.name,
+              path: s.path,
+              attributes: { startDate: timestamp(s.startDate), finishDate: timestamp(s.finishDate) },
+            })),
+          },
+        };
+      }
+      const daysOff = /^_apis\/work\/teamsettings\/iterations\/([^/]+)\/teamdaysoff$/.exec(teamPath);
+      if (daysOff && method === 'GET') {
+        if (!data.sprints.some((s) => s.id === daysOff[1])) return { status: 404, body: { message: 'iteration not found' } };
+        const ranges = data.teamDaysOff.find((d) => d.sprintId === daysOff[1])?.daysOff ?? [];
+        return { status: 200, body: { daysOff: ranges.map((r) => ({ start: timestamp(r.start), end: timestamp(r.end) })) } };
+      }
+      if (teamPath === '_apis/work/teamsettings' && method === 'GET') {
+        return { status: 200, body: { backlogIteration: { id: 'root', name: data.rootPath, path: '' }, workingDays: data.workingDays } };
+      }
+      if (teamPath === '_apis/work/teamfieldvalues' && method === 'GET') {
+        const values = teamAreas();
+        return { status: 200, body: { field: { referenceName: 'System.AreaPath' }, defaultValue: values[0]?.value, values } };
+      }
+      if (teamPath === '_apis/wit/wiql' && method === 'POST') {
+        const { query } = JSON.parse(await body()) as { query: string };
+        const ids = runWiql(query);
+        if (ids === null) return { status: 400, body: { message: 'fake: unsupported WIQL' } };
+        const top = Number(url.searchParams.get('$top') ?? String(ids.length));
+        return { status: 200, body: { workItems: ids.slice(0, top).map((id) => ({ id })) } };
+      }
+      return null;
+    },
+
+    /** /<組織>/<プロジェクト>/_apis/... */
+    handleProject: async (path: string, url: URL, method: string, body: () => Promise<string>): Promise<Handled> => {
+      if (path === 'wit/workitemsbatch' && method === 'POST') {
+        const request = JSON.parse(await body()) as { ids: number[]; $expand?: string; fields?: string[]; errorPolicy?: string };
+        if (request.ids.length > 200) return { status: 400, body: { message: 'VS403474: too many ids' } };
+        if (request.$expand !== undefined && request.fields !== undefined) {
+          return { status: 400, body: { message: 'The expand parameter can not be used with the fields parameter.' } };
+        }
+        // まとめての取得はチームの範囲で絞らない(親の PBI がエリアの外でも取れる)
+        const all = items();
+        const omit = request.errorPolicy?.toLowerCase() === 'omit';
+        const readable = (id: number) => !unreadable.has(id) && all.some((i) => i.id === id);
+        if (!omit && request.ids.some((id) => !readable(id))) {
+          return { status: 404, body: { message: 'TF401232: Work item does not exist, or you do not have permissions to read it.' } };
+        }
+        const value = request.ids.map((id) => {
+          const item = all.find((i) => i.id === id);
+          if (item === undefined || unreadable.has(id)) return null;
+          const fields: Record<string, unknown> = {
+            'System.WorkItemType': item.type,
+            'System.State': item.state,
+            'System.IterationPath': item.iterationPath,
+            'System.AreaPath': item.areaPath,
+            'System.ChangedDate': '2026-11-27T01:00:00.000Z',
+            ...(noPriority.has(item.id) ? {} : { 'Microsoft.VSTS.Common.BacklogPriority': item.priority }),
+            ...item.fields,
+          };
+          // フィールドを指定したら、指定したフィールドだけを返す
+          const picked =
+            request.fields === undefined ? fields : Object.fromEntries(Object.entries(fields).filter(([k]) => request.fields?.includes(k)));
+          return {
+            id: item.id,
+            rev: 1,
+            fields: picked,
+            ...(request.$expand?.toLowerCase() === 'relations' ? { relations: item.relations } : {}),
+          };
+        });
+        return { status: 200, body: { count: value.length, value } };
+      }
+      if (path === 'wiki/wikis' && method === 'GET') {
+        const wikis = [
+          ...(options.hasCodeWiki === true ? [{ id: CODE_WIKI_ID, name: 'docs', type: 'codeWiki' }] : []),
+          ...(options.hasProjectWiki === false ? [] : [{ id: WIKI_ID, name: 'project.wiki', type: 'projectWiki' }]),
+        ];
+        return { status: 200, body: { count: wikis.length, value: wikis } };
+      }
+      if (path === `wiki/wikis/${WIKI_ID}/pages` && method === 'GET' && options.hasProjectWiki !== false) {
+        const pagePath = url.searchParams.get('path') ?? '';
+        const page = data.wikiPages.find((p) => p.path === pagePath);
+        if (page === undefined) return { status: 404, body: { message: 'WikiPageNotFoundException' } };
+        const includeContent = url.searchParams.get('includeContent') === 'true';
+        return {
+          status: 200,
+          body: { path: page.path, ...(includeContent ? { content: page.content } : {}) },
+          headers: { etag: `"${wikiVersions.get(page.path) ?? 1}"` },
+        };
+      }
+      if (path === `wiki/wikis/${CODE_WIKI_ID}/pages` && method === 'GET') {
+        return {
+          status: 200,
+          body: { path: url.searchParams.get('path') ?? '', content: '## ゴール\nコードの Wiki のページ' },
+          headers: { etag: '"9"' },
+        };
+      }
+      return null;
+    },
+  };
+}

@@ -24,6 +24,11 @@ export function errorResponse(err: Error, c: Context, log: (line: string) => voi
         return c.json({ error: 'unavailable' }, 502);
       case 'notImplemented':
         return c.json({ error: 'notImplemented' }, 501);
+      case 'notConfigured':
+        return c.json({ error: 'notConfigured' }, 409);
+      case 'targetNotFound':
+        // 画面は接続設定を確かめるよう案内する(計画 sprint-board の D9)
+        return c.json({ error: 'connectionTargetNotFound' }, 404);
     }
   }
   log(`API の処理に失敗しました(${err.name})`);

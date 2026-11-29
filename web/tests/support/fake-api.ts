@@ -2,10 +2,10 @@ import { vi } from 'vitest';
 
 /**
  * 画面の単体テストで、サーバーの API の応答を決める。画面から見て、サーバーは管理外の境界なので、fetch の一番外側だけを差し替える。
- * routes のキーはパス(クエリを除く)。値は応答か、URL から応答を決める関数。
+ * routes のキーはパス(クエリを除く)。値は応答か、URL から応答を決める関数(応答を遅らせるときは Promise を返す)。
  */
 export type ApiResponse = { status: number; body: unknown };
-export type Route = ApiResponse | ((url: URL, init?: RequestInit) => ApiResponse);
+export type Route = ApiResponse | ((url: URL, init?: RequestInit) => ApiResponse | Promise<ApiResponse>);
 
 export function stubApi(routes: Record<string, Route>): void {
   vi.stubGlobal(
@@ -16,7 +16,7 @@ export function stubApi(routes: Record<string, Route>): void {
       const key = `${init?.method ?? 'GET'} ${url.pathname}`;
       const route = routes[key] ?? routes[url.pathname];
       const { status, body } =
-        route === undefined ? { status: 404, body: { error: 'not_found' } } : typeof route === 'function' ? route(url, init) : route;
+        route === undefined ? { status: 404, body: { error: 'not_found' } } : typeof route === 'function' ? await route(url, init) : route;
       return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
     }),
   );

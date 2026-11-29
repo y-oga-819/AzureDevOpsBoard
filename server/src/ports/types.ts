@@ -67,3 +67,17 @@ export interface WikiPageDto {
   /** 競合を検出するための版(DevOps では ETag) */
   version: string;
 }
+
+export type Weekday = 'sunday' | 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday';
+
+/** 日付の範囲(YYYY-MM-DD。両端を含む) */
+export interface DateRange {
+  start: string;
+  end: string;
+}
+
+/** チームの稼働日(曜日)と、スプリントの期間のチームの休み。営業日を数えるのに使う */
+export interface TeamCalendarDto {
+  workingDays: readonly Weekday[];
+  daysOff: readonly DateRange[];
+}

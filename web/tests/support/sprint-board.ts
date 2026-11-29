@@ -1,0 +1,69 @@
+import type { SprintBoard, TaskCard, TaskState } from '../../src/api/sprint-board';
+
+/**
+ * スプリント画面の API の応答(GET /api/sprint-board)。画面イメージのスプリント 12 に、全部完了した PBI #120 を足した 1 組のデータ。
+ * 件数と割合は、サーバーが計算したものとして書く(画面は計算し直さない)。
+ */
+const dev1 = { id: 'dev1', displayName: 'dev1' };
+const dev2 = { id: 'dev2', displayName: 'dev2' };
+
+const card = (id: number, title: string, state: TaskState, assignee: typeof dev1 | null, isDecompose = false): TaskCard => ({
+  id,
+  title,
+  state,
+  assignee,
+  isDecompose,
+});
+const columnsOf = (tasks: TaskCard[]) => ({
+  todo: tasks.filter((t) => t.state === 'todo'),
+  inProgress: tasks.filter((t) => t.state === 'inProgress'),
+  done: tasks.filter((t) => t.state === 'done'),
+});
+const countOf = (tasks: TaskCard[]) => {
+  const doneCount = tasks.filter((t) => t.state === 'done').length;
+  return { doneCount, totalCount: tasks.length, doneRatio: tasks.length === 0 ? 0 : doneCount / tasks.length };
+};
+const lane = (id: number, title: string | null, tasks: TaskCard[]) => ({
+  pbi: { id, title },
+  tasks,
+  columns: columnsOf(tasks),
+  ...countOf(tasks),
+});
+
+const lane121 = [
+  card(131, 'IdPの設定値を環境変数に移す', 'done', dev1),
+  card(132, '/auth/login のリダイレクトを実装', 'done', dev1),
+  card(133, 'ACSでアサーションを検証する', 'inProgress', dev1),
+  card(134, 'ログイン失敗時のエラー画面', 'todo', null),
+];
+const lane122 = [
+  card(135, '一覧APIをWIQLで実装', 'inProgress', dev2),
+  card(136, '一覧画面のテーブル', 'todo', null),
+  card(137, '並べ替えAPIの呼び出し', 'todo', null),
+];
+const lane123 = [card(138, 'タスク分解', 'todo', null, true)];
+const teamTasks = [
+  card(140, 'CIのNode.jsを更新', 'done', dev2),
+  card(141, 'PIM申請の手順をWikiに書く', 'inProgress', dev1),
+  card(142, '依存ライブラリの脆弱性対応', 'todo', null),
+];
+
+export const sprintBoard = (change: Partial<Extract<SprintBoard, { kind: 'found' }>> = {}): SprintBoard => ({
+  kind: 'found',
+  sprint: { name: 'スプリント 12', startDate: '2026-11-25', finishDate: '2026-12-08', businessDays: { elapsed: 3, total: 10 } },
+  goal: 'ログインから案件一覧の表示までを、顧客デモで動かして見せられる状態にする',
+  progress: {
+    planned: { done: 5, total: 11, doneRatio: 5 / 11, totalRatio: 1 },
+    unplanned: { done: 1, total: 3, doneRatio: 1 / 11, totalRatio: 3 / 11 },
+    todayRatio: 0.3,
+  },
+  people: [dev1, dev2],
+  lanes: [
+    lane(121, 'SAMLでログインできる', lane121),
+    lane(122, '案件一覧を表示できる', lane122),
+    lane(123, 'デモ用のサンプルデータを用意する', lane123),
+  ],
+  teamLane: { tasks: teamTasks, columns: columnsOf(teamTasks), ...countOf(teamTasks) },
+  completedPbis: [{ id: 120, title: '開発環境を用意する', doneCount: 3, totalCount: 3 }],
+  ...change,
+});

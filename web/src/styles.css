@@ -261,3 +261,297 @@ select {
   color: var(--ok);
   font-size: 13px;
 }
+
+/* スプリント画面(画面イメージのスプリント画面) */
+.sprint {
+  max-width: 1240px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.sprint h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+}
+.sprint h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.sub {
+  color: var(--sub);
+  font-size: 13px;
+}
+.label {
+  font-size: 12px;
+  color: var(--sub);
+  font-weight: 500;
+}
+.goal {
+  font-size: 17px;
+  font-weight: 500;
+  margin-top: 4px;
+  white-space: pre-wrap;
+}
+.goal.is-empty {
+  color: var(--sub);
+  font-weight: 400;
+}
+.progress-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 28px;
+}
+.progress {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.progress-row {
+  display: grid;
+  grid-template-columns: 96px 1fr 96px;
+  gap: 12px;
+  align-items: center;
+}
+.progress-bar {
+  position: relative;
+  height: 28px;
+  border-radius: 6px;
+  background: #eef0f3;
+  overflow: hidden;
+}
+.progress-bar > div {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+}
+.progress-bar.is-planned .rest {
+  background: #c9d8f8;
+}
+.progress-bar.is-planned .done {
+  background: #2f6feb;
+}
+.progress-bar.is-unplanned .rest {
+  background: #f6d3b5;
+}
+.progress-bar.is-unplanned .done {
+  background: #b85a0e;
+}
+.progress-count {
+  text-align: right;
+  font-size: 13px;
+}
+.progress-count b {
+  font-size: 16px;
+}
+/* 今日の線はバーの部分(左右の 96px と隙間を除いた幅)の中に引く */
+.today-line {
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  border-left: 2px dashed var(--ink);
+}
+.today-line span {
+  position: absolute;
+  top: -20px;
+  transform: translateX(-50%);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.backlog-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.spacer {
+  flex: 1;
+}
+.toggle {
+  display: flex;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.toggle button {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.toggle button + button {
+  border-left: 1px solid var(--field-line);
+}
+.toggle button.is-on {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+.chip {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--field-line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.chip.is-on {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.columns-head,
+.lane-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.columns-head {
+  /* 段の枠線(1px)と段の中の余白(14px)にそろえる */
+  padding: 0 15px;
+}
+.columns-head h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.columns-head .count {
+  color: var(--sub);
+  font-weight: 400;
+}
+.lane {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+.lane.is-team {
+  border: 1px dashed #d9a97f;
+}
+.lane-head,
+.completed-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  background: #fafaf8;
+}
+.lane.is-team .lane-head {
+  background: #fdf6ef;
+  color: var(--warning);
+}
+.lane-toggle {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  cursor: pointer;
+}
+.lane-title {
+  font-weight: 600;
+}
+.lane-count {
+  font-size: 12px;
+  color: var(--sub);
+}
+.lane-columns {
+  padding: 10px 14px;
+}
+.column,
+.task-list,
+.completed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.task-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--surface);
+}
+.task-meta {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.task-list {
+  gap: 0;
+}
+.task-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-top: 1px solid #f0f0ec;
+}
+.task-row .task-title {
+  flex: 1;
+  min-width: 0;
+}
+.state {
+  min-width: 52px;
+  text-align: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: #efefec;
+  color: var(--sub);
+}
+.state.is-inProgress {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.state.is-done {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: #efefec;
+  color: var(--sub);
+}
+.badge.is-unplanned {
+  background: #fdebd8;
+  color: var(--warning);
+}
+.who {
+  font-size: 12px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.who.is-none {
+  background: #f0f0ec;
+  color: var(--disabled);
+}
+.completed {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.completed-list {
+  padding: 8px 14px 12px 52px;
+  gap: 4px;
+}

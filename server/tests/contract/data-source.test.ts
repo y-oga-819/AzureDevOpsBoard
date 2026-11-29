@@ -1,21 +1,52 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { must } from '../support/must.js';
 import { Task } from '../../src/domain/work-item/task.js';
 import { WikiPage } from '../../src/domain/wiki/wiki-page.js';
 import type { DataSource } from '../../src/ports/data-source.js';
+import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
+import { createMemorySettingsStore } from '../../src/ports/mock/mock-connection.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import type { DataSourceSeed } from '../../src/ports/seed.js';
+import { PROJECT, TEAM_A, connectionSeed, signedIn } from '../support/connection-seed.js';
+import { FakeAz } from '../support/fake-az.js';
+import { startFakeDevOps } from '../support/fake-devops.js';
 
 /**
  * ポートの契約テスト(ADR-0011)。同じテストを、ポートのすべての実装に流す。
- * DevOps 版を作ったら、偽の DevOps サーバーに seed を入れて DataSource を返す実装をここに足す。
+ * DevOps 版は、偽の DevOps サーバーに seed を入れ、接続設定でそのチームを選んだ状態で作る。
+ * DevOps 版はまだ一部のメソッドしか作っていないので、作ったメソッドのテストだけを流す(計画 sprint-board の D11)。
+ * メソッドを作るストーリーで、そのテストを readers の側へ移す。
  * テストは実装の詳細に触れず、ポートのメソッドの結果だけを見る。
  */
 type CreateDataSource = (seed: DataSourceSeed, now: () => Date) => Promise<DataSource>;
 
-const implementations: { name: string; create: CreateDataSource }[] = [
-  { name: 'モック版', create: async (seed, now) => createMockDataSource({ seed, now }) },
-];
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+const mock: { name: string; create: CreateDataSource } = {
+  name: 'モック版',
+  create: async (seed, now) => createMockDataSource({ seed, now }),
+};
+const devOps: { name: string; create: CreateDataSource } = {
+  name: 'DevOps 版',
+  create: async (seed) => {
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: seed } });
+    const az = new FakeAz();
+    az.set('ok', [signedIn]);
+    cleanups.push(
+      () => devops.close(),
+      () => az.restore(),
+    );
+    const settings = createMemorySettingsStore({ organization: 'my-org', project: PROJECT, team: TEAM_A, pollIntervalSeconds: 30 });
+    return createAdoDataSource({ settings, organizationBaseUrl: devops.organizationBaseUrl });
+  },
+};
+/** スプリント画面に要る読み取り。モック版と DevOps 版の両方に流す */
+const readers = [mock, devOps];
+/** DevOps 版をまだ作っていないメソッド。モック版だけに流す */
+const allMethods = [mock];
 
 const dev1 = { id: 'dev1', displayName: 'dev1' };
 const dev2 = { id: 'dev2', displayName: 'dev2' };
@@ -39,16 +70,22 @@ const pbi = (id: number, state: 'new' | 'approved' | 'committed' | 'done' | 'rem
   acceptanceCriteria: '',
 });
 
+const S1_ID = 'a1a1a1a1-0000-4000-8000-000000000001';
+const S2_ID = 'a1a1a1a1-0000-4000-8000-000000000002';
+const SX_ID = 'a1a1a1a1-0000-4000-8000-00000000000f';
+
 // 並び順を確かめるため、スプリントはわざと開始日の順にしない
 const seed: DataSourceSeed = {
   me: dev1,
   members: [dev1, dev2],
   rootPath: 'P',
   sprints: [
-    { id: 's2', name: 'S2', path: 'P\\S2', startDate: '2026-11-25', finishDate: '2026-12-08' },
-    { id: 'sx', name: '未定', path: 'P\\未定', startDate: null, finishDate: null },
-    { id: 's1', name: 'S1', path: 'P\\S1', startDate: '2026-11-11', finishDate: '2026-11-24' },
+    { id: S2_ID, name: 'S2', path: 'P\\S2', startDate: '2026-11-25', finishDate: '2026-12-08' },
+    { id: SX_ID, name: '未定', path: 'P\\未定', startDate: null, finishDate: null },
+    { id: S1_ID, name: 'S1', path: 'P\\S1', startDate: '2026-11-11', finishDate: '2026-11-24' },
   ],
+  workingDays: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+  teamDaysOff: [{ sprintId: S2_ID, daysOff: [{ start: '2026-11-26', end: '2026-11-26' }] }],
   pbis: [
     pbi(201, 'committed', 'P\\S2'),
     pbi(202, 'done', 'P\\S1'),
@@ -71,8 +108,8 @@ const T1 = new Date('2026-11-27T01:00:00.000Z');
 const T2 = new Date('2026-11-27T02:00:00.000Z');
 const ids = (items: readonly { id: number }[]) => items.map((i) => i.id).sort((a, b) => a - b);
 
-// 仕様一覧で describe の名前が読めるよう、名前は文字列のまま書く。実装の名前は implementations の name で区別する
-for (const { create } of implementations) {
+// 仕様一覧で describe の名前が読めるよう、名前は文字列のまま書く。実装の名前は mock と devOps の name で区別する
+for (const { create } of readers) {
   describe('ポートの読み取り', () => {
     it('PORT-CONTRACT-1 スプリントの一覧は開始日の順で、日付の無いスプリントも含む', async () => {
       // why: 今日を含むスプリントと次のスプリントを選ぶには開始日の順が要り、日付の無いスプリントは空の状態の文言を出すのに要るため
@@ -88,6 +125,58 @@ for (const { create } of implementations) {
       expect({ tasks: ids(tasks), parents: ids(parents) }).toEqual({ tasks: [301, 302, 303], parents: [201] });
     });
 
+    it('PORT-CONTRACT-6 自分とチームのメンバーを返す', async () => {
+      // why: 担当を自分にする操作と、人で絞り込むチップに要るため
+      const ds = await create(seed, () => T1);
+      expect({ me: await ds.query.whoAmI(), members: await ds.query.listTeamMembers() }).toEqual({ me: dev1, members: [dev1, dev2] });
+    });
+    it('PORT-CONTRACT-17 スプリントの作業項目は、親の PBI をバックログの順に、タスクをタスクの順に返す', async () => {
+      // why: スプリント画面は、レーンをバックログの優先順に、カードをチームが並べたタスクの順に出すため
+      const 順番 = {
+        ...seed,
+        pbis: [pbi(212, 'committed', 'P\\S9'), pbi(211, 'committed', 'P\\S9')],
+        tasks: [task(402, 211, 'P\\S9'), task(401, 212, 'P\\S9'), task(403, 211, 'P\\S9')],
+      };
+      const ds = await create(順番, () => T1);
+      const { tasks, parents } = await ds.query.listSprintWorkItems('P\\S9');
+      expect({ tasks: tasks.map((t) => t.id), parents: parents.map((p) => p.id) }).toEqual({ tasks: [402, 401, 403], parents: [212, 211] });
+    });
+
+    it('PORT-CONTRACT-18 チームの稼働日と、そのスプリントの期間のチームの休みを返す', async () => {
+      // why: スプリントの営業日を、DevOps のチームの設定と同じに数えるため(計画 sprint-board の D1)
+      const ds = await create(seed, () => T1);
+      expect({ s2: await ds.query.getTeamCalendar(S2_ID), s1: await ds.query.getTeamCalendar(S1_ID) }).toEqual({
+        s2: {
+          workingDays: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+          daysOff: [{ start: '2026-11-26', end: '2026-11-26' }],
+        },
+        s1: { workingDays: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'], daysOff: [] },
+      });
+    });
+  });
+
+  describe('Wiki のページの読み取り', () => {
+    it('PORT-CONTRACT-13 無い Wiki のページを読むと、無いを返す', async () => {
+      // why: スプリントを初めて開いたときにページを作るかどうかを決めるため(ADR-0005)
+      const ds = await create(seed, () => T1);
+      expect(await ds.wikiPages.get('/スプリント/無い')).toBeNull();
+    });
+
+    it('PORT-CONTRACT-19 Wiki のページを読むクエリは、本文と版を返し、無いページには無いを返す', async () => {
+      // why: スプリント画面はゴールを読むだけなので、集約を作らずに本文を読み、版はゴールを書くストーリーで競合を確かめるのに使うため(計画 sprint-board の D8)
+      const ds = await create(seed, () => T1);
+      const page = await ds.query.getWikiPage('/スプリント/S2');
+      expect({
+        content: page?.content,
+        版がある: typeof page?.version === 'string' && page.version !== '',
+        無い: await ds.query.getWikiPage('/スプリント/無い'),
+      }).toEqual({ content: '## ゴール\nデモで見せる', 版がある: true, 無い: null });
+    });
+  });
+}
+
+for (const { create } of allMethods) {
+  describe('ポートの読み取り', () => {
     it('PORT-CONTRACT-3 バックログは、完了と取り下げを除いた PBI を優先順に、子タスクと一緒に返す', async () => {
       // why: バックログ画面は、これからやる PBI だけを優先順に並べ、展開するとタスクを出すため
       const ds = await create(seed, () => T1);
@@ -112,12 +201,6 @@ for (const { create } of implementations) {
       const T1より後 = await ds.query.listChangedSince(T1);
       const T2より後 = await ds.query.listChangedSince(T2);
       expect({ T1より後: ids(T1より後.tasks), T2より後: ids(T2より後.tasks) }).toEqual({ T1より後: [301], T2より後: [] });
-    });
-
-    it('PORT-CONTRACT-6 自分とチームのメンバーを返す', async () => {
-      // why: 担当を自分にする操作と、人で絞り込むチップに要るため
-      const ds = await create(seed, () => T1);
-      expect({ me: await ds.query.whoAmI(), members: await ds.query.listTeamMembers() }).toEqual({ me: dev1, members: [dev1, dev2] });
     });
   });
 
@@ -193,12 +276,6 @@ for (const { create } of implementations) {
       await ds.pbis.move(205, { before: 201 });
       const { pbis } = await ds.query.listBacklog();
       expect(pbis.map((p) => p.id)).toEqual([205, 201, 204]);
-    });
-
-    it('PORT-CONTRACT-13 無い Wiki のページを読むと、無いを返す', async () => {
-      // why: スプリントを初めて開いたときにページを作るかどうかを決めるため(ADR-0005)
-      const ds = await create(seed, () => T1);
-      expect(await ds.wikiPages.get('/スプリント/無い')).toBeNull();
     });
 
     it('PORT-CONTRACT-14 Wiki のページを新しく作ると版が返り、次から読める', async () => {

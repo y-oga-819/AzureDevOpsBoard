@@ -30,8 +30,6 @@ const dataSource = dataSourceFromEnv(process.env.BOARD_DATA_SOURCE);
 
 // モック版のサンプルデータは、起動した日(利用者の PC の日付)を含むスプリントを持つ
 const today = new Date().toLocaleDateString('sv-SE');
-const data = dataSource === 'mock' ? createMockDataSource({ seed: sampleSeed(today), now: () => new Date() }) : createAdoDataSource();
-
 // モック版は利用者の PC に設定ファイルを書かない(ADR-0012)。
 // DevOps 版の書き込みの確認(検証だけの作成)は、試作で確かめるまで使わない(計画の Q3)
 const connection =
@@ -40,6 +38,8 @@ const settings =
   dataSource === 'mock'
     ? createMemorySettingsStore(sampleSettings)
     : createFileSettingsStore(settingsDirectory({ platform: process.platform, env: process.env, homeDir: homedir() }));
+const data =
+  dataSource === 'mock' ? createMockDataSource({ seed: sampleSeed(today), now: () => new Date() }) : createAdoDataSource({ settings });
 
 const app = createApp({ port, sessionToken: randomBytes(32).toString('base64url'), staticRoot, dataSource, data, connection, settings });
 

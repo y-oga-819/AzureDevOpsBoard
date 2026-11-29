@@ -1,0 +1,330 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { App } from '../../src/App';
+import type { SprintBoard } from '../../src/api/sprint-board';
+import { TEAM_B, signedInRoutes, stubApi, type ApiResponse, type Route } from '../support/fake-api';
+import { sprintBoard } from '../support/sprint-board';
+
+/** そのパスで画面を開く。スプリント画面の API の応答は response(既定はスプリント 12) */
+const 開く = (path = '/', response: Route = { status: 200, body: sprintBoard() }, routes: Record<string, Route> = {}) => {
+  stubApi({ ...signedInRoutes(), 'GET /api/sprint-board': response, ...routes });
+  window.history.pushState({}, '', path);
+  render(<App />);
+};
+const 見出し = () => screen.findByRole('heading', { level: 1, name: 'スプリント 12' });
+const レーン = (name: string) => screen.getByRole('region', { name });
+/** そのレーンに出ているカードの番号(出ている順) */
+const カード = (lane: HTMLElement) =>
+  within(lane)
+    .queryAllByRole('listitem')
+    .map((li) => Number(/#(\d+)/.exec(li.textContent ?? '')?.[1]));
+const 列 = (lane: HTMLElement, name: '未着手' | '進行中' | '完了') => カード(within(lane).getByRole('list', { name }));
+const 失敗 = (status: number, body: unknown): ApiResponse => ({ status, body });
+
+describe('スプリント画面の見出しとゴール', () => {
+  it('SPRINT-SCREEN-1 起動するとスプリント画面が出て、スプリント名、期間、営業日の経過を出す', async () => {
+    // why: デイリースクラムで開いたときに、今のスプリントと、何日目かがすぐ分かるようにするため
+    開く();
+    expect(await 見出し()).toBeInTheDocument();
+    expect(screen.getByText('11/25(水)〜12/8(火) ・ 営業日 3 / 10 日経過')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'スプリント' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('SPRINT-SCREEN-2 スプリントゴールを出す', async () => {
+    // why: 会議の初めに、スプリントで目指すことを全員で確かめるため
+    開く();
+    const goal = await screen.findByRole('region', { name: 'スプリントゴール' });
+    expect(within(goal).getByText('ログインから案件一覧の表示までを、顧客デモで動かして見せられる状態にする')).toBeInTheDocument();
+  });
+
+  it('SPRINT-SCREEN-3 ゴールが無ければ、まだ書かれていないと出す', async () => {
+    // why: Wiki のページが無いのか、読み込めていないのかを取り違えないため(計画の D16)
+    開く('/', { status: 200, body: sprintBoard({ goal: null }) });
+    const goal = await screen.findByRole('region', { name: 'スプリントゴール' });
+    expect(within(goal).getByText('ゴールはまだ書かれていません')).toBeInTheDocument();
+  });
+});
+
+describe('スプリント画面の進捗バー', () => {
+  it('SPRINT-SCREEN-4 進捗バーに、計画タスクと計画外の完了の件数と、今日の線を出す', async () => {
+    // why: 計画したタスクと計画外のタスクがどこまで終わったかを、今日の位置と比べて話せるようにするため
+    開く();
+    const progress = await screen.findByRole('region', { name: '進捗' });
+    expect({
+      計画タスク: within(progress).getByRole('progressbar', { name: '計画タスク' }).getAttribute('aria-valuetext'),
+      計画外: within(progress).getByRole('progressbar', { name: '計画外' }).getAttribute('aria-valuetext'),
+      今日の線: within(progress).queryByText('今日(3/10営業日)') !== null,
+    }).toEqual({ 計画タスク: '11 件中 5 件完了', 計画外: '3 件中 1 件完了', 今日の線: true });
+  });
+});
+
+describe('スプリント画面のカンバンとリスト', () => {
+  it('SPRINT-SCREEN-5 既定はカンバンで、PBI ごとのレーンと、計画外のチームタスクのレーンを、状態の列で出す', async () => {
+    // why: デイリースクラムで、PBI ごとに誰が何をしているかを状態の列で見るため(既定はカンバン。指示書)
+    開く();
+    await 見出し();
+    expect(screen.getByRole('button', { name: 'カンバン' })).toHaveAttribute('aria-pressed', 'true');
+    const lanes = screen.getAllByRole('region', { name: /^#\d+ |^チームタスク/ }).map((r) => r.getAttribute('aria-label'));
+    expect({
+      lanes,
+      '#121': {
+        未着手: 列(レーン('#121 SAMLでログインできる'), '未着手'),
+        進行中: 列(レーン('#121 SAMLでログインできる'), '進行中'),
+        完了: 列(レーン('#121 SAMLでログインできる'), '完了'),
+      },
+      チームタスク: 列(レーン('チームタスク(PBIなし)'), '完了'),
+      計画外の印: within(レーン('チームタスク(PBIなし)')).queryByText('計画外') !== null,
+    }).toEqual({
+      lanes: ['#121 SAMLでログインできる', '#122 案件一覧を表示できる', '#123 デモ用のサンプルデータを用意する', 'チームタスク(PBIなし)'],
+      '#121': { 未着手: [134], 進行中: [133], 完了: [131, 132] },
+      チームタスク: [140],
+      計画外の印: true,
+    });
+  });
+
+  it('SPRINT-SCREEN-6 リストに切り替えると、PBI ごとにタスクの状態と担当の一覧を出す', async () => {
+    // why: カードを並べるより一覧のほうが、タスクの多い PBI を見渡しやすいため
+    開く();
+    await 見出し();
+    fireEvent.click(screen.getByRole('button', { name: 'リスト' }));
+    const rows = within(レーン('#121 SAMLでログインできる')).getAllByRole('listitem');
+    expect({
+      押されている: screen.getByRole('button', { name: 'リスト' }).getAttribute('aria-pressed'),
+      列が無い: within(レーン('#121 SAMLでログインできる')).queryByRole('list', { name: '完了' }) === null,
+      行: rows.map((r) => r.textContent),
+    }).toEqual({
+      押されている: 'true',
+      列が無い: true,
+      行: [
+        expect.stringMatching(/完了.*#131 IdPの設定値を環境変数に移す.*dev1/),
+        expect.stringMatching(/完了.*#132 \/auth\/login のリダイレクトを実装.*dev1/),
+        expect.stringMatching(/進行中.*#133 ACSでアサーションを検証する.*dev1/),
+        expect.stringMatching(/未着手.*#134 ログイン失敗時のエラー画面.*未割当/),
+      ],
+    });
+  });
+
+  it('SPRINT-SCREEN-11 タスク分解のカードに自動生成と出す', async () => {
+    // why: アプリが自動で作ったタスクだと分かり、PBI をタスクに分ける作業が残っていると気づけるようにするため
+    開く();
+    await 見出し();
+    const lane = レーン('#123 デモ用のサンプルデータを用意する');
+    expect(within(within(lane).getByRole('listitem')).getByText('自動生成')).toBeInTheDocument();
+  });
+
+  it('SPRINT-SCREEN-9 完了した PBI は畳んで件数を出し、開くと PBI の一覧を出す', async () => {
+    // why: もう話すことの無い PBI で画面を埋めず、終わったものも確かめられるようにするため(計画の D4)
+    開く();
+    await 見出し();
+    const button = screen.getByRole('button', { name: '完了したPBIを開く' });
+    const 畳んだとき = {
+      件数: screen.queryByText('完了したPBI 1件') !== null,
+      一覧: screen.queryByText('#120 開発環境を用意する(3/3)') !== null,
+    };
+    fireEvent.click(button);
+    expect({
+      畳んだとき,
+      開いたとき: screen.queryByText('#120 開発環境を用意する(3/3)') !== null,
+      expanded: button.getAttribute('aria-expanded'),
+    }).toEqual({
+      畳んだとき: { 件数: true, 一覧: false },
+      開いたとき: true,
+      expanded: 'true',
+    });
+  });
+
+  it('SPRINT-SCREEN-10 レーンを閉じると、そのレーンのカードを隠す', async () => {
+    // why: 話し終わった PBI を閉じて、次の PBI に目を向けられるようにするため
+    開く();
+    await 見出し();
+    const lane = レーン('#121 SAMLでログインできる');
+    fireEvent.click(within(lane).getByRole('button', { name: 'この段を閉じる' }));
+    expect({
+      カード: カード(lane),
+      ボタン: within(lane).getByRole('button', { name: 'この段を開く' }).getAttribute('aria-expanded'),
+      他のレーン: カード(レーン('#122 案件一覧を表示できる')),
+    }).toEqual({ カード: [], ボタン: 'false', 他のレーン: [136, 137, 135] });
+  });
+});
+
+describe('スプリント画面を人で絞り込む', () => {
+  it('SPRINT-SCREEN-7 人で絞り込むと、その人のカードだけを出し、列の件数とカードの無いレーンも変わる', async () => {
+    // why: 自分の番に、自分のカードだけを見て話せるようにするため。進捗とレーンの件数はチーム全体のまま(計画の D5)
+    開く();
+    await 見出し();
+    fireEvent.click(screen.getByRole('button', { name: 'dev1' }));
+    expect({
+      押されている: screen.getByRole('button', { name: 'dev1' }).getAttribute('aria-pressed'),
+      レーン: screen.getAllByRole('region', { name: /^#\d+ |^チームタスク/ }).map((r) => r.getAttribute('aria-label')),
+      カード: [カード(レーン('#121 SAMLでログインできる')), カード(レーン('チームタスク(PBIなし)'))],
+      列の件数: ['未着手', '進行中', '完了'].map(
+        (name) => screen.getByRole('heading', { level: 3, name: new RegExp(`^${name}`) }).textContent,
+      ),
+      レーンの件数: within(レーン('#121 SAMLでログインできる')).queryByText('2/4') !== null,
+    }).toEqual({
+      押されている: 'true',
+      レーン: ['#121 SAMLでログインできる', 'チームタスク(PBIなし)'],
+      カード: [[133, 131, 132], [141]],
+      列の件数: ['未着手 0', '進行中 2', '完了 2'],
+      レーンの件数: true,
+    });
+  });
+
+  it('SPRINT-SCREEN-8 未割当で絞り込むと、担当の無いカードだけを出す', async () => {
+    // why: 誰も持っていないタスクを、会議で担当を決めるために探すため
+    開く();
+    await 見出し();
+    fireEvent.click(screen.getByRole('button', { name: '未割当' }));
+    const cards = screen.getAllByRole('region', { name: /^#\d+ |^チームタスク/ }).flatMap((lane) => カード(lane));
+    expect(cards).toEqual([134, 136, 137, 138, 142]);
+  });
+});
+
+describe('スプリント画面を出せないとき', () => {
+  it('SPRINT-SCREEN-12 今日を含むスプリントが無ければ、そう出す', async () => {
+    // why: スプリントの合間に開いても、エラーではなく今の状態が分かるようにするため(3 種類の文言は #6)
+    開く('/', { status: 200, body: { kind: 'noCurrentSprint' } satisfies SprintBoard });
+    expect(await screen.findByText('今日を含むスプリントがありません')).toBeInTheDocument();
+  });
+
+  it('SPRINT-SCREEN-13 接続設定が無ければ、接続設定の画面へ移る', async () => {
+    // why: 初めて起動した人を、何も出ない画面ではなく、最初にすることへ案内するため(計画の D9)
+    開く('/', { status: 200, body: { kind: 'notConfigured' } satisfies SprintBoard });
+    expect(await screen.findByRole('heading', { level: 1, name: '接続設定' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/connect');
+  });
+
+  it('SPRINT-SCREEN-14 接続先のチームが見つからなければ、接続設定を確かめるよう出す', async () => {
+    // why: DevOps でチームが消されたか、見る権限が無くなったことを伝え、接続設定で選び直してもらうため(計画の D9)
+    開く('/', 失敗(404, { error: 'connectionTargetNotFound' }));
+    const alert = await screen.findByRole('alert');
+    expect({
+      文言: alert.textContent,
+      リンク: within(alert).getByRole('link', { name: '接続設定' }).getAttribute('href'),
+    }).toEqual({
+      文言: expect.stringContaining('接続先のチームが見つからないか、見る権限がありません。接続設定を確かめてください'),
+      リンク: '/connect',
+    });
+  });
+
+  it.each([
+    {
+      id: 'SPRINT-SCREEN-15 読み込めなかったとき、ログインが要るならそう案内する',
+      応答: 失敗(401, { error: 'signInRequired' }),
+      文言: 'ログインが必要か、この組織に参加していません',
+    },
+    {
+      id: 'SPRINT-SCREEN-16 読み込めなかったとき、DevOps が混み合っていれば待つ秒数を案内する',
+      応答: 失敗(429, { error: 'throttled', retryAfterSeconds: 7 }),
+      文言: 'DevOps が混み合っています。7 秒後に',
+    },
+    {
+      id: 'SPRINT-SCREEN-17 読み込めなかったとき、DevOps に届かなければそう案内する',
+      応答: 失敗(502, { error: 'unavailable' }),
+      文言: 'DevOps に接続できません',
+    },
+    {
+      id: 'SPRINT-SCREEN-18 読み込めなかったとき、アプリが再起動されていたら画面を開き直すよう出す',
+      応答: 失敗(401, { error: 'unauthorized' }),
+      文言: 'アプリが再起動されました。画面を開き直してください',
+    },
+    {
+      id: 'SPRINT-SCREEN-19 読み込めなかったとき、権限が無ければそう案内する',
+      応答: 失敗(403, { error: 'forbidden' }),
+      文言: 'この組織を読む権限がありません',
+    },
+    {
+      id: 'SPRINT-SCREEN-20 読み込めなかったとき、理由が分からなければ、もう一度開くよう案内する',
+      応答: 失敗(500, { error: 'internal' }),
+      文言: 'スプリント画面を読み込めませんでした。画面を開き直してください',
+    },
+  ])('$id', async ({ 応答, 文言 }) => {
+    // why: 利用者にできること(ログインし直す、待つ、ネットワークや権限を確かめる、開き直す)が理由ごとに違うため。文言は接続設定の画面にそろえる(計画の D16)
+    開く('/', 応答);
+    expect((await screen.findByRole('alert')).textContent).toContain(文言);
+  });
+});
+
+describe('スプリント画面と接続設定の画面の切り替え', () => {
+  it('SPRINT-SCREEN-21 知らない画面のパスを開くと、スプリント画面を出す', async () => {
+    // why: 古いブックマークや打ち間違いでも、何も出ない画面にしないため(計画の D18)
+    開く('/no-such-page');
+    expect(await 見出し()).toBeInTheDocument();
+  });
+
+  it('SPRINT-SCREEN-22 左のメニューで、スプリント画面と接続設定を行き来できる', async () => {
+    // why: 会議の途中で接続先を確かめて、すぐスプリント画面に戻れるようにするため
+    開く();
+    await 見出し();
+    fireEvent.click(screen.getByRole('link', { name: '接続設定' }));
+    const 接続設定 = {
+      見出し: (await screen.findByRole('heading', { level: 1, name: '接続設定' })) !== null,
+      今の画面: screen.getByRole('link', { name: '接続設定' }).getAttribute('aria-current'),
+    };
+    fireEvent.click(screen.getByRole('link', { name: 'スプリント' }));
+    expect({ 接続設定, 戻った: (await 見出し()) !== null }).toEqual({ 接続設定: { 見出し: true, 今の画面: 'page' }, 戻った: true });
+  });
+
+  it('SPRINT-SCREEN-23 接続設定でチームを変えて保存すると、前のチームの中身を出さずに、新しいチームのスプリントを出す', async () => {
+    // why: 保存した直後に前のチームのカードが出ると、会議で別のチームの状況を話してしまうため(計画の D10)
+    let team = 'A';
+    const チームB: { 答える?: (response: ApiResponse) => void } = {};
+    const sprintRoute: Route = () =>
+      team === 'A'
+        ? { status: 200, body: sprintBoard() }
+        : new Promise<ApiResponse>((ok) => {
+            チームB.答える = ok;
+          });
+    開く('/', sprintRoute, {
+      'PUT /api/connection/settings': (_url, init) => {
+        team = 'B';
+        return { status: 200, body: { kind: 'saved', settings: JSON.parse(String(init?.body)) } };
+      },
+    });
+    await 見出し();
+    fireEvent.click(screen.getByRole('link', { name: '接続設定' }));
+    await screen.findByRole('option', { name: 'チームA', selected: true });
+    fireEvent.change(screen.getByLabelText('チーム'), { target: { value: TEAM_B.id } });
+    fireEvent.click(screen.getByRole('button', { name: '保存してスプリント画面へ' }));
+    // 新しいチームのスプリントを読み始めて、まだ応答が無い間
+    await waitFor(() =>
+      expect({ パス: window.location.pathname, 読み始めた: チームB.答える !== undefined }).toEqual({ パス: '/', 読み始めた: true }),
+    );
+    const 待っている間 = screen.queryByRole('heading', { level: 1, name: 'スプリント 12' });
+    チームB.答える?.({
+      status: 200,
+      body: sprintBoard({
+        sprint: { name: 'スプリント 7', startDate: '2026-11-25', finishDate: '2026-12-08', businessDays: { elapsed: 3, total: 10 } },
+      }),
+    });
+    expect({ 待っている間, 新しいチーム: (await screen.findByRole('heading', { level: 1, name: 'スプリント 7' })) !== null }).toEqual({
+      待っている間: null,
+      新しいチーム: true,
+    });
+  });
+});
+
+describe('接続設定の画面への出入り', () => {
+  it('CONNECT-SETTINGS-1 接続設定を開くと接続設定の画面が出る', async () => {
+    // why: 左のメニューやリンクから、Azure DevOps への接続を確かめる画面を開けるようにするため
+    開く('/connect');
+    expect(await screen.findByRole('heading', { level: 1, name: '接続設定' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '接続設定' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('CONNECT-SETTINGS-15 保存するとスプリント画面へ移る', async () => {
+    // why: 接続先を決めたら、すぐにそのチームのスプリントを見られるようにするため(#4 の Q2 で後回しにしたもの)
+    const put = vi.fn((_url: URL, init?: RequestInit) => ({
+      status: 200,
+      body: { kind: 'saved', settings: JSON.parse(String(init?.body)) },
+    }));
+    開く('/connect', { status: 200, body: sprintBoard() }, { 'PUT /api/connection/settings': put });
+    await screen.findByRole('option', { name: 'チームA', selected: true });
+    fireEvent.click(screen.getByRole('button', { name: '保存してスプリント画面へ' }));
+    expect({ 見出し: (await 見出し()) !== null, パス: window.location.pathname, 保存した: put.mock.calls.length }).toEqual({
+      見出し: true,
+      パス: '/',
+      保存した: 1,
+    });
+  });
+});

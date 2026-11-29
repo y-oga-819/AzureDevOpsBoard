@@ -1,24 +1,317 @@
+import { isGuid } from '../../domain/connection/guid.js';
+import type { ConnectionSettings } from '../../domain/connection/settings.js';
+import { WikiPage } from '../../domain/wiki/wiki-page.js';
+import type { SettingsStore } from '../connection.js';
 import { DataSourceError, type DataSource } from '../data-source.js';
+import type { PbiDto, PbiState, Person, SprintDto, TaskDto, TaskState, TeamCalendarDto, Weekday, WikiPageDto } from '../types.js';
+import { API_VERSION, PAGE_SIZE, createAdoClient } from './ado-client.js';
+
+export interface AdoDataSourceOptions {
+  /** 接続設定。要求のたびに読む(ADR-0012) */
+  settings: SettingsStore;
+  /** 組織の REST の根の URL。既定は https://dev.azure.com/<組織>。テストでは偽の DevOps サーバーに向ける */
+  organizationBaseUrl?: (organization: string) => string;
+  /** Azure CLI の時間切れ(ミリ秒) */
+  cliTimeoutMs?: number;
+}
+
+/** 作業項目のまとめての取得の 1 回の上限 */
+const BATCH_SIZE = 200;
+const TASK_STATES: Record<string, TaskState> = { 'To Do': 'todo', 'In Progress': 'inProgress', Done: 'done' };
+const PBI_STATES: Record<string, PbiState> = { New: 'new', Approved: 'approved', Committed: 'committed', Done: 'done', Removed: 'removed' };
+const WEEKDAYS: readonly Weekday[] = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const PARENT_FIELDS = [
+  'System.WorkItemType',
+  'System.Title',
+  'System.State',
+  'System.IterationPath',
+  'System.Description',
+  'System.ChangedDate',
+  'Microsoft.VSTS.Common.AcceptanceCriteria',
+  'Microsoft.VSTS.Common.BacklogPriority',
+];
+
+type Fields = Record<string, unknown>;
+type Relation = { rel?: unknown; url?: unknown };
+type WorkItem = { id: number; rev: number; fields: Fields; relations?: Relation[] };
 
 /**
- * DevOps 版(ADR-0008)。中身は、各ストーリーの「DevOps 版で確かめること」で足す。
- * 足すときは、契約テスト(tests/contract/)に、偽の DevOps サーバーへ seed を入れてこの実装を返すものを加える。
+ * DevOps 版(ADR-0008)。スプリント画面に要る読み取りを作った(計画 sprint-board の「DevOps 版の読み取り」)。
+ * 作ったメソッドは、契約テスト(tests/contract/)の readers に流す。残りは各ストーリーで足す。
+ * - 接続設定は要求のたびに読む。無いか読めなければ notConfigured、プロジェクトかチームが 404 なら targetNotFound を throw する(計画の D9)
+ * - URL のパスに入れる値は GUID の形のときだけにし、WIQL の文字列の「'」は重ねる(docs/design/security.md)
  */
-export function createAdoDataSource(): DataSource {
+export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
+  const { call, json } = createAdoClient(options);
   const notYet = async (): Promise<never> => {
     throw new DataSourceError('notImplemented', 'DevOps 版はまだ使えません。BOARD_DATA_SOURCE=mock で起動してください');
   };
+
+  const target = async (): Promise<ConnectionSettings> => {
+    const load = await options.settings.load();
+    if (load.kind !== 'saved') throw new DataSourceError('notConfigured', '接続設定がありません');
+    const { settings } = load;
+    if (!isGuid(settings.project.id) || !isGuid(settings.team.id)) throw new DataSourceError('notConfigured', '接続設定が正しくありません');
+    return settings;
+  };
+
+  /** 呼んで JSON を読む。404 は接続先(プロジェクトかチーム)が無いとして扱う */
+  const get = async <T>(settings: ConnectionSettings, path: string, init?: Parameters<typeof call>[2]): Promise<T> => {
+    const res = await call(settings.organization, path, init);
+    if (res.status === 404) {
+      await res.body?.cancel();
+      throw new DataSourceError('targetNotFound', '接続設定のプロジェクトかチームが見つかりません');
+    }
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません');
+    }
+    return json<T>(res);
+  };
+  const teamApi = (s: ConnectionSettings, path: string) => `${s.project.id}/${s.team.id}/_apis/${path}`;
+  const projectApi = (s: ConnectionSettings, path: string) => `${s.project.id}/_apis/${path}`;
+  const withVersion = (path: string) => `${path}${path.includes('?') ? '&' : '?'}api-version=${API_VERSION}`;
+
+  const teamSettings = (s: ConnectionSettings) =>
+    get<{ backlogIteration?: { name?: unknown }; workingDays?: unknown }>(s, withVersion(teamApi(s, 'work/teamsettings')));
+
+  /** 作業項目をまとめて取る。読めない ID は飛ばす(計画の D7)。返す順は ids の順 */
+  const batch = async (s: ConnectionSettings, ids: readonly number[], request: { $expand: 'Relations' } | { fields: string[] }) => {
+    const chunks: number[][] = [];
+    for (let i = 0; i < ids.length; i += BATCH_SIZE) chunks.push(ids.slice(i, i + BATCH_SIZE));
+    const pages = await Promise.all(
+      chunks.map((chunk) =>
+        get<{ value?: unknown }>(s, withVersion(projectApi(s, 'wit/workitemsbatch')), {
+          method: 'POST',
+          contentType: 'application/json',
+          body: JSON.stringify({ ids: chunk, ...request, errorPolicy: 'Omit' }),
+        }),
+      ),
+    );
+    const byId = new Map<number, WorkItem>();
+    for (const page of pages) {
+      // 読めない ID は null で返るか、結果から除かれる(どちらか確かめていない。計画の「確かめられていないこと」)
+      for (const item of Array.isArray(page.value) ? (page.value as unknown[]) : []) {
+        const workItem = asWorkItem(item);
+        if (workItem !== null) byId.set(workItem.id, workItem);
+      }
+    }
+    return ids.flatMap((id) => byId.get(id) ?? []);
+  };
+
+  const wikiPage = async (path: string): Promise<WikiPageDto | null> => {
+    const s = await target();
+    const { value } = await get<{ value?: unknown }>(s, withVersion(projectApi(s, 'wiki/wikis')));
+    // 一覧にはコードの Wiki も並ぶので、プロジェクトの Wiki を選ぶ(計画の D8)
+    const wiki = (Array.isArray(value) ? (value as Fields[]) : []).find((w) => w.type === 'projectWiki');
+    if (wiki === undefined || typeof wiki.id !== 'string' || !isGuid(wiki.id)) return null;
+    const query = `path=${encodeURIComponent(path)}&includeContent=true`;
+    const res = await call(s.organization, withVersion(projectApi(s, `wiki/wikis/${wiki.id}/pages?${query}`)));
+    if (res.status === 404) {
+      await res.body?.cancel();
+      return null;
+    }
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません');
+    }
+    const version = (res.headers.get('etag') ?? '').replace(/^W\//, '').replace(/"/g, '');
+    const body = await json<{ content?: unknown }>(res);
+    return { path, content: typeof body.content === 'string' ? body.content : '', version };
+  };
+
   return {
     query: {
-      whoAmI: notYet,
-      listTeamMembers: notYet,
-      listSprints: notYet,
-      listSprintWorkItems: notYet,
+      whoAmI: async () => {
+        const s = await target();
+        const { authenticatedUser } = await get<{ authenticatedUser?: Fields }>(s, withVersion('_apis/connectionData'));
+        const id = authenticatedUser?.id;
+        const name = authenticatedUser?.providerDisplayName;
+        if (typeof id !== 'string') throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません');
+        return { id, displayName: typeof name === 'string' ? name : '' };
+      },
+
+      listTeamMembers: async () => {
+        const s = await target();
+        const members: Person[] = [];
+        for (let skip = 0; ;) {
+          const path = `_apis/projects/${s.project.id}/teams/${s.team.id}/members?$top=${PAGE_SIZE}&$skip=${skip}`;
+          const { value } = await get<{ value?: unknown }>(s, withVersion(path));
+          const page = (Array.isArray(value) ? (value as Fields[]) : []).flatMap((m) => personOf(m.identity) ?? []);
+          // 1 ページの件数は DevOps が上限を決めることがあるので、空のページが返るまで読む
+          if (page.length === 0) break;
+          members.push(...page);
+          skip += page.length;
+        }
+        return members;
+      },
+
+      listSprints: async () => {
+        const s = await target();
+        const [iterations, settings] = await Promise.all([
+          get<{ value?: unknown }>(s, withVersion(teamApi(s, 'work/teamsettings/iterations'))),
+          teamSettings(s),
+        ]);
+        const sprints = (Array.isArray(iterations.value) ? (iterations.value as Fields[]) : []).flatMap((it): SprintDto[] => {
+          const { id, name, path } = it;
+          if (typeof id !== 'string' || typeof name !== 'string' || typeof path !== 'string') return [];
+          const attributes = (it.attributes ?? {}) as Fields;
+          return [{ id, name, path, startDate: dateOf(attributes.startDate), finishDate: dateOf(attributes.finishDate) }];
+        });
+        const rootName = settings.backlogIteration?.name;
+        return { rootPath: typeof rootName === 'string' ? rootName : s.project.name, sprints: sprints.sort(byStartDate) };
+      },
+
+      getTeamCalendar: async (sprintId): Promise<TeamCalendarDto> => {
+        // URL のパスに入れる前に、GUID の形かを確かめる(docs/design/security.md)
+        if (!isGuid(sprintId)) throw new DataSourceError('targetNotFound', 'スプリントの ID が正しくありません');
+        const s = await target();
+        const [settings, daysOff] = await Promise.all([
+          teamSettings(s),
+          get<{ daysOff?: unknown }>(s, withVersion(teamApi(s, `work/teamsettings/iterations/${sprintId}/teamdaysoff`))),
+        ]);
+        const workingDays = Array.isArray(settings.workingDays)
+          ? WEEKDAYS.filter((d) => (settings.workingDays as unknown[]).some((w) => typeof w === 'string' && w.toLowerCase() === d))
+          : [];
+        const ranges = (Array.isArray(daysOff.daysOff) ? (daysOff.daysOff as Fields[]) : []).flatMap((r) => {
+          const start = dateOf(r.start);
+          const end = dateOf(r.end);
+          return start === null || end === null ? [] : [{ start, end }];
+        });
+        return { workingDays, daysOff: ranges };
+      },
+
+      listSprintWorkItems: async (iterationPath) => {
+        const s = await target();
+        const areas = await get<{ values?: unknown }>(s, withVersion(teamApi(s, 'work/teamfieldvalues')));
+        // チームの範囲は、チームの設定のエリアの全部の値の「または」(計画の D6)
+        const areaConditions = (Array.isArray(areas.values) ? (areas.values as Fields[]) : []).flatMap((v) =>
+          typeof v.value === 'string' ? [`[System.AreaPath] ${v.includeChildren === true ? 'UNDER' : '='} ${wiqlString(v.value)}`] : [],
+        );
+        if (areaConditions.length === 0) return { tasks: [], parents: [] };
+        const query = [
+          'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project',
+          `AND [System.WorkItemType] = 'Task'`,
+          `AND [System.IterationPath] = ${wiqlString(iterationPath)}`,
+          `AND [System.State] <> 'Removed'`,
+          `AND (${areaConditions.join(' OR ')})`,
+          'ORDER BY [Microsoft.VSTS.Common.BacklogPriority] ASC, [System.Id] ASC',
+        ].join(' ');
+        const result = await get<{ workItems?: unknown }>(s, withVersion(teamApi(s, 'wit/wiql')), {
+          method: 'POST',
+          contentType: 'application/json',
+          body: JSON.stringify({ query }),
+        });
+        const ids = (Array.isArray(result.workItems) ? (result.workItems as Fields[]) : []).flatMap((w) =>
+          typeof w.id === 'number' ? [w.id] : [],
+        );
+        const tasks = (await batch(s, ids, { $expand: 'Relations' })).map(taskOf);
+
+        // 親の PBI はリンクが要らないのでフィールドを指定して取り、優先順で並べ直す(計画の D7)
+        const parentIds = [...new Set(tasks.flatMap((t) => (t.parentId === null ? [] : [t.parentId])))];
+        const parents = (await batch(s, parentIds, { fields: PARENT_FIELDS }))
+          .map((item, index) => ({ item, index, priority: item.fields['Microsoft.VSTS.Common.BacklogPriority'] }))
+          .sort((a, b) => {
+            const pa = typeof a.priority === 'number' ? a.priority : Number.POSITIVE_INFINITY;
+            const pb = typeof b.priority === 'number' ? b.priority : Number.POSITIVE_INFINITY;
+            return pa === pb ? a.index - b.index : pa - pb;
+          })
+          .map(({ item }) => pbiOf(item));
+        return { tasks, parents };
+      },
+
       listBacklog: notYet,
       listChangedSince: notYet,
+      getWikiPage: wikiPage,
     },
     tasks: { get: notYet, save: notYet, saveAll: notYet, create: notYet },
     pbis: { get: notYet, save: notYet, create: notYet, move: notYet },
-    wikiPages: { get: notYet, save: notYet },
+    wikiPages: {
+      get: async (path) => {
+        const page = await wikiPage(path);
+        return page === null ? null : WikiPage.fromDto(page);
+      },
+      save: notYet,
+    },
+  };
+}
+
+/** WIQL の文字列。「'」は「''」に重ねる */
+const wiqlString = (value: string) => `'${value.replace(/'/g, "''")}'`;
+
+/** DevOps の日付(0 時の UTC の時刻)の、日付の部分。PC の時差でずらさない(計画の D2) */
+function dateOf(value: unknown): string | null {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null;
+}
+
+/** 開始日の順。日付の無いスプリントは最後 */
+function byStartDate(a: SprintDto, b: SprintDto): number {
+  if (a.startDate === b.startDate) return 0;
+  if (a.startDate === null) return 1;
+  if (b.startDate === null) return -1;
+  return a.startDate < b.startDate ? -1 : 1;
+}
+
+function asWorkItem(value: unknown): WorkItem | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { id, rev, fields, relations } = value as Fields;
+  if (typeof id !== 'number' || typeof fields !== 'object' || fields === null) return null;
+  return {
+    id,
+    rev: typeof rev === 'number' ? rev : 0,
+    fields: fields as Fields,
+    ...(Array.isArray(relations) ? { relations: relations as Relation[] } : {}),
+  };
+}
+
+const text = (value: unknown) => (typeof value === 'string' ? value : '');
+
+function personOf(value: unknown): Person | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { id, displayName } = value as Fields;
+  return typeof id === 'string' ? { id, displayName: text(displayName) } : null;
+}
+
+/** リンクの URL の最後の数字(作業項目の ID) */
+function linkedIds(item: WorkItem, rel: string): number[] {
+  return (item.relations ?? []).flatMap((r) => {
+    if (r.rel !== rel || typeof r.url !== 'string') return [];
+    const id = Number(/\/(\d+)$/.exec(r.url)?.[1]);
+    return Number.isInteger(id) ? [id] : [];
+  });
+}
+
+function taskOf(item: WorkItem): TaskDto {
+  const f = item.fields;
+  return {
+    id: item.id,
+    rev: item.rev,
+    changedAt: text(f['System.ChangedDate']),
+    title: text(f['System.Title']),
+    // 継承したプロセスで足した状態は、未着手として扱う(計画の「確かめられていないこと」)
+    state: TASK_STATES[text(f['System.State'])] ?? 'todo',
+    assignedTo: personOf(f['System.AssignedTo']),
+    iterationPath: text(f['System.IterationPath']),
+    description: text(f['System.Description']),
+    parentId: linkedIds(item, 'System.LinkTypes.Hierarchy-Reverse')[0] ?? null,
+    predecessorIds: linkedIds(item, 'System.LinkTypes.Dependency-Reverse'),
+    tags: text(f['System.Tags'])
+      .split(';')
+      .map((t) => t.trim())
+      .filter((t) => t !== ''),
+  };
+}
+
+function pbiOf(item: WorkItem): PbiDto {
+  const f = item.fields;
+  return {
+    id: item.id,
+    rev: item.rev,
+    changedAt: text(f['System.ChangedDate']),
+    title: text(f['System.Title']),
+    state: PBI_STATES[text(f['System.State'])] ?? 'new',
+    iterationPath: text(f['System.IterationPath']),
+    description: text(f['System.Description']),
+    acceptanceCriteria: text(f['Microsoft.VSTS.Common.AcceptanceCriteria']),
   };
 }

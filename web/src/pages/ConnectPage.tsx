@@ -40,6 +40,7 @@ function failureMessage(failure: Failure): string {
       return FIELD_MESSAGES.organization;
     case 'sessionExpired':
     case 'invalidSettings':
+    case 'targetNotFound':
     case 'failed':
       return '確認に失敗しました。再確認してください';
   }
@@ -48,7 +49,7 @@ function failureMessage(failure: Failure): string {
 const expiryTime = (iso: string) => new Date(iso).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
 
 /** 接続設定の画面。表示と操作だけを持つ。確かめた結果(ログインの状態、権限)はサーバーが返す */
-export function ConnectPage() {
+export function ConnectPage({ onSaved }: { onSaved?: () => void } = {}) {
   const [sessionExpired, setSessionExpired] = useState(false);
   const [settingsUnreadable, setSettingsUnreadable] = useState(false);
   const [signIn, setSignIn] = useState<SignInState>({ kind: 'checking' });
@@ -236,6 +237,7 @@ export function ConnectPage() {
     try {
       await connectionApi.saveSettings({ organizationUrl: organizationUrl.trim(), project, team, pollIntervalSeconds });
       setSave({ kind: 'saved' });
+      onSaved?.();
     } catch (err) {
       if (err instanceof ApiFailure && err.failure.kind === 'invalidSettings') {
         setSave({ kind: 'invalid', field: err.failure.field });
