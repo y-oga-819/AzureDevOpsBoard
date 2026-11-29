@@ -168,7 +168,7 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
       if (!canRead) return send(res, 403, { message: 'TF401019: access denied' });
       return send(res, 200, teamPath.endsWith('wiql') ? { workItems: [] } : { count: 0, value: [] });
     }
-    if (teamPath === '_apis/work/teamfieldvalues') {
+    if (teamPath === '_apis/work/teamsettings/teamfieldvalues') {
       return send(res, 200, { defaultValue: `${project.name}\\${team.name}`, values: [{ value: `${project.name}\\${team.name}` }] });
     }
     if (teamPath === '_apis/work/teamsettings') {

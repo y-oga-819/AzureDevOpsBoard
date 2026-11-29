@@ -165,7 +165,7 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
       if (teamPath === '_apis/work/teamsettings' && method === 'GET') {
         return { status: 200, body: { backlogIteration: { id: 'root', name: data.rootPath, path: '' }, workingDays: data.workingDays } };
       }
-      if (teamPath === '_apis/work/teamfieldvalues' && method === 'GET') {
+      if (teamPath === '_apis/work/teamsettings/teamfieldvalues' && method === 'GET') {
         const values = teamAreas();
         return { status: 200, body: { field: { referenceName: 'System.AreaPath' }, defaultValue: values[0]?.value, values } };
       }
