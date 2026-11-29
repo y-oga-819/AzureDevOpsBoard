@@ -231,6 +231,14 @@ for (const { create } of allMethods) {
       expect(await ds.query.getTask(9999)).toBeNull();
     });
 
+    it('PORT-CONTRACT-25 保存したタスクを読むと、最後に変えた人として自分を返す', async () => {
+      // why: タスク詳細の「外部で更新」で、誰が変えたかを出し、自分の変更では知らせないようにするため(計画 external-change-notice)
+      const ds = await create(seed, () => T1);
+      await ds.tasks.save(must(await ds.tasks.get(301)).changeState('inProgress'));
+      const found = await ds.query.getTask(301);
+      expect(found?.changedBy).toEqual(await ds.query.whoAmI());
+    });
+
     it('PORT-CONTRACT-5 変わった作業項目は、指定した時刻より後に変わったものだけを返し、同じ時刻のものは含めない', async () => {
       // why: 30 秒ごとの取り込みで、前回取り込んだ時刻のものをもう一度取り込まないため
       let now = T1;

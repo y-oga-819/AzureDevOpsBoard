@@ -19,8 +19,22 @@ writeFileSync(join(staticRoot, 'index.html'), '<!doctype html><title>バック�
 const headers = { host: `127.0.0.1:${PORT}`, cookie: `board_session=${TOKEN}`, 'content-type': 'application/json' };
 const チームAの設定: ConnectionSettings = { organization: 'my-org', project: PROJECT, team: TEAM_A, pollIntervalSeconds: 30 };
 
+const dev1 = { id: 'dev1', displayName: 'dev1' };
+const dev2 = { id: 'dev2', displayName: 'dev2' };
+/** モック版に保存した人として残す人。他の人の変更を作るときだけ dev2 にする */
+let 保存する人 = dev1;
 /** サンプルデータのモック版。ログインしている人は dev1 */
-const mockData = () => createMockDataSource({ seed: sampleSeed(TODAY), now: () => new Date('2026-11-27T01:00:00.000Z') });
+const mockData = () =>
+  createMockDataSource({ seed: sampleSeed(TODAY), now: () => new Date('2026-11-27T01:00:00.000Z'), editor: () => 保存する人 });
+/** dev2 として保存する */
+async function 他の人として<T>(run: () => Promise<T>): Promise<T> {
+  保存する人 = dev2;
+  try {
+    return await run();
+  } finally {
+    保存する人 = dev1;
+  }
+}
 
 const アプリ = (data: DataSource, settings: ConnectionSettings | null) =>
   createApp({
@@ -53,10 +67,10 @@ const タスク = async (data: DataSource, id: number) => {
 /** 他の人が DevOps の画面でタスクを変えた */
 const 他の人が = {
   状態を変える: async (data: DataSource, id: number) => {
-    await data.tasks.save(must(await data.tasks.get(id)).changeState('done'));
+    await 他の人として(async () => data.tasks.save(must(await data.tasks.get(id)).changeState('done')));
   },
   タイトルを変える: async (data: DataSource, id: number, title: string) => {
-    await data.tasks.save(must(await data.tasks.get(id)).rename(title));
+    await 他の人として(async () => data.tasks.save(must(await data.tasks.get(id)).rename(title)));
   },
 };
 /** 保存の直前に、他の人の変更を 1 回だけ差し込む */
@@ -143,7 +157,7 @@ describe('タイトルとメモを変える API', () => {
     await 他の人が.タイトルを変える(data, 134, '他の人のタイトル');
     const res = await 変える(data, 134, 'title', { base: 元のタイトル, title: '自分のタイトル' });
     expect({ res, 保存後: await タスク(data, 134) }).toEqual({
-      res: { status: 200, body: { kind: 'conflict', latest: { rev: 2, title: '他の人のタイトル' } } },
+      res: { status: 200, body: { kind: 'conflict', latest: { rev: 2, title: '他の人のタイトル', changedBy: 'dev2' } } },
       保存後: { rev: 2, title: '他の人のタイトル', memo: '', state: 'todo' },
     });
   });
@@ -151,15 +165,54 @@ describe('タイトルとメモを変える API', () => {
   it('TASK-TITLE-MEMO-API-14 メモが競合したら、両方を残した内容も返す', async () => {
     // why: 「両方を残して編集」で、画面が 2 つの内容のまとめ方(業務ルール)を持たずに、入力欄へ入れるだけで済むようにするため(計画 conflict-resolution)
     const data = mockData();
-    await data.tasks.save(must(await data.tasks.get(134)).editMemo('共通の行\n他の人の行'));
+    await 他の人として(async () => data.tasks.save(must(await data.tasks.get(134)).editMemo('共通の行\n他の人の行')));
     const res = await 変える(data, 134, 'memo', { base: '共通の行', memo: '共通の行\n自分の行' });
     expect({ res, 保存後: await タスク(data, 134) }).toEqual({
       res: {
         status: 200,
-        body: { kind: 'conflict', latest: { rev: 2, memo: '共通の行\n他の人の行' }, both: '共通の行\n自分の行\n他の人の行' },
+        body: {
+          kind: 'conflict',
+          latest: { rev: 2, memo: '共通の行\n他の人の行', changedBy: 'dev2' },
+          both: '共通の行\n自分の行\n他の人の行',
+        },
       },
       保存後: { rev: 2, title: 元のタイトル, memo: '共通の行\n他の人の行', state: 'todo' },
     });
+  });
+
+  it('TASK-TITLE-MEMO-API-15 タイトルかメモが競合したら、最新を書いた人の表示名も返す', async () => {
+    // why: 競合パネルの「DevOps の最新(dev2)」で、誰と話して残す内容を決めればよいかが分かるようにするため(計画 external-change-notice)
+    const data = mockData();
+    await 他の人が.タイトルを変える(data, 134, '他の人のタイトル');
+    await 他の人として(async () => data.tasks.save(must(await data.tasks.get(134)).editMemo('他の人のメモ')));
+    const タイトル = await 変える(data, 134, 'title', { base: 元のタイトル, title: '自分のタイトル' });
+    const メモ = await 変える(data, 134, 'memo', { base: '', memo: '自分のメモ' });
+    expect([タイトル.body, メモ.body]).toMatchObject([
+      { kind: 'conflict', latest: { changedBy: 'dev2' } },
+      { kind: 'conflict', latest: { changedBy: 'dev2' } },
+    ]);
+  });
+
+  it('TASK-TITLE-MEMO-API-16 名前を読む前にさらに他の更新が入っていたら、名前を返さない', async () => {
+    // why: 競合した最新の内容と、それを書いていない人の名前を並べて出さないため(計画 external-change-notice)
+    const data = mockData();
+    await 他の人が.タイトルを変える(data, 134, '他の人のタイトル');
+    let left = 1;
+    const 読む直前に変わる: DataSource = {
+      ...data,
+      query: {
+        ...data.query,
+        getTask: async (id) => {
+          if (left > 0) {
+            left -= 1;
+            await data.tasks.save(must(await data.tasks.get(id)).changeState('done'));
+          }
+          return data.query.getTask(id);
+        },
+      },
+    };
+    const res = await 変える(読む直前に変わる, 134, 'title', { base: 元のタイトル, title: '自分のタイトル' });
+    expect(res.body).toEqual({ kind: 'conflict', latest: { rev: 2, title: '他の人のタイトル', changedBy: null } });
   });
 
   it('TASK-TITLE-MEMO-API-7 保存の直前に他の人が変えたら、比べ直して、同じ項目なら競合、別の項目なら当てる', async () => {
@@ -182,7 +235,7 @@ describe('タイトルとメモを変える API', () => {
       },
     );
     expect({ 同じ項目: 同じ項目.body, 別の項目: 別の項目.body, 別の保存後: await タスク(別, 134) }).toEqual({
-      同じ項目: { kind: 'conflict', latest: { rev: 2, title: '他の人のタイトル' } },
+      同じ項目: { kind: 'conflict', latest: { rev: 2, title: '他の人のタイトル', changedBy: 'dev2' } },
       別の項目: { kind: 'saved', task: { id: 134, rev: 3, title: '自分のタイトル' } },
       別の保存後: { rev: 3, title: '自分のタイトル', memo: '', state: 'done' },
     });

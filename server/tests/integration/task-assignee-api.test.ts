@@ -19,8 +19,12 @@ writeFileSync(join(staticRoot, 'index.html'), '<!doctype html><title>バック�
 const headers = { host: `127.0.0.1:${PORT}`, cookie: `board_session=${TOKEN}`, 'content-type': 'application/json' };
 const チームAの設定: ConnectionSettings = { organization: 'my-org', project: PROJECT, team: TEAM_A, pollIntervalSeconds: 30 };
 
+const dev1 = { id: 'dev1', displayName: 'dev1' };
+/** モック版に保存した人として残す人。他の人の変更を作るときだけ dev2 にする */
+let 保存する人 = dev1;
 /** サンプルデータのモック版。ログインしている人は dev1 */
-const mockData = () => createMockDataSource({ seed: sampleSeed(TODAY), now: () => new Date('2026-11-27T01:00:00.000Z') });
+const mockData = () =>
+  createMockDataSource({ seed: sampleSeed(TODAY), now: () => new Date('2026-11-27T01:00:00.000Z'), editor: () => 保存する人 });
 
 const アプリ = (data: DataSource, settings: ConnectionSettings | null) =>
   createApp({
@@ -51,9 +55,18 @@ const タスク = async (data: DataSource, id: number) => {
 };
 
 const dev2 = { id: 'dev2', displayName: 'dev2' };
+/** dev2 として保存する */
+async function 他の人として<T>(run: () => Promise<T>): Promise<T> {
+  保存する人 = dev2;
+  try {
+    return await run();
+  } finally {
+    保存する人 = dev1;
+  }
+}
 /** 他の人が DevOps の画面でタスクの担当を変えた */
 const 他の人が担当になる = async (data: DataSource, id: number) => {
-  await data.tasks.save(must(await data.tasks.get(id)).assignToMe(dev2));
+  await 他の人として(async () => data.tasks.save(must(await data.tasks.get(id)).assignToMe(dev2)));
 };
 /** 自分が誰かを読めない(DevOps に届かない) */
 const whoAmIが失敗する = (data: DataSource): DataSource => ({
@@ -83,9 +96,27 @@ describe('タスクの詳細を読む API', () => {
           assignedToMe: true,
           parent: { id: 121, title: 'SAMLでログインできる' },
           memo: '署名検証はライブラリの設定で有効化する。\n証明書はKey Vaultから読む。',
+          // サンプルデータには変えた人の記録が無い
+          lastChange: { by: null, byMe: false, at: '2026-11-27T01:00:00.000Z' },
         },
       },
     });
+  });
+
+  it('TASK-DETAIL-API-10 最後に変えた人の表示名と、それが自分かと、変えた時刻を返す', async () => {
+    // why: 開いている間に他の人が変えたら、誰がいつ変えたかを「外部で更新」で知らせ、自分の変更では知らせないようにするため(計画 external-change-notice)
+    let now = new Date('2026-11-27T01:00:00.000Z');
+    const data = createMockDataSource({ seed: sampleSeed(TODAY), now: () => now, editor: () => 保存する人 });
+    now = new Date('2026-11-27T03:05:00.000Z');
+    await 他の人として(async () => data.tasks.save(must(await data.tasks.get(133)).changeState('done')));
+    const 他の人 = await 詳細を読む(data, 133);
+    now = new Date('2026-11-27T03:06:00.000Z');
+    await data.tasks.save(must(await data.tasks.get(134)).changeState('done'));
+    const 自分 = await 詳細を読む(data, 134);
+    expect([他の人.body, 自分.body]).toMatchObject([
+      { kind: 'found', task: { lastChange: { by: 'dev2', byMe: false, at: '2026-11-27T03:05:00.000Z' } } },
+      { kind: 'found', task: { lastChange: { by: 'dev1', byMe: true, at: '2026-11-27T03:06:00.000Z' } } },
+    ]);
   });
 
   it('TASK-DETAIL-API-2 担当の無いチームタスクは、担当と親 PBI が無く、自分の担当でないと返す', async () => {
@@ -126,9 +157,10 @@ describe('タスクの詳細を読む API', () => {
   });
 
   it('TASK-DETAIL-API-8 DevOps の利用者の ID を応答に出さない', async () => {
-    // why: 画面に要らない内部の値をブラウザに渡さないため(計画 header-me の D3)。担当が自分かはサーバーが決める
+    // why: 画面に要らない内部の値をブラウザに渡さないため(計画 header-me の D3)。担当が自分か、最後に変えたのが自分かはサーバーが決める
     const data = mockData();
     await 他の人が担当になる(data, 142);
+    await data.tasks.save(must(await data.tasks.get(133)).changeState('done'));
     const text = JSON.stringify([(await 詳細を読む(data, 133)).body, (await 詳細を読む(data, 142)).body]);
     expect({ dev1のID: text.includes('"id":"dev1"'), dev2のID: text.includes('"id":"dev2"') }).toEqual({
       dev1のID: false,
