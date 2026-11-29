@@ -87,7 +87,7 @@ export class TaskEdits {
   conflictMessage(id: number): string | null {
     const fields = (['title', 'memo'] as const).filter((f) => this.of(id).conflicts[f] !== undefined);
     if (fields.length === 0) return null;
-    return `先に${fields.map((f) => LABELS[f]).join('と')}が変わっていました。下のパネルで、残す内容を選んでください`;
+    return `先に${fields.map((f) => LABELS[f]).join('と')}が変わっていました。競合のパネルで、残す内容を選んでください`;
   }
 
   /**
