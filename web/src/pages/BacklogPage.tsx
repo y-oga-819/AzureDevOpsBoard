@@ -6,6 +6,7 @@ import { BACKLOG_QUERY, fetchBacklog, type BacklogRow } from '../api/backlog';
 import { AddTask } from './AddTask';
 import { PBI_STATE_LABELS, SprintBadges, TASK_STATE_LABELS } from './backlog-parts';
 import { failureMessage } from './load-failure';
+import { ParkingLot, ParkingNoticeBar, useParking, type Parking } from './ParkingLot';
 import { AddPbi, PbiDetail } from './PbiDetail';
 import { usePbiEdits } from './pbi-edits';
 import { SPRINT_BOARD_QUERY } from './SprintPage';
@@ -25,7 +26,8 @@ type Pane =
  * バックログ画面(画面イメージのバックログ画面の左の一覧)。サーバーが返したリードモデルを出すだけにする。
  * 右のペインには、選んだ PBI の詳細を出す(計画 pbi-detail)。タブ(スプリント計画｜詳細)は #17 まで出さない(D2)。
  * 開いた PBI の中でタスクを追加できる(計画 backlog-task-add)。
- * 並べ替え(#13)、タスク置き場(#15)は、作るストーリーまで出さない(計画 backlog-list の Q7)
+ * 一覧の下にチームタスクを出し、チームタスクを PBI の行へドラッグできる(計画 task-parking)。
+ * 並べ替え(#13)は、作るストーリーまで出さない(計画 backlog-list の Q7)
  */
 export function BacklogPage() {
   const query = useQuery({ queryKey: BACKLOG_QUERY, queryFn: fetchBacklog });
@@ -58,6 +60,8 @@ export function BacklogPage() {
       else next.add(id);
       return next;
     });
+  // チームタスクを PBI に付けたら、その PBI を開く(計画 task-parking の D7)
+  const parking = useParking({ onChanged: reload, onAttached: (id) => setOpen((current) => new Set(current).add(id)) });
 
   if (query.isPending) {
     return (
@@ -129,6 +133,7 @@ export function BacklogPage() {
             {e.text}
           </div>
         ))}
+        <ParkingNoticeBar notice={parking.notice} />
         {backlog.pbis.length === 0 ? (
           <div className="notice is-info">未完了の PBI はありません</div>
         ) : (
@@ -151,11 +156,13 @@ export function BacklogPage() {
                   onSelect={() => select(pbi.id)}
                   onChanged={reload}
                   onGone={() => setGone(pbi.id)}
+                  parking={parking}
                 />
               ))}
             </ol>
           </div>
         )}
+        <ParkingLot tasks={backlog.teamTasks} parking={parking} onChanged={reload} />
       </div>
       <aside className="backlog-pane" aria-label="PBI の詳細">
         {pane.kind === 'adding' ? (
@@ -212,6 +219,7 @@ function PbiRow({
   onSelect,
   onChanged,
   onGone,
+  parking,
 }: {
   pbi: BacklogRow;
   open: boolean;
@@ -220,10 +228,13 @@ function PbiRow({
   onSelect: () => void;
   onChanged: () => void;
   onGone: () => void;
+  parking: Parking;
 }) {
   const name = `#${pbi.id} ${pbi.title}`;
+  const { isOver, ...dropHandlers } = parking.dropTarget(pbi);
+  const className = ['backlog-item', selected ? 'is-selected' : '', isOver ? 'is-drop-target' : ''].filter((c) => c !== '').join(' ');
   return (
-    <li className={selected ? 'backlog-item is-selected' : 'backlog-item'} aria-label={name}>
+    <li className={className} aria-label={name} {...dropHandlers}>
       <div className="backlog-row">
         <button
           type="button"

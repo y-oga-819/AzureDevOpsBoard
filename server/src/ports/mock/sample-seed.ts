@@ -87,11 +87,11 @@ export function sampleSeed(today: string): DataSourceSeed {
       task(160, 'CSV生成APIを作る', { parentId: 125, iterationPath: ROOT }),
       task(161, 'Excel向けの文字コード対応', { parentId: 125, iterationPath: ROOT }),
       task(118, 'リポジトリと CI を用意する', { parentId: 119, iterationPath: s11, state: 'done', assignedTo: dev2 }),
-      // チームタスク(親なしでスプリントに入っている)
+      // チームタスク(親なし。スプリントに入っているもの)
       task(140, 'CIのNode.jsを更新', { parentId: null, iterationPath: s12, state: 'done', assignedTo: dev2 }),
       task(141, 'PIM申請の手順をWikiに書く', { parentId: null, iterationPath: s12, state: 'inProgress', assignedTo: dev1 }),
       task(142, '依存ライブラリの脆弱性対応', { parentId: null, iterationPath: s12 }),
-      // タスク置き場(親なしでルート)
+      // チームタスク(親なし。スプリント未設定のもの)
       task(170, 'READMEのセットアップ手順を直す', { parentId: null, iterationPath: ROOT }),
       task(171, '開発用の証明書を更新する', { parentId: null, iterationPath: ROOT }),
       task(172, 'Lintのルールを見直す', { parentId: null, iterationPath: ROOT }),

@@ -148,3 +148,32 @@ export function createTask(input: { title: string; parentId: number | null; spri
     body: JSON.stringify(input),
   });
 }
+
+/** チームタスクに親を付けた結果(PATCH /api/tasks/:id/parent。計画 task-parking) */
+export type AttachTaskResult =
+  | { kind: 'saved'; task: { id: number } }
+  /** タスクが無いか、取り下げてある */
+  | { kind: 'notFound' }
+  /** 未完了のチームタスクではもう無い(他の人が先に動かした) */
+  | { kind: 'notTeamTask' }
+  /** PBI が無いか、完了か取り下げてある */
+  | { kind: 'parentNotFound' }
+  | { kind: 'sprintNotFound' }
+  | { kind: 'notConfigured' };
+
+/** チームタスクを取り下げた結果(POST /api/tasks/:id/remove) */
+export type RemoveTaskResult = { kind: 'removed' } | { kind: 'notFound' } | { kind: 'notTeamTask' } | { kind: 'notConfigured' };
+
+/** チームタスクを PBI のタスクにする。sprintId は一覧が返した足す先を送り返すだけ */
+export function attachTask(id: number, parentId: number, sprintId: string | null): Promise<AttachTaskResult> {
+  return call<AttachTaskResult>(`/api/tasks/${id}/parent`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ parentId, sprintId }),
+  });
+}
+
+/** チームタスクを取り下げる */
+export function removeTask(id: number): Promise<RemoveTaskResult> {
+  return call<RemoveTaskResult>(`/api/tasks/${id}/remove`, { method: 'POST' });
+}

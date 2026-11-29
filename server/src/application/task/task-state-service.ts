@@ -1,9 +1,10 @@
 import { mergeField } from '../../domain/work-item/field-merge.js';
 import type { SettingsStore } from '../../ports/connection.js';
 import { DataSourceError, type DataSource } from '../../ports/data-source.js';
-import type { TaskState } from '../../ports/types.js';
+import type { MovableTaskState, TaskState } from '../../ports/types.js';
 import { writeBackParent } from './parent-write-back.js';
 import { saveField } from '../work-item/save-field.js';
+import { liveTasks } from './live-tasks.js';
 
 export type ChangeTaskStateResult =
   | { kind: 'saved'; task: { id: number; rev: number; state: TaskState } }
@@ -19,12 +20,12 @@ export type ChangeTaskStateResult =
 export function createTaskStateService(data: DataSource, settings: SettingsStore, log: (line: string) => void) {
   return {
     /** base は画面で見た状態。最新と比べ、他の人が先に状態を変えていたときだけ競合にする(計画 conflict-resolution) */
-    changeState: async (id: number, base: TaskState, state: TaskState): Promise<ChangeTaskStateResult> => {
+    changeState: async (id: number, base: MovableTaskState, state: MovableTaskState): Promise<ChangeTaskStateResult> => {
       const load = await settings.load();
       if (load.kind !== 'saved') return { kind: 'notConfigured' };
       try {
         const outcome = await saveField(
-          data.tasks,
+          liveTasks(data.tasks),
           id,
           (latest) => mergeField({ base, mine: state, latest: latest.fields.state }),
           (latest) => latest.changeState(state),

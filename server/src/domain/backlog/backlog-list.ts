@@ -1,4 +1,5 @@
 import { sprintOrder } from '../sprint/sprint-navigation.js';
+import { isOpenTeamTask } from '../work-item/parking.js';
 import { pbiState } from '../work-item/pbi-rollup.js';
 import type { PbiDto, PbiState, SprintDto, TaskDto, TaskState } from '../../ports/types.js';
 
@@ -62,6 +63,7 @@ export function backlogList({ pbis, tasks, sprints, rootPath, planningSprintPath
   const byPath = new Map(ordered.map((s) => [s.path, s]));
   const isPlanning = (path: string) => path === planningSprintPath;
   const planning = planningSprintPath === null ? undefined : byPath.get(planningSprintPath);
+  const sprintOf = taskSprint(sprints, rootPath, planningSprintPath);
 
   const byParent = new Map<number, TaskDto[]>();
   for (const task of tasks) {
@@ -84,24 +86,38 @@ export function backlogList({ pbis, tasks, sprints, rootPath, planningSprintPath
       sprints: ordered
         .filter((s) => used.has(s.path))
         .map((s) => ({ label: badgeLabel(s.name), name: s.name, isPlanning: isPlanning(s.path) })),
-      tasks: children.map((t) => {
-        const sprint = byPath.get(t.iterationPath);
-        return {
-          id: t.id,
-          title: t.title,
-          state: t.state,
-          sprint:
-            sprint !== undefined
-              ? { name: sprint.name, isPlanning: isPlanning(sprint.path) }
-              : t.iterationPath === rootPath
-                ? null
-                : { name: lastSegment(t.iterationPath), isPlanning: false },
-        };
-      }),
+      tasks: children.map((t) => ({ id: t.id, title: t.title, state: t.state, sprint: sprintOf(t.iterationPath) })),
       // 子タスク(完了とタスク分解を含む)が 1 件でも計画するスプリントにあれば、足すタスクもそこに入れる。バッジの青と同じ決まり(計画 backlog-task-add の D2)
       newTaskSprint: planning !== undefined && used.has(planning.path) ? { id: planning.id, name: planning.name } : null,
       description: pbi.description,
       acceptanceCriteria: pbi.acceptanceCriteria,
     };
   });
+}
+
+/** タスクのスプリントの表示。ルートなら null(「未設定」)、チームのスプリントでない Iteration はパスの最後の部分 */
+function taskSprint(sprints: readonly SprintDto[], rootPath: string, planningSprintPath: string | null) {
+  const byPath = new Map(sprints.map((s) => [s.path, s]));
+  return (iterationPath: string): BacklogTask['sprint'] => {
+    const sprint = byPath.get(iterationPath);
+    if (sprint !== undefined) return { name: sprint.name, isPlanning: sprint.path === planningSprintPath };
+    return iterationPath === rootPath ? null : { name: lastSegment(iterationPath), isPlanning: false };
+  };
+}
+
+/** バックログ画面のチームタスク(親の PBI が無いタスク)の 1 行(計画 task-parking) */
+export interface BacklogTeamTask {
+  id: number;
+  title: string;
+  /** ルートなら null(「未設定」) */
+  sprint: { name: string; isPlanning: boolean } | null;
+}
+
+/**
+ * バックログ画面の下に出すチームタスク(計画 task-parking)。未完了のものだけを、ポートが返した順(タスクの順)のまま出す。
+ * どのスプリントに入っているかを PBI のタスクと同じ形で出す(プロダクトバックログに無い作業がスプリントにあることを見えるようにする。2026-11-29 Yuki)
+ */
+export function teamTaskList({ tasks, sprints, rootPath, planningSprintPath }: Omit<BacklogInput, 'pbis'>): BacklogTeamTask[] {
+  const sprintOf = taskSprint(sprints, rootPath, planningSprintPath);
+  return tasks.filter((t) => isOpenTeamTask(t)).map((t) => ({ id: t.id, title: t.title, sprint: sprintOf(t.iterationPath) }));
 }

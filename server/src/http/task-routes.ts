@@ -1,13 +1,15 @@
 import { Hono } from 'hono';
 import { createTaskCreateService } from '../application/task/task-create-service.js';
 import { createTaskDetailService } from '../application/task/task-detail-service.js';
+import { createTaskParkingService } from '../application/task/task-parking-service.js';
 import { isSeenAssignee } from '../domain/work-item/assignee-merge.js';
 import { createTaskStateService } from '../application/task/task-state-service.js';
 import type { SettingsStore } from '../ports/connection.js';
 import type { DataSource } from '../ports/data-source.js';
-import type { TaskState } from '../ports/types.js';
+import type { MovableTaskState } from '../ports/types.js';
 
-const TASK_STATES: readonly TaskState[] = ['todo', 'inProgress', 'done'];
+/** 画面から動かせる状態。取り下げは入れない(チームタスクの取り下げの API だけで行う。計画 task-parking) */
+const TASK_STATES: readonly MovableTaskState[] = ['todo', 'inProgress', 'done'];
 const isId = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 /** パスの id。数字だけで、桁が多すぎないもの */
 const idOf = (text: string): number => (/^\d{1,15}$/.test(text) ? Number(text) : Number.NaN);
@@ -24,6 +26,7 @@ export function taskRoutes(data: DataSource, settings: SettingsStore, log: (line
   const states = createTaskStateService(data, settings, log);
   const details = createTaskDetailService(data, settings);
   const creates = createTaskCreateService(data, settings, log);
+  const parking = createTaskParkingService(data, settings, log);
   const routes = new Hono();
 
   // タスクを作る(計画 task-create)。sprintId はチームのスプリントの一覧と照らしてから使う
@@ -45,7 +48,7 @@ export function taskRoutes(data: DataSource, settings: SettingsStore, log: (line
   routes.patch('/:id/state', async (c) => {
     const id = idOf(c.req.param('id'));
     const { base, state } = await bodyOf(c.req);
-    const isState = (value: unknown): value is TaskState => TASK_STATES.includes(value as TaskState);
+    const isState = (value: unknown): value is MovableTaskState => TASK_STATES.includes(value as MovableTaskState);
     if (!isId(id) || !isState(base) || !isState(state)) return c.json({ error: 'invalidRequest' }, 400);
     return c.json(await states.changeState(id, base, state));
   });
@@ -71,6 +74,22 @@ export function taskRoutes(data: DataSource, settings: SettingsStore, log: (line
     const { base, memo } = await bodyOf(c.req);
     if (!isId(id) || typeof base !== 'string' || typeof memo !== 'string') return c.json({ error: 'invalidRequest' }, 400);
     return c.json(await details.changeMemo(id, base, memo));
+  });
+
+  // チームタスクを PBI の作業にする(計画 task-parking)。sprintId はチームのスプリントの一覧と照らしてから使う
+  routes.patch('/:id/parent', async (c) => {
+    const id = idOf(c.req.param('id'));
+    const { parentId, sprintId } = await bodyOf(c.req);
+    if (!isId(id) || !isId(parentId) || (sprintId !== null && typeof sprintId !== 'string'))
+      return c.json({ error: 'invalidRequest' }, 400);
+    return c.json(await parking.attach(id, parentId, sprintId));
+  });
+
+  // チームタスクを取り下げる(計画 task-parking の Q1)
+  routes.post('/:id/remove', async (c) => {
+    const id = idOf(c.req.param('id'));
+    if (!isId(id)) return c.json({ error: 'invalidRequest' }, 400);
+    return c.json(await parking.remove(id));
   });
 
   return routes;

@@ -41,6 +41,9 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
     return { kind: 'saved', value: Task.fromDto(updated) };
   };
 
+  /** 読み取りに返すタスク。取り下げたタスクは返さない(ポートの約束。DevOps 版と同じ) */
+  const live = () => [...tasks.values()].filter((t) => t.state !== 'removed');
+
   return {
     query: {
       whoAmI: async () => structuredClone(seed.me),
@@ -51,7 +54,7 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
         daysOff: structuredClone([...(seed.teamDaysOff.find((d) => d.sprintId === sprintId)?.daysOff ?? [])]),
       }),
       listSprintWorkItems: async (iterationPath) => {
-        const inSprint = [...tasks.values()].filter((t) => t.iterationPath === iterationPath);
+        const inSprint = live().filter((t) => t.iterationPath === iterationPath);
         const parentIds = new Set(inSprint.map((t) => t.parentId));
         // タスクは seed の順(= タスクの順)、親の PBI はバックログの順
         const parents = backlogOrder.filter((id) => parentIds.has(id)).flatMap((id) => pbis.get(id) ?? []);
@@ -62,16 +65,17 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
           .map((id) => pbis.get(id))
           .filter((p): p is PbiDto => p !== undefined && p.state !== 'done' && p.state !== 'removed');
         const openIds = new Set(open.map((p) => p.id));
-        const all = [...tasks.values()];
+        const all = live();
         return {
           pbis: clone(open),
           tasks: clone(all.filter((t) => t.parentId !== null && openIds.has(t.parentId))),
-          parkedTasks: clone(all.filter((t) => t.parentId === null && t.iterationPath === seed.rootPath)),
+          teamTasks: clone(all.filter((t) => t.parentId === null && t.state !== 'done')),
         };
       },
       getTask: async (id) => {
         const task = tasks.get(id);
-        if (task === undefined) return null;
+        // 取り下げたタスクは読み取りに返さない(タスク詳細に出さない。計画 task-parking)
+        if (task === undefined || task.state === 'removed') return null;
         const parent = task.parentId === null ? undefined : pbis.get(task.parentId);
         return {
           task: structuredClone(task),
@@ -79,7 +83,7 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
           changedBy: structuredClone(taskEditors.get(id) ?? null),
         };
       },
-      listChildTasks: async (pbiId) => clone([...tasks.values()].filter((t) => t.parentId === pbiId)),
+      listChildTasks: async (pbiId) => clone(live().filter((t) => t.parentId === pbiId)),
       listChangedSince: async (since) => {
         const after = (item: { changedAt: string }) => new Date(item.changedAt).getTime() > since.getTime();
         return { tasks: clone([...tasks.values()].filter(after)), pbis: clone([...pbis.values()].filter(after)) };

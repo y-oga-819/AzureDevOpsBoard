@@ -69,9 +69,7 @@ export class PbiEdits extends TextEdits<PbiField> {
       cancelReads: () => queryClient.cancelQueries({ queryKey: BACKLOG_QUERY }),
       setServer: (id, field, value) =>
         queryClient.setQueryData<Backlog>(BACKLOG_QUERY, (current) =>
-          current?.kind === 'found'
-            ? { kind: 'found', pbis: current.pbis.map((p) => (p.id === id ? { ...p, [field]: value } : p)) }
-            : current,
+          current?.kind === 'found' ? { ...current, pbis: current.pbis.map((p) => (p.id === id ? { ...p, [field]: value } : p)) } : current,
         ),
       onSaved: (_id, field) => {
         // スプリント画面のレーンにも PBI のタイトルが出る

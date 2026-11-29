@@ -1354,3 +1354,86 @@ select {
   flex: 1 1 240px;
   max-width: none;
 }
+
+/* チームタスク(計画 task-parking。画面イメージのバックログ画面の、一覧の下の破線の枠) */
+.backlog-item.is-drop-target {
+  outline: 2px dashed var(--primary);
+  outline-offset: -2px;
+  background: var(--primary-soft);
+}
+.parking {
+  background: var(--surface);
+  border: 1px dashed #c9cbcf;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.parking-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid #f0f0ec;
+}
+.parking-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.parking-sub {
+  font-size: 12px;
+  color: var(--sub);
+}
+.parking-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.parking-task,
+.parking-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-bottom: 1px solid #f0f0ec;
+  font-size: 13px;
+}
+.parking-empty {
+  color: var(--sub);
+}
+.parking-task[draggable='true'] {
+  cursor: grab;
+}
+.parking-task.is-saving {
+  opacity: 0.6;
+}
+.parking-grip {
+  color: #b0b2b6;
+  font-size: 12px;
+}
+.parking-title {
+  flex: 1;
+  min-width: 0;
+}
+.parking-remove {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: #8a8d93;
+  font-family: inherit;
+  cursor: pointer;
+}
+.parking-remove:disabled {
+  cursor: default;
+}
+.parking-add .add-task {
+  border-top: 0;
+}
+.parking-add .add-task.is-inline {
+  padding: 8px 14px;
+}
+.parking-add .add-task.is-inline .add-task-input {
+  max-width: 460px;
+}

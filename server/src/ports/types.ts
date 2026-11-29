@@ -22,7 +22,11 @@ export interface SprintDto {
   finishDate: string | null;
 }
 
-export type TaskState = 'todo' | 'inProgress' | 'done';
+/** タスクの状態。取り下げ(removed)は読み取りでは返さず、チームタスクを取り下げるときに書くだけ(計画 task-parking) */
+export type TaskState = MovableTaskState | 'removed';
+
+/** 人がカンバンや詳細で動かせる状態。取り下げはチームタスクからだけ行う */
+export type MovableTaskState = 'todo' | 'inProgress' | 'done';
 
 /** PBI に保存されている状態。新規・未着手・進行中・完了・取り下げ */
 export type PbiState = 'new' | 'approved' | 'committed' | 'done' | 'removed';

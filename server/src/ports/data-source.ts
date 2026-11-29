@@ -30,16 +30,16 @@ export interface BoardQuery {
    */
   listSprintWorkItems(iterationPath: string): Promise<{ tasks: TaskDto[]; parents: PbiDto[] }>;
   /**
-   * 完了・取り下げを除いた PBI を優先順に、その子タスク全部(スプリントの内と外。タスクの順)、タスク置き場(親が無くルートにあるタスク)。
+   * 完了・取り下げを除いた PBI を優先順に、その子タスク全部(スプリントの内と外。タスクの順)、未完了のチームタスク(親が無く、完了・取り下げでないタスク。スプリントの内と外)。
    * 取り下げたタスクは含めない(PBI の状態を listChildTasks と同じタスクで計算するため。計画 backlog-list)
    */
-  listBacklog(): Promise<{ pbis: PbiDto[]; tasks: TaskDto[]; parkedTasks: TaskDto[] }>;
+  listBacklog(): Promise<{ pbis: PbiDto[]; tasks: TaskDto[]; teamTasks: TaskDto[] }>;
   /** その PBI の子タスク全部(スプリントの内と外)。取り下げたタスクは含めない。PBI の状態とスプリントの計算に使う(計画 task-state) */
   listChildTasks(pbiId: number): Promise<TaskDto[]>;
   /**
    * タスク 1 件と、その親の PBI と、最後に変えた人(DevOps の System.ChangedBy)。タスクが無ければ null、親が無いか読めなければ parent は null。
    * タスク詳細に使う(計画 task-assignee、external-change-notice)。最後に変えた人は表示にだけ使うので、集約には持たせない。
-   * 取り下げたタスクの扱いは、DevOps 版を作るときに tasks.get と合わせて決める
+   * 取り下げたタスクは null を返す(ほかの読み取りと同じ。計画 task-parking)。書く側の tasks.get は、取り下げたかを確かめるために取り下げたタスクも返す
    */
   getTask(id: number): Promise<{ task: TaskDto; parent: PbiDto | null; changedBy: Person | null } | null>;
   /** 指定した時刻より後に変わった作業項目(同じ時刻は含めない) */

@@ -7,6 +7,7 @@ import type { SettingsStore } from '../../ports/connection.js';
 import { DataSourceError, type DataSource } from '../../ports/data-source.js';
 import type { Person, TaskState } from '../../ports/types.js';
 import { saveField } from '../work-item/save-field.js';
+import { liveTasks } from './live-tasks.js';
 
 /**
  * タスク詳細のリードモデル(計画 task-assignee)。DevOps の利用者の ID は出さず、表示名と「担当が自分か」だけを返す(D10)。
@@ -77,7 +78,7 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
 
   /** タイトルかメモを、元にした値(base)と自分の値と最新の値で比べて保存する(計画 task-text-autosave の D9) */
   const saveText = (id: number, base: string, mine: string, valueOf: (task: Task) => string, apply: (task: Task) => Task) =>
-    saveField(data.tasks, id, (latest) => mergeField({ base, mine, latest: valueOf(latest) }), apply);
+    saveField(liveTasks(data.tasks), id, (latest) => mergeField({ base, mine, latest: valueOf(latest) }), apply);
 
   /**
    * 競合した最新を書いた人の表示名。集約は変えた人を持たないので、クエリで読み直す(計画 external-change-notice)。
@@ -122,7 +123,7 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
         const me = await data.query.whoAmI();
         const mine = assignee === 'me' ? 'me' : 'none';
         const outcome = await saveField(
-          data.tasks,
+          liveTasks(data.tasks),
           id,
           (latest) => mergeAssignee({ base, mine, latest: latest.fields.assignedTo, me }),
           (latest) => (assignee === 'me' ? latest.assignToMe(me) : latest.unassign()),
