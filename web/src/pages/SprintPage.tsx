@@ -29,7 +29,7 @@ const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
  * 画面で行うのは、人のチップでカードを隠すことと、見えているカードを数えることだけ(計画の D5)。
  */
 export function SprintPage() {
-  const query = useQuery({ queryKey: SPRINT_BOARD_QUERY, queryFn: fetchSprintBoard });
+  const query = useQuery({ queryKey: SPRINT_BOARD_QUERY, queryFn: () => fetchSprintBoard() });
 
   if (query.isPending) {
     return (
@@ -57,6 +57,8 @@ export function SprintPage() {
   const board = query.data;
   if (board.kind === 'notConfigured') return <Navigate to="/connect" replace />;
   if (board.kind === 'noCurrentSprint') return <EmptySprint today={board.today} reason={board.reason} />;
+  // 見ていたスプリントが見つからないときの案内は #29 で作る(未実装)
+  if (board.kind === 'sprintNotFound') return null;
   return <SprintBoardView board={board} />;
 }
 

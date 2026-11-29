@@ -59,6 +59,11 @@ export interface ProgressBar {
   totalRatio: number;
 }
 
+/** 前後のスプリントの指し先(計画 sprint-navigation) */
+export interface SprintRef {
+  id: string;
+}
+
 /** 空の状態の案内に使うスプリント */
 export interface SprintSummary {
   name: string;
@@ -84,16 +89,24 @@ export type SprintBoard =
       lanes: PbiLane[];
       teamLane: TeamLane;
       completedPbis: CompletedPbi[];
+      /** 前後のスプリント。画面は id をサーバーに送り返すだけで、画面には出さない */
+      previous: SprintRef | null;
+      next: SprintRef | null;
+      /** 今日のスプリントか。違えば「今日のスプリントへ」を出す */
+      isCurrent: boolean;
     }
   /** 今日を含むスプリントが無い。today はサーバーが使った今日(YYYY-MM-DD) */
-  | { kind: 'noCurrentSprint'; today: string; reason: NoCurrentSprintReason }
+  | { kind: 'noCurrentSprint'; today: string; reason: NoCurrentSprintReason; previous: SprintRef | null; next: SprintRef | null }
+  /** 見ていたスプリントが見つからない(DevOps で消されたか、日付が外された) */
+  | { kind: 'sprintNotFound' }
   | { kind: 'notConfigured' };
 
-/** スプリント画面の中身を読む。失敗したら、理由を持った ApiFailure を throw する */
-export async function fetchSprintBoard(): Promise<SprintBoard> {
+/** スプリント画面の中身を読む。sprintId が無ければ今日のスプリント。失敗したら、理由を持った ApiFailure を throw する */
+export async function fetchSprintBoard(sprintId?: string): Promise<SprintBoard> {
   let response: Response;
+  const path = sprintId === undefined ? '/api/sprint-board' : `/api/sprint-board?sprint=${encodeURIComponent(sprintId)}`;
   try {
-    response = await fetch('/api/sprint-board', { credentials: 'same-origin' });
+    response = await fetch(path, { credentials: 'same-origin' });
   } catch {
     throw new ApiFailure({ kind: 'failed' });
   }

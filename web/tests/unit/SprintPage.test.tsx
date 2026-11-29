@@ -243,7 +243,7 @@ describe('スプリント画面の空の状態', () => {
   /** 今日を含むスプリントが無いときの応答。今日は 2026-11-30(月) */
   const 空 = (reason: NoCurrentSprintReason): Route => ({
     status: 200,
-    body: { kind: 'noCurrentSprint', today: '2026-11-30', reason } satisfies SprintBoard,
+    body: { kind: 'noCurrentSprint', today: '2026-11-30', reason, previous: null, next: null } satisfies SprintBoard,
   });
   const S1 = { name: 'スプリント 1', startDate: '2026-12-01', finishDate: '2026-12-14' };
   const S13 = { name: 'スプリント 13', startDate: '2026-12-15', finishDate: '2026-12-28' };
@@ -294,6 +294,142 @@ describe('スプリント画面の空の状態', () => {
       今日: within(card).queryByText('今日 11/30(月)') !== null,
       注記: within(card).queryByText('スプリントは DevOps のチーム設定で管理しています(作成・日付の変更はチーム管理者)') !== null,
     }).toEqual({ 今日: true, 注記: true });
+  });
+});
+
+describe('スプリント画面で前後のスプリントへ移る', () => {
+  const スプリント11 = sprintBoard({
+    sprint: { name: 'スプリント 11', startDate: '2026-11-11', finishDate: '2026-11-24', businessDays: { elapsed: 10, total: 10 } },
+    previous: null,
+    next: { id: 's12' },
+    isCurrent: false,
+  });
+  const スプリント13 = sprintBoard({
+    sprint: { name: 'スプリント 13', startDate: '2026-12-09', finishDate: '2026-12-22', businessDays: { elapsed: 0, total: 10 } },
+    previous: { id: 's12' },
+    next: null,
+    isCurrent: false,
+  });
+  /** ?sprint= の指定ごとの応答。指定なしと s12 は今日のスプリント 12 */
+  const 指定ごと =
+    (bodies: Record<string, unknown>): Route =>
+    (url) => {
+      const id = url.searchParams.get('sprint') ?? 'current';
+      const body = bodies[id] ?? (id === 'current' || id === 's12' ? sprintBoard() : { kind: 'sprintNotFound' });
+      return { status: 200, body };
+    };
+  const 前へ = () => fireEvent.click(screen.getByRole('button', { name: '‹ 前のスプリント' }));
+  const 次へ = () => fireEvent.click(screen.getByRole('button', { name: '次 ›' }));
+  const 見出しの名前 = (name: string) => screen.findByRole('heading', { level: 1, name });
+
+  it('SPRINT-SCREEN-29 前のスプリントを押すと、前のスプリントの中身を出す', async () => {
+    // why: 終わったばかりのスプリントを、DevOps を開かずに同じ画面で振り返れるようにするため
+    開く('/', 指定ごと({ s11: スプリント11 }));
+    await 見出し();
+    前へ();
+    expect(await 見出しの名前('スプリント 11')).toBeInTheDocument();
+  });
+
+  it('SPRINT-SCREEN-30 次を押すと、次のスプリントの中身を出す', async () => {
+    // why: 計画の前に、次のスプリントに入っているものを確かめられるようにするため
+    開く('/', 指定ごと({ s13: スプリント13 }));
+    await 見出し();
+    次へ();
+    expect(await 見出しの名前('スプリント 13')).toBeInTheDocument();
+  });
+
+  it('SPRINT-SCREEN-31 前や次のスプリントが無ければ、そのボタンを押せない', async () => {
+    // why: 端のスプリントで、無いスプリントへ移れるように見せないため。ボタンの位置は変えない(計画 sprint-navigation の D2)
+    開く('/', { status: 200, body: sprintBoard({ previous: null, next: null }) });
+    await 見出し();
+    expect({
+      前: screen.getByRole('button', { name: '‹ 前のスプリント' }).hasAttribute('disabled'),
+      次: screen.getByRole('button', { name: '次 ›' }).hasAttribute('disabled'),
+    }).toEqual({ 前: true, 次: true });
+  });
+
+  it('SPRINT-SCREEN-32 今日のスプリントでないものを見ているときは「今日のスプリントへ」を出し、押すと今日のスプリントに戻る', async () => {
+    // why: 画面の中だけで見るスプリントを覚えるので、何度も押さずに今日のスプリントへ戻れるようにするため(計画の D1、D4)
+    開く('/', 指定ごと({ s11: スプリント11 }));
+    await 見出し();
+    expect(screen.queryByRole('button', { name: '今日のスプリントへ' })).toBeNull();
+    前へ();
+    await 見出しの名前('スプリント 11');
+    fireEvent.click(screen.getByRole('button', { name: '今日のスプリントへ' }));
+    expect(await 見出し()).toBeInTheDocument();
+  });
+
+  it('SPRINT-SCREEN-33 今日を含むスプリントが無いときも、前後のスプリントへ移れる', async () => {
+    // why: スプリントの合間にも、終わったスプリントの振り返りや次のスプリントの確認ができるようにするため
+    const 合間: SprintBoard = {
+      kind: 'noCurrentSprint',
+      today: '2026-11-25',
+      reason: { kind: 'between', next: { name: 'スプリント 12', startDate: '2026-11-26', finishDate: '2026-12-09' } },
+      previous: { id: 's11' },
+      next: { id: 's12' },
+    };
+    開く('/', 指定ごと({ current: 合間, s11: スプリント11 }));
+    await screen.findByRole('region', { name: '今日を含むスプリントはありません' });
+    前へ();
+    expect(await 見出しの名前('スプリント 11')).toBeInTheDocument();
+  });
+
+  it('SPRINT-SCREEN-34 選んだスプリントが見つからなければ、そう出し、今日のスプリントへ戻れる', async () => {
+    // why: 見ている間に DevOps でスプリントが消されても、何が起きたかを伝え、今日のスプリントへ戻れるようにするため(計画の D5)
+    開く('/', 指定ごと({ s11: { kind: 'sprintNotFound' } }));
+    await 見出し();
+    前へ();
+    expect(
+      await screen.findByText('このスプリントは見つかりません。DevOps で消されたか、日付が外された可能性があります'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '今日のスプリントへ' }));
+    expect(await 見出し()).toBeInTheDocument();
+  });
+
+  it('SPRINT-SCREEN-35 前に移ってから次で今日のスプリントに戻ると、「今日のスプリントへ」を出さない', async () => {
+    // why: 今日のスプリントを見ているのに「今日のスプリントへ」が出ると、別のスプリントを見ていると誤解させるため(計画の D8)
+    開く('/', 指定ごと({ s11: スプリント11 }));
+    await 見出し();
+    前へ();
+    await 見出しの名前('スプリント 11');
+    次へ();
+    expect(await 見出し()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '今日のスプリントへ' })).toBeNull();
+  });
+
+  it('SPRINT-SCREEN-36 移っている間は前の中身を出したまま、前後のボタンを押せない', async () => {
+    // why: 押すたびに画面全体が消えると会議で見ている場所を見失い、読み込み中に重ねて押すと移る先が分からなくなるため(計画の D12)
+    const 待ち: { 答える?: (response: ApiResponse) => void } = {};
+    開く('/', (url) =>
+      url.searchParams.get('sprint') === 's11'
+        ? new Promise<ApiResponse>((ok) => {
+            待ち.答える = ok;
+          })
+        : { status: 200, body: sprintBoard() },
+    );
+    await 見出し();
+    前へ();
+    await waitFor(() => expect(screen.getByRole('button', { name: '‹ 前のスプリント' })).toBeDisabled());
+    expect({
+      見出し: screen.getByRole('heading', { level: 1 }).textContent,
+      次: screen.getByRole('button', { name: '次 ›' }).hasAttribute('disabled'),
+    }).toEqual({ 見出し: 'スプリント 12', 次: true });
+    待ち.答える?.({ status: 200, body: スプリント11 });
+    expect(await 見出しの名前('スプリント 11')).toBeInTheDocument();
+  });
+
+  it('SPRINT-SCREEN-37 人で絞り込んだまま移ると「すべて」に戻り、リストの表示は残る', async () => {
+    // why: 移った先のスプリントにその人がいないと、全部の段が隠れて何も無いように見えるため。見方(カンバンかリストか)は会議の間そろえておく(計画の D13)
+    開く('/', 指定ごと({ s11: スプリント11 }));
+    await 見出し();
+    fireEvent.click(screen.getByRole('button', { name: 'リスト' }));
+    fireEvent.click(screen.getByRole('button', { name: 'dev2' }));
+    前へ();
+    await 見出しの名前('スプリント 11');
+    expect({
+      すべて: screen.getByRole('button', { name: 'すべて' }).getAttribute('aria-pressed'),
+      リスト: screen.getByRole('button', { name: 'リスト' }).getAttribute('aria-pressed'),
+    }).toEqual({ すべて: 'true', リスト: 'true' });
   });
 });
 
