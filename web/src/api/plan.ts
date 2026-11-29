@@ -11,7 +11,12 @@ export type SavePlanResult =
   { kind: 'done'; results: { id: number; kind: PlanResultKind }[] } | { kind: 'sprintNotFound' } | { kind: 'notConfigured' };
 
 export type DropPbiResult =
-  { kind: 'saved'; added: number; skipped: number } | { kind: 'parentNotFound' } | { kind: 'sprintNotFound' } | { kind: 'notConfigured' };
+  | { kind: 'saved'; added: number; skipped: number }
+  /** 実タスクが無かったので「タスク分解」を作って、このスプリントに入れた */
+  | { kind: 'decomposed' }
+  | { kind: 'parentNotFound' }
+  | { kind: 'sprintNotFound' }
+  | { kind: 'notConfigured' };
 
 export type DropTeamTaskResult =
   | { kind: 'saved' }
