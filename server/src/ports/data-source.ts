@@ -108,6 +108,8 @@ export class DataSourceError extends Error {
     message: string,
     /** throttled のとき、次に呼んでよいまでの秒数 */
     readonly retryAfterSeconds?: number,
+    /** ログに出す、失敗した呼び出しの状態コードと API の場所(例: 400 _apis/connectionData)。応答の本文とトークンは入れない */
+    readonly detail?: string,
   ) {
     super(message);
     this.name = 'DataSourceError';

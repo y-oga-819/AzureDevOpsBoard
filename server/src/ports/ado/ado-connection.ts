@@ -54,7 +54,7 @@ export function createAdoConnection(options: AdoConnectionOptions = {}): Connect
     try {
       const fieldValues = await call(
         target.organization,
-        `${target.projectId}/${target.teamId}/_apis/work/teamfieldvalues?api-version=${API_VERSION}`,
+        `${target.projectId}/${target.teamId}/_apis/work/teamsettings/teamfieldvalues?api-version=${API_VERSION}`,
       );
       if (!fieldValues.ok) {
         await fieldValues.body?.cancel();

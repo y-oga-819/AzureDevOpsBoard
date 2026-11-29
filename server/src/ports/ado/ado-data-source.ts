@@ -4,7 +4,7 @@ import { WikiPage } from '../../domain/wiki/wiki-page.js';
 import type { SettingsStore } from '../connection.js';
 import { DataSourceError, type DataSource } from '../data-source.js';
 import type { PbiDto, PbiState, Person, SprintDto, TaskDto, TaskState, TeamCalendarDto, Weekday, WikiPageDto } from '../types.js';
-import { API_VERSION, PAGE_SIZE, createAdoClient } from './ado-client.js';
+import { API_VERSION, PAGE_SIZE, createAdoClient, describeCall } from './ado-client.js';
 
 export interface AdoDataSourceOptions {
   /** 接続設定。要求のたびに読む(ADR-0012) */
@@ -60,11 +60,11 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
     const res = await call(settings.organization, path, init);
     if (res.status === 404) {
       await res.body?.cancel();
-      throw new DataSourceError('targetNotFound', '接続設定のプロジェクトかチームが見つかりません');
+      throw new DataSourceError('targetNotFound', '接続設定のプロジェクトかチームが見つかりません', undefined, describeCall(404, path));
     }
     if (!res.ok) {
       await res.body?.cancel();
-      throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません');
+      throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません', undefined, describeCall(res.status, path));
     }
     return json<T>(res);
   };
@@ -106,14 +106,15 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
     const wiki = (Array.isArray(value) ? (value as Fields[]) : []).find((w) => w.type === 'projectWiki');
     if (wiki === undefined || typeof wiki.id !== 'string' || !isGuid(wiki.id)) return null;
     const query = `path=${encodeURIComponent(path)}&includeContent=true`;
-    const res = await call(s.organization, withVersion(projectApi(s, `wiki/wikis/${wiki.id}/pages?${query}`)));
+    const pagePath = withVersion(projectApi(s, `wiki/wikis/${wiki.id}/pages?${query}`));
+    const res = await call(s.organization, pagePath);
     if (res.status === 404) {
       await res.body?.cancel();
       return null;
     }
     if (!res.ok) {
       await res.body?.cancel();
-      throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません');
+      throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません', undefined, describeCall(res.status, pagePath));
     }
     const version = (res.headers.get('etag') ?? '').replace(/^W\//, '').replace(/"/g, '');
     const body = await json<{ content?: unknown }>(res);
@@ -124,7 +125,11 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
     query: {
       whoAmI: async () => {
         const s = await target();
-        const { authenticatedUser } = await get<{ authenticatedUser?: Fields }>(s, withVersion('_apis/connectionData'));
+        // connectionData はプレビューの版でしか受け付けない(7.1 だと 400。試用環境で確かめた)
+        const { authenticatedUser } = await get<{ authenticatedUser?: Fields }>(
+          s,
+          `_apis/connectionData?api-version=${API_VERSION}-preview`,
+        );
         const id = authenticatedUser?.id;
         const name = authenticatedUser?.providerDisplayName;
         if (typeof id !== 'string') throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません');
@@ -183,7 +188,7 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
 
       listSprintWorkItems: async (iterationPath) => {
         const s = await target();
-        const areas = await get<{ values?: unknown }>(s, withVersion(teamApi(s, 'work/teamfieldvalues')));
+        const areas = await get<{ values?: unknown }>(s, withVersion(teamApi(s, 'work/teamsettings/teamfieldvalues')));
         // チームの範囲は、チームの設定のエリアの全部の値の「または」(計画の D6)
         const areaConditions = (Array.isArray(areas.values) ? (areas.values as Fields[]) : []).flatMap((v) =>
           typeof v.value === 'string' ? [`[System.AreaPath] ${v.includeChildren === true ? 'UNDER' : '='} ${wiqlString(v.value)}`] : [],
