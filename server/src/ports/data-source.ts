@@ -31,6 +31,8 @@ export interface BoardQuery {
   listSprintWorkItems(iterationPath: string): Promise<{ tasks: TaskDto[]; parents: PbiDto[] }>;
   /** 完了・取り下げを除いた PBI を優先順に、その子タスク、タスク置き場(親が無くルートにあるタスク) */
   listBacklog(): Promise<{ pbis: PbiDto[]; tasks: TaskDto[]; parkedTasks: TaskDto[] }>;
+  /** その PBI の子タスク全部(スプリントの内と外)。取り下げたタスクは含めない。PBI の状態とスプリントの計算に使う(計画 task-state) */
+  listChildTasks(pbiId: number): Promise<TaskDto[]>;
   /** 指定した時刻より後に変わった作業項目(同じ時刻は含めない) */
   listChangedSince(since: Date): Promise<{ tasks: TaskDto[]; pbis: PbiDto[] }>;
   /** プロジェクト Wiki のページ。無ければ null。読むだけの画面はこれを使い、書く画面は WikiPageRepository を使う(計画 sprint-board の D8) */

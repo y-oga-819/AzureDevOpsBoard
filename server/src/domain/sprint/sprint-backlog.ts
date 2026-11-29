@@ -5,6 +5,8 @@ export const DECOMPOSE_TAG = 'app-decompose';
 
 export interface TaskCard {
   id: number;
+  /** 読んだときの rev。画面は状態を変えるときに送り返すだけで、出さない(計画 task-state) */
+  rev: number;
   title: string;
   state: TaskState;
   /** 担当者。担当が無ければ null */
@@ -107,6 +109,7 @@ function laneCount(list: readonly TaskDto[]): LaneCount {
 function cardsOf(list: readonly TaskDto[]): { tasks: TaskCard[]; columns: Columns } {
   const cards = list.map((t): TaskCard => ({
     id: t.id,
+    rev: t.rev,
     title: t.title,
     state: t.state,
     assignee: t.assignedTo,

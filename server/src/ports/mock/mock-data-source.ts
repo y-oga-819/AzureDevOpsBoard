@@ -64,6 +64,7 @@ export function createMockDataSource({ seed, now }: MockDataSourceOptions): Data
           parkedTasks: clone(all.filter((t) => t.parentId === null && t.iterationPath === seed.rootPath)),
         };
       },
+      listChildTasks: async (pbiId) => clone([...tasks.values()].filter((t) => t.parentId === pbiId)),
       listChangedSince: async (since) => {
         const after = (item: { changedAt: string }) => new Date(item.changedAt).getTime() > since.getTime();
         return { tasks: clone([...tasks.values()].filter(after)), pbis: clone([...pbis.values()].filter(after)) };
