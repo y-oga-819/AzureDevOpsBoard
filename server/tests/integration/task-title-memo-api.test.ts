@@ -35,11 +35,6 @@ const アプリ = (data: DataSource, settings: ConnectionSettings | null) =>
     log: () => {},
   });
 
-async function 詳細を読む(data: DataSource, id: number | string, settings: ConnectionSettings | null = チームAの設定) {
-  const res = await アプリ(data, settings).request(`/api/tasks/${id}`, { headers });
-  return { status: res.status, body: (await res.json()) as unknown };
-}
-
 async function 変える(data: DataSource, id: number | string, 項目: 'title' | 'memo', body: unknown, settings: ConnectionSettings | null = チームAの設定) {
   const res = await アプリ(data, settings).request(`/api/tasks/${id}/${項目}`, { method: 'PATCH', headers, body: JSON.stringify(body) });
   return { status: res.status, body: (await res.json()) as unknown };
@@ -225,13 +220,5 @@ describe('タイトルとメモを変える API', () => {
       },
     };
     expect(await 変える(書けない, 134, 'memo', { base: '', memo: 'メモ' })).toEqual({ status: 403, body: { error: 'forbidden' } });
-  });
-});
-
-describe('タスク詳細のメモ', () => {
-  it('TASK-DETAIL-API-10 タスク詳細はメモを返す', async () => {
-    // why: タスク詳細でメモを読み、書き足せるようにするため
-    const { body } = await 詳細を読む(mockData(), 133);
-    expect(body).toMatchObject({ task: { memo: '署名検証はライブラリの設定で有効化する。\n証明書はKey Vaultから読む。' } });
   });
 });

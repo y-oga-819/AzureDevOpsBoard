@@ -67,7 +67,7 @@ const whoAmIが失敗する = (data: DataSource): DataSource => ({
 });
 
 describe('タスクの詳細を読む API', () => {
-  it('TASK-DETAIL-API-1 タスクの番号、タイトル、状態、スプリント名、担当、親 PBI を返し、担当が自分かを返す', async () => {
+  it('TASK-DETAIL-API-1 タスクの番号、タイトル、状態、スプリント名、担当、親 PBI、メモを返し、担当が自分かを返す', async () => {
     // why: デイリースクラムで、タスクを開いて誰の担当か、どの PBI のタスクかを確かめ、その場で担当を変えられるようにするため(計画 task-assignee)
     expect(await 詳細を読む(mockData(), 133)).toEqual({
       status: 200,
@@ -82,6 +82,7 @@ describe('タスクの詳細を読む API', () => {
           assignee: { displayName: 'dev1' },
           assignedToMe: true,
           parent: { id: 121, title: 'SAMLでログインできる' },
+          memo: '署名検証はライブラリの設定で有効化する。\n証明書はKey Vaultから読む。',
         },
       },
     });
