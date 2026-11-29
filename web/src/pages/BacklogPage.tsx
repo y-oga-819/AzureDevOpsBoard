@@ -1,13 +1,14 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router';
 import { ApiFailure, type Failure } from '../api/connection';
-import { BACKLOG_QUERY, fetchBacklog, type BacklogRow } from '../api/backlog';
+import { BACKLOG_QUERY, backlogQueryKey, fetchBacklog, type BacklogRow } from '../api/backlog';
 import { AddTask } from './AddTask';
 import { PBI_STATE_LABELS, SprintBadges, TASK_STATE_LABELS } from './backlog-parts';
 import { failureMessage } from './load-failure';
 import { ParkingLot, ParkingNoticeBar, useParking, type Parking } from './ParkingLot';
 import { AddPbi, PbiDetail } from './PbiDetail';
+import { PlanPane, type PlanDragging } from './PlanPane';
 import { usePbiEdits } from './pbi-edits';
 import { SPRINT_BOARD_QUERY } from './SprintPage';
 import { TaskDetail } from './TaskDetail';
@@ -24,13 +25,20 @@ type Pane =
 
 /**
  * バックログ画面(画面イメージのバックログ画面の左の一覧)。サーバーが返したリードモデルを出すだけにする。
- * 右のペインには、選んだ PBI の詳細を出す(計画 pbi-detail)。タブ(スプリント計画｜詳細)は #17 まで出さない(D2)。
+ * 右のペインはタブ「スプリント計画｜詳細」。最初はスプリント計画(計画 sprint-planning-tab)、PBI のタイトルを押すと選んだ PBI の詳細(計画 pbi-detail)。
+ * 計画のペインで選んだスプリントで読み、バッジの青と足す先もそのスプリントになる(計画 sprint-planning-tab の D1)。
  * 開いた PBI の中でタスクを追加できる(計画 backlog-task-add)。
  * 一覧の下にチームタスクを出し、チームタスクを PBI の行へドラッグできる(計画 task-parking)。
  * 並べ替え(#13)は、作るストーリーまで出さない(計画 backlog-list の Q7)
  */
 export function BacklogPage() {
-  const query = useQuery({ queryKey: BACKLOG_QUERY, queryFn: fetchBacklog });
+  // 計画のペインで選んだスプリント。null は既定(サーバーが決める)。画面の中だけで覚える(計画 sprint-planning-tab の D10)
+  const [sprintId, setSprintId] = useState<string | null>(null);
+  // スプリントを変えても、読み終わるまで前の中身を出したままにする
+  const query = useQuery({ queryKey: backlogQueryKey(sprintId), queryFn: () => fetchBacklog(sprintId), placeholderData: keepPreviousData });
+  const [tab, setTab] = useState<'plan' | 'detail'>('plan');
+  // 計画のペインへドラッグしている PBI(計画 sprint-planning-tab の D15)
+  const [draggingPbi, setDraggingPbi] = useState<number | null>(null);
   const queryClient = useQueryClient();
   const pbiEdits = usePbiEdits();
   const taskEdits = useTaskEdits();
@@ -93,7 +101,12 @@ export function BacklogPage() {
   const selected = backlog.pbis[index];
   const previous = index > 0 ? backlog.pbis[index - 1] : undefined;
   const next = index >= 0 ? backlog.pbis[index + 1] : undefined;
-  const select = (id: number) => setPane({ kind: 'detail', id });
+  const select = (id: number) => {
+    setPane({ kind: 'detail', id });
+    setTab('detail');
+  };
+  const dragging: PlanDragging =
+    draggingPbi !== null ? { kind: 'pbi', id: draggingPbi } : parking.dragging !== null ? { kind: 'teamTask', id: parking.dragging } : null;
   const goneNotice = gone !== null && !backlog.pbis.some((pbi) => pbi.id === gone);
   // 出していない PBI とタスクの、保存できなかった知らせと残っている比較パネル(計画 pbi-detail の D15、右のペインの表)
   const unsaved = [
@@ -118,7 +131,10 @@ export function BacklogPage() {
           <button
             type="button"
             className="button is-primary"
-            onClick={() => setPane((current) => (current.kind === 'adding' ? current : { kind: 'adding', previous: current }))}
+            onClick={() => {
+              setPane((current) => (current.kind === 'adding' ? current : { kind: 'adding', previous: current }));
+              setTab('detail');
+            }}
           >
             ＋ PBIを追加
           </button>
@@ -157,6 +173,8 @@ export function BacklogPage() {
                   onChanged={reload}
                   onGone={() => setGone(pbi.id)}
                   parking={parking}
+                  onDragStart={() => setDraggingPbi(pbi.id)}
+                  onDragEnd={() => setDraggingPbi(null)}
                 />
               ))}
             </ol>
@@ -164,36 +182,76 @@ export function BacklogPage() {
         )}
         <ParkingLot tasks={backlog.teamTasks} parking={parking} onChanged={reload} />
       </div>
-      <aside className="backlog-pane" aria-label="PBI の詳細">
-        {pane.kind === 'adding' ? (
-          <AddPbi
-            onCreated={async (id) => {
-              // 一覧に入ってから詳細を出す(先に出すと「一覧からなくなりました」になる)
-              await queryClient.refetchQueries({ queryKey: BACKLOG_QUERY });
-              select(id);
-            }}
-            onFailed={reload}
-            onCancel={() => setPane(pane.previous)}
-          />
-        ) : selected !== undefined ? (
-          <PbiDetail
-            key={selected.id}
-            pbi={selected}
-            onPrevious={previous === undefined ? null : () => select(previous.id)}
-            onNext={next === undefined ? null : () => select(next.id)}
-            onRemoved={(message) => {
-              setPane({ kind: 'none', message, discard: null });
-              reload();
-            }}
-            onOpenTask={setOpenTaskId}
-            onChanged={reload}
-          />
-        ) : pane.kind === 'none' && pane.message !== null ? (
-          <div className="pane-empty" role="status">
-            {pane.message}
+      <aside className="backlog-pane" aria-label="右のペイン">
+        <div role="tablist" className="pane-tabs" aria-label="右のペインの切り替え">
+          <button
+            type="button"
+            role="tab"
+            id="pane-tab-plan"
+            aria-selected={tab === 'plan'}
+            aria-controls="pane-plan"
+            onClick={() => setTab('plan')}
+          >
+            スプリント計画
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="pane-tab-detail"
+            aria-selected={tab === 'detail'}
+            aria-controls="pane-detail"
+            onClick={() => setTab('detail')}
+          >
+            詳細
+          </button>
+        </div>
+        {tab === 'plan' ? (
+          <div role="tabpanel" id="pane-plan" aria-labelledby="pane-tab-plan">
+            <PlanPane
+              plan={backlog.plan}
+              dragging={dragging}
+              onSelectSprint={setSprintId}
+              onOpenPbi={select}
+              onDropped={reload}
+              onDragDone={() => {
+                setDraggingPbi(null);
+                parking.endDrag();
+              }}
+            />
           </div>
         ) : (
-          <div className="pane-empty">PBI のタイトルを押すと、ここに詳細を出します</div>
+          <div role="tabpanel" id="pane-detail" aria-labelledby="pane-tab-detail">
+            {pane.kind === 'adding' ? (
+              <AddPbi
+                onCreated={async (id) => {
+                  // 一覧に入ってから詳細を出す(先に出すと「一覧からなくなりました」になる)
+                  await queryClient.refetchQueries({ queryKey: BACKLOG_QUERY, type: 'active' });
+                  select(id);
+                }}
+                onFailed={reload}
+                onCancel={() => setPane(pane.previous)}
+              />
+            ) : selected !== undefined ? (
+              <PbiDetail
+                key={selected.id}
+                pbi={selected}
+                onPrevious={previous === undefined ? null : () => select(previous.id)}
+                onNext={next === undefined ? null : () => select(next.id)}
+                onRemoved={(message) => {
+                  setPane({ kind: 'none', message, discard: null });
+                  reload();
+                }}
+                onOpenTask={setOpenTaskId}
+                onChanged={reload}
+              />
+            ) : pane.kind === 'none' && pane.message !== null ? (
+              <div className="pane-empty" role="status">
+                {pane.message}
+              </div>
+            ) : (
+              <div className="pane-empty">PBI のタイトルを押すと、ここに詳細を出します</div>
+            )}
+          </div>
         )}
       </aside>
       {openTaskId !== null && (
@@ -220,6 +278,8 @@ function PbiRow({
   onChanged,
   onGone,
   parking,
+  onDragStart,
+  onDragEnd,
 }: {
   pbi: BacklogRow;
   open: boolean;
@@ -229,13 +289,25 @@ function PbiRow({
   onChanged: () => void;
   onGone: () => void;
   parking: Parking;
+  /** 行の上の部分を計画のペインへドラッグする。開いた中(タスクと追加欄)はドラッグしない(計画 sprint-planning-tab の D15) */
+  onDragStart: () => void;
+  onDragEnd: () => void;
 }) {
   const name = `#${pbi.id} ${pbi.title}`;
   const { isOver, ...dropHandlers } = parking.dropTarget(pbi);
   const className = ['backlog-item', selected ? 'is-selected' : '', isOver ? 'is-drop-target' : ''].filter((c) => c !== '').join(' ');
   return (
     <li className={className} aria-label={name} {...dropHandlers}>
-      <div className="backlog-row">
+      <div
+        className="backlog-row"
+        draggable
+        data-testid="pbi-drag"
+        onDragStart={(e) => {
+          e.dataTransfer?.setData('text/plain', String(pbi.id));
+          onDragStart();
+        }}
+        onDragEnd={onDragEnd}
+      >
         <button
           type="button"
           className="col-toggle row-toggle"

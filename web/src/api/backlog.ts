@@ -52,13 +52,50 @@ export interface TeamTask {
   sprint: { name: string; isPlanning: boolean } | null;
 }
 
-export type Backlog = { kind: 'found'; pbis: BacklogRow[]; teamTasks: TeamTask[] } | { kind: 'notConfigured' };
+/** 計画のペインのタスクの行(計画 sprint-planning-tab)。planned はスプリントに入っているか、locked はチェックできない理由(null ならチェックできる) */
+export interface PlanTask {
+  id: number;
+  title: string;
+  planned: boolean;
+  locked: string | null;
+}
 
-/** バックログの一覧を読む。失敗したら、理由を持った ApiFailure を throw する */
-export async function fetchBacklog(): Promise<Backlog> {
+export interface PlanCard {
+  pbi: { id: number; title: string };
+  tasks: PlanTask[];
+  doneCount: number;
+}
+
+/** 計画のペインで選べるスプリント。id はサーバーに送り返すだけで、画面には出さない */
+export interface PlanSprint {
+  id: string;
+  name: string;
+  startDate: string;
+  finishDate: string;
+  timing: 'current' | 'next' | 'later';
+}
+
+/** 計画のペイン。selected が null なら選べるスプリントが無い */
+export interface Plan {
+  sprints: PlanSprint[];
+  selected: { id: string; name: string } | null;
+  cards: PlanCard[];
+  teamTasks: PlanTask[];
+  /** 前のスプリントが終わっていて、未完了のタスクが残っていれば、その名前と件数 */
+  previous: { name: string; openCount: number } | null;
+}
+
+export type Backlog = { kind: 'found'; pbis: BacklogRow[]; teamTasks: TeamTask[]; plan: Plan } | { kind: 'notConfigured' };
+
+/** 計画のペインで選んだスプリントごとの、一覧の読み取りのキー。null は既定(サーバーが決める計画するスプリント) */
+export const backlogQueryKey = (sprintId: string | null) => [...BACKLOG_QUERY, sprintId ?? 'default'] as const;
+
+/** バックログの一覧を読む。sprintId は計画のペインで選んだスプリント。失敗したら、理由を持った ApiFailure を throw する */
+export async function fetchBacklog(sprintId: string | null = null): Promise<Backlog> {
   let response: Response;
   try {
-    response = await fetch('/api/backlog', { credentials: 'same-origin' });
+    const path = sprintId === null ? '/api/backlog' : `/api/backlog?sprint=${encodeURIComponent(sprintId)}`;
+    response = await fetch(path, { credentials: 'same-origin' });
   } catch {
     throw new ApiFailure({ kind: 'failed' });
   }

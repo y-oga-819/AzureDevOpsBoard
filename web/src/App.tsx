@@ -6,6 +6,7 @@ import { BACKLOG_QUERY, BacklogPage } from './pages/BacklogPage';
 import { ConnectPage } from './pages/ConnectPage';
 import { SPRINT_BOARD_QUERY, SprintPage } from './pages/SprintPage';
 import { PbiEdits, PbiEditsContext } from './pages/pbi-edits';
+import { PlanChanges, PlanChangesContext } from './pages/plan-changes';
 import { TaskEdits, TaskEditsContext } from './pages/task-edits';
 import { SyncContext, SyncController, useSync } from './sync';
 
@@ -27,6 +28,10 @@ export function App() {
   );
   // PBI のタイトル・説明・完了条件の書きかけと保存の列も、画面の枠の側に持つ(計画 pbi-detail の D10)
   const [pbiEdits] = useState(() => new PbiEdits(queryClient, () => void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY })));
+  // 計画のペインのチェックの付け外し。画面を移っても送り続ける(計画 sprint-planning-tab の D18)
+  const [planChanges] = useState(
+    () => new PlanChanges(queryClient, () => void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY })),
+  );
   // 外の変更の取り込み。どの画面でも間隔ごとに取り込む(計画 external-changes-sync の D10)
   const [sync] = useState(() => new SyncController(queryClient));
   useEffect(() => {
@@ -36,22 +41,24 @@ export function App() {
   useEffect(() => {
     // 書きかけか保存中の変更があれば、タブを閉じる・再読み込みするときに確認を出す(D5)
     const confirm = (event: BeforeUnloadEvent) => {
-      if (!edits.hasUnsaved() && !pbiEdits.hasUnsaved()) return;
+      if (!edits.hasUnsaved() && !pbiEdits.hasUnsaved() && !planChanges.hasUnsaved()) return;
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', confirm);
     return () => window.removeEventListener('beforeunload', confirm);
-  }, [edits, pbiEdits]);
+  }, [edits, pbiEdits, planChanges]);
   return (
     <QueryClientProvider client={queryClient}>
       <TaskEditsContext.Provider value={edits}>
         <PbiEditsContext.Provider value={pbiEdits}>
-          <SyncContext.Provider value={sync}>
-            <BrowserRouter>
-              <Shell />
-            </BrowserRouter>
-          </SyncContext.Provider>
+          <PlanChangesContext.Provider value={planChanges}>
+            <SyncContext.Provider value={sync}>
+              <BrowserRouter>
+                <Shell />
+              </BrowserRouter>
+            </SyncContext.Provider>
+          </PlanChangesContext.Provider>
         </PbiEditsContext.Provider>
       </TaskEditsContext.Provider>
     </QueryClientProvider>
