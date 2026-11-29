@@ -71,7 +71,7 @@ const 準備 = async () => {
 };
 
 describe('カンバンでタスクの状態を変える', () => {
-  it('SPRINT-SCREEN-38 カードを別の列へドラッグすると、すぐその列に移り、読んだ rev と新しい状態を送る', async () => {
+  it('SPRINT-SCREEN-38 カードを別の列へドラッグすると、すぐその列に移り、元の状態と新しい状態を送る', async () => {
     // why: デイリースクラムで話しながら、DevOps に切り替えずにカードを動かせるようにするため。保存を待たずに画面を変える(ADR-0009)
     const { route } = 待たせる();
     開く(route);
@@ -80,7 +80,7 @@ describe('カンバンでタスクの状態を変える', () => {
     expect({ 未着手: 番号(列(lane, '未着手')), 進行中: 番号(列(lane, '進行中')), 送った: 送った() }).toEqual({
       未着手: [],
       進行中: [133, 134],
-      送った: [{ path: '/api/tasks/134/state', body: { rev: 4, state: 'inProgress' } }],
+      送った: [{ path: '/api/tasks/134/state', body: { base: 'todo', state: 'inProgress' } }],
     });
   });
 
@@ -94,7 +94,7 @@ describe('カンバンでタスクの状態を変える', () => {
   });
 
   it('SPRINT-SCREEN-42 保存している間は、そのカードを動かせない', async () => {
-    // why: 前の保存の rev のまま次の操作を送り、自分の変更どうしで競合しないようにするため(計画 task-state の D3)
+    // why: 前の保存の結果を見ないまま次の操作を送ると、元の状態が古くなり、自分の変更どうしで競合するため(計画 task-state の D3)
     const { route } = 待たせる();
     開く(route);
     const lane = await 準備();
@@ -110,13 +110,13 @@ describe('カンバンでタスクの状態を変える', () => {
     await waitFor(() => expect(読み込んだ回数()).toBe(2));
   });
 
-  it('SPRINT-SCREEN-44 他の人が先に変えていたら、元の列に戻し、最新を読み直したと知らせる', async () => {
-    // why: 他の人の変更を上書きせず、最新の内容を見てから動かし直してもらうため(計画 task-state の D7)
-    開く({ status: 200, body: { kind: 'conflict' } });
+  it('SPRINT-SCREEN-44 先に状態が変わっていたら、元の列に戻し、何に変わっていたかを知らせて読み直す', async () => {
+    // why: 他の人の変更を上書きせず、何に変わっていたかを見てから動かし直すか決めてもらうため。自分が別のタブで変えた場合もあるので「他の人が」とは書かない(計画 conflict-resolution)
+    開く({ status: 200, body: { kind: 'conflict', latest: { state: 'done' } } });
     const lane = await 準備();
     右の列へドラッグする(lane, 134);
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '他の人が先にこのタスクを変えていたので、最新の内容を読み直しました。もう一度動かしてください',
+      '先に #134 の状態が「完了」に変わっていたので、最新の内容を読み直しました。動かすときは、もう一度動かしてください',
     );
     expect({ 未着手: 番号(列(lane, '未着手')), 読み込んだ回数: 読み込んだ回数() }).toEqual({ 未着手: [134], 読み込んだ回数: 2 });
   });
@@ -141,8 +141,8 @@ describe('カンバンでタスクの状態を変える', () => {
     expect(番号(列(lane, '未着手'))).toEqual([134]);
   });
 
-  it('SPRINT-SCREEN-47 保存できたら、読み直しを待たずに、続けて動かすと新しい rev を送る', async () => {
-    // why: 保存した直後に続けて動かしても、古い rev を送って自分の変更どうしで競合しないようにするため
+  it('SPRINT-SCREEN-47 保存できたら、読み直しを待たずに、続けて動かすと保存できた状態を元にして送る', async () => {
+    // why: 保存した直後に続けて動かしても、古い状態を元にして送り、自分の変更どうしで競合しないようにするため
     let 読み込み = 0;
     開く(undefined, {
       // 2 回目からの読み直しは返さない(読み直しの前に動かす)
@@ -153,8 +153,8 @@ describe('カンバンでタスクの状態を変える', () => {
     await waitFor(() => expect(カード(lane, 134).getAttribute('draggable')).toBe('true'));
     右の列へドラッグする(lane, 134);
     expect(送った()).toEqual([
-      { path: '/api/tasks/134/state', body: { rev: 4, state: 'inProgress' } },
-      { path: '/api/tasks/134/state', body: { rev: 99, state: 'done' } },
+      { path: '/api/tasks/134/state', body: { base: 'todo', state: 'inProgress' } },
+      { path: '/api/tasks/134/state', body: { base: 'inProgress', state: 'done' } },
     ]);
   });
 

@@ -148,6 +148,20 @@ describe('タイトルとメモを変える API', () => {
     });
   });
 
+  it('TASK-TITLE-MEMO-API-14 メモが競合したら、両方を残した内容も返す', async () => {
+    // why: 「両方を残して編集」で、画面が 2 つの内容のまとめ方(業務ルール)を持たずに、入力欄へ入れるだけで済むようにするため(計画 conflict-resolution)
+    const data = mockData();
+    await data.tasks.save(must(await data.tasks.get(134)).editMemo('共通の行\n他の人の行'));
+    const res = await 変える(data, 134, 'memo', { base: '共通の行', memo: '共通の行\n自分の行' });
+    expect({ res, 保存後: await タスク(data, 134) }).toEqual({
+      res: {
+        status: 200,
+        body: { kind: 'conflict', latest: { rev: 2, memo: '共通の行\n他の人の行' }, both: '共通の行\n自分の行\n他の人の行' },
+      },
+      保存後: { rev: 2, title: 元のタイトル, memo: '共通の行\n他の人の行', state: 'todo' },
+    });
+  });
+
   it('TASK-TITLE-MEMO-API-7 保存の直前に他の人が変えたら、比べ直して、同じ項目なら競合、別の項目なら当てる', async () => {
     // why: 読んでから保存するまでの間の変更も、同じ決まりで扱うため
     const 同じ = mockData();

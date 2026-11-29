@@ -148,6 +148,7 @@ describe('担当を自分にする・外す API', () => {
       id: 'TASK-ASSIGN-API-1 担当が無いタスクを自分にすると、ログインしている人を担当にして保存し、新しい rev を返す',
       タスク: 142,
       今の担当: null,
+      見た担当: 'none',
       操作: 'me',
       結果: 'saved',
       保存後の担当: 'dev1',
@@ -157,6 +158,7 @@ describe('担当を自分にする・外す API', () => {
       id: 'TASK-ASSIGN-API-2 他の人が担当のタスクも、自分にできる',
       タスク: 135,
       今の担当: 'dev2',
+      見た担当: { other: 'dev2' },
       操作: 'me',
       結果: 'saved',
       保存後の担当: 'dev1',
@@ -166,6 +168,7 @@ describe('担当を自分にする・外す API', () => {
       id: 'TASK-ASSIGN-API-3 既に自分が担当なら、自分にしても何も保存しない',
       タスク: 133,
       今の担当: 'dev1',
+      見た担当: 'me',
       操作: 'me',
       結果: 'saved',
       保存後の担当: 'dev1',
@@ -175,6 +178,7 @@ describe('担当を自分にする・外す API', () => {
       id: 'TASK-ASSIGN-API-4 自分の担当を外すと、担当を無しにして保存する',
       タスク: 133,
       今の担当: 'dev1',
+      見た担当: 'me',
       操作: null,
       結果: 'saved',
       保存後の担当: null,
@@ -184,6 +188,7 @@ describe('担当を自分にする・外す API', () => {
       id: 'TASK-ASSIGN-API-5 他の人の担当は外さず、競合と返す',
       タスク: 135,
       今の担当: 'dev2',
+      見た担当: { other: 'dev2' },
       操作: null,
       結果: 'conflict',
       保存後の担当: 'dev2',
@@ -193,16 +198,17 @@ describe('担当を自分にする・外す API', () => {
       id: 'TASK-ASSIGN-API-6 担当の無いタスクを外しても、何も保存しない',
       タスク: 142,
       今の担当: null,
+      見た担当: 'none',
       操作: null,
       結果: 'saved',
       保存後の担当: null,
       保存後のrev: 1,
     },
-  ])('$id', async ({ タスク: id, 今の担当, 操作, 結果, 保存後の担当, 保存後のrev }) => {
+  ])('$id', async ({ タスク: id, 今の担当, 見た担当, 操作, 結果, 保存後の担当, 保存後のrev }) => {
     // why: 担当は自分にするか、自分の担当を外すかだけにする。他人への割り当ては writer の権限の外で、他の人の担当を外すのも同じ扱いにする(計画 task-assignee の D11)
     const data = mockData();
     const 読んだ = await タスク(data, id);
-    const res = await 担当を変える(data, id, { rev: 1, assignee: 操作 });
+    const res = await 担当を変える(data, id, { base: 見た担当, assignee: 操作 });
     expect({ 今の担当: 読んだ.assignee, 結果: (res.body as { kind: string }).kind, 保存後: await タスク(data, id) }).toEqual({
       今の担当,
       結果,
@@ -211,79 +217,131 @@ describe('担当を自分にする・外す API', () => {
   });
 
   it('TASK-ASSIGN-API-14 保存できたら、新しい rev と、担当の表示名と、担当が自分かだけを返す', async () => {
-    // why: 画面が読み直しを待たずに新しい rev で続けて操作でき、DevOps の利用者の ID を渡さないため
-    expect(await 担当を変える(mockData(), 142, { rev: 1, assignee: 'me' })).toEqual({
+    // why: 画面が読み直しを待たずに保存できた担当を出せるようにし、DevOps の利用者の ID を渡さないため
+    expect(await 担当を変える(mockData(), 142, { base: 'none', assignee: 'me' })).toEqual({
       status: 200,
       body: { kind: 'saved', task: { id: 142, rev: 2, assignee: { displayName: 'dev1' }, assignedToMe: true } },
     });
   });
 
-  it('TASK-ASSIGN-API-7 画面が読んだ後に他の更新が入っていれば、何も保存せずに競合と返す', async () => {
-    // why: 他の人や AI の変更を、古い画面の操作で黙って上書きしないため(ADR-0009)
+  it('TASK-ASSIGN-API-7 他の人が先に担当を変えていたら、何も保存せずに競合と最新の担当を返す', async () => {
+    // why: 他の人が取ったタスクを、古い画面の操作で黙って取り直さないため。何に変わっていたかを画面で知らせるため(ADR-0009、計画 conflict-resolution)
     const data = mockData();
     await 他の人が担当になる(data, 142);
-    const res = await 担当を変える(data, 142, { rev: 1, assignee: 'me' });
+    const res = await 担当を変える(data, 142, { base: 'none', assignee: 'me' });
     expect({ res, 保存後: await タスク(data, 142) }).toEqual({
-      res: { status: 200, body: { kind: 'conflict' } },
+      res: { status: 200, body: { kind: 'conflict', latest: { assignee: { displayName: 'dev2' }, assignedToMe: false } } },
       保存後: { rev: 2, assignee: 'dev2', state: 'todo' },
     });
   });
 
-  it('TASK-ASSIGN-API-8 保存の直前に他の更新が入っても、競合と返す', async () => {
-    // why: rev を比べてから保存するまでの間の変更も、上書きしないため(保存は rev 付きで送る)
+  it('TASK-ASSIGN-API-15 画面で見た後に他の人が別の項目を変えていたら、担当だけを当てる', async () => {
+    // why: 他の人がメモや状態を変えただけで、担当の操作をやり直させないため(ADR-0009)
     const data = mockData();
-    const 割り込む: DataSource = {
-      ...data,
-      tasks: {
-        ...data.tasks,
-        save: async (task) => {
-          await 他の人が担当になる(data, task.id);
-          return data.tasks.save(task);
-        },
-      },
-    };
-    const res = await 担当を変える(割り込む, 142, { rev: 1, assignee: 'me' });
+    await data.tasks.save(must(await data.tasks.get(142)).changeState('inProgress'));
+    const res = await 担当を変える(data, 142, { base: 'none', assignee: 'me' });
     expect({ res, 保存後: await タスク(data, 142) }).toEqual({
-      res: { status: 200, body: { kind: 'conflict' } },
-      保存後: { rev: 2, assignee: 'dev2', state: 'todo' },
+      res: { status: 200, body: { kind: 'saved', task: { id: 142, rev: 3, assignee: { displayName: 'dev1' }, assignedToMe: true } } },
+      保存後: { rev: 3, assignee: 'dev1', state: 'inProgress' },
+    });
+  });
+
+  it('TASK-ASSIGN-API-16 他の人を見て自分にしようとしたら、別の他の人が担当になっていたとき、競合と返す', async () => {
+    // why: dev2 と話して取ろうとしたのに、そのあと担当になった dev3 のタスクを黙って取らないため(ADR-0009、計画 conflict-resolution の Q3)
+    const data = mockData();
+    await data.tasks.save(must(await data.tasks.get(135)).assignToMe({ id: 'dev3', displayName: 'dev3' }));
+    const res = await 担当を変える(data, 135, { base: { other: 'dev2' }, assignee: 'me' });
+    expect({ res, 保存後: await タスク(data, 135) }).toEqual({
+      res: { status: 200, body: { kind: 'conflict', latest: { assignee: { displayName: 'dev3' }, assignedToMe: false } } },
+      保存後: { rev: 2, assignee: 'dev3', state: 'inProgress' },
+    });
+  });
+
+  it('TASK-ASSIGN-API-8 保存の直前に他の人が変えたら、比べ直して、担当なら競合、別の項目なら当てる', async () => {
+    // why: 最新を読んでから保存するまでの間の変更も、上書きせずに比べ直すため(保存は rev 付きで送る)
+    const 割り込ませる = (data: DataSource, 他の人の変更: (id: number) => Promise<void>): DataSource => {
+      let left = 1;
+      return {
+        ...data,
+        tasks: {
+          ...data.tasks,
+          save: async (task) => {
+            if (left > 0) {
+              left -= 1;
+              await 他の人の変更(task.id);
+            }
+            return data.tasks.save(task);
+          },
+        },
+      };
+    };
+    const 担当 = mockData();
+    const 状態 = mockData();
+    const 担当のとき = await 担当を変える(
+      割り込ませる(担当, (id) => 他の人が担当になる(担当, id)),
+      142,
+      { base: 'none', assignee: 'me' },
+    );
+    const 状態のとき = await 担当を変える(
+      割り込ませる(状態, async (id) => {
+        await 状態.tasks.save(must(await 状態.tasks.get(id)).changeState('inProgress'));
+      }),
+      142,
+      { base: 'none', assignee: 'me' },
+    );
+    expect({
+      担当のとき: { res: 担当のとき, 保存後: await タスク(担当, 142) },
+      状態のとき: { res: (状態のとき.body as { kind: string }).kind, 保存後: await タスク(状態, 142) },
+    }).toEqual({
+      担当のとき: {
+        res: { status: 200, body: { kind: 'conflict', latest: { assignee: { displayName: 'dev2' }, assignedToMe: false } } },
+        保存後: { rev: 2, assignee: 'dev2', state: 'todo' },
+      },
+      状態のとき: { res: 'saved', 保存後: { rev: 3, assignee: 'dev1', state: 'inProgress' } },
     });
   });
 
   it('TASK-ASSIGN-API-9 タスクが無ければ、無いと返す', async () => {
     // why: DevOps で消されたタスクを操作したときに、エラーではなく、画面を読み直すよう伝えるため
-    expect(await 担当を変える(mockData(), 9999, { rev: 1, assignee: 'me' })).toEqual({ status: 200, body: { kind: 'notFound' } });
+    expect(await 担当を変える(mockData(), 9999, { base: 'none', assignee: 'me' })).toEqual({ status: 200, body: { kind: 'notFound' } });
   });
 
   it('TASK-ASSIGN-API-10 要求の形が違えば拒否する(人を指定しても拒否する)', async () => {
     // why: 画面以外から来た要求で、他人を担当にしたり壊れた値を保存したりしないため(他人への割り当ては権限外)
     const data = mockData();
     const results = await Promise.all([
-      担当を変える(data, 'abc', { rev: 1, assignee: 'me' }),
-      担当を変える(data, 0, { rev: 1, assignee: 'me' }),
+      担当を変える(data, 'abc', { base: 'none', assignee: 'me' }),
+      担当を変える(data, 0, { base: 'none', assignee: 'me' }),
       担当を変える(data, 142, { assignee: 'me' }),
-      担当を変える(data, 142, { rev: 0, assignee: 'me' }),
-      担当を変える(data, 142, { rev: -1, assignee: 'me' }),
-      担当を変える(data, 142, { rev: 1.5, assignee: 'me' }),
-      担当を変える(data, 142, { rev: 1 }),
-      担当を変える(data, 142, { rev: 1, assignee: 'dev2' }),
-      担当を変える(data, 142, { rev: 1, assignee: { id: 'dev2', displayName: 'dev2' } }),
+      担当を変える(data, 142, { base: 'dev2', assignee: 'me' }),
+      担当を変える(data, 142, { base: null, assignee: 'me' }),
+      担当を変える(data, 142, { base: 'other', assignee: 'me' }),
+      担当を変える(data, 142, { base: { other: 1 }, assignee: 'me' }),
+      担当を変える(data, 142, { base: { other: 'dev2', id: 'dev2' }, assignee: 'me' }),
+      担当を変える(data, 142, { rev: 1, assignee: 'me' }),
+      担当を変える(data, 142, { base: 'none' }),
+      担当を変える(data, 142, { base: 'none', assignee: 'dev2' }),
+      担当を変える(data, 142, { base: 'none', assignee: { id: 'dev2', displayName: 'dev2' } }),
       担当を変える(data, 142, 'me'),
     ]);
     expect({ results, 保存後: await タスク(data, 142) }).toEqual({
-      results: Array(10).fill({ status: 400, body: { error: 'invalidRequest' } }),
+      results: Array(13).fill({ status: 400, body: { error: 'invalidRequest' } }),
       保存後: { rev: 1, assignee: null, state: 'todo' },
     });
   });
 
   it('TASK-ASSIGN-API-11 接続設定が無ければ、設定が無いと返す', async () => {
     // why: 接続設定が無いまま書き込まないため。スプリント画面の API と同じ扱いにする
-    expect(await 担当を変える(mockData(), 142, { rev: 1, assignee: 'me' }, null)).toEqual({ status: 200, body: { kind: 'notConfigured' } });
+    expect(await 担当を変える(mockData(), 142, { base: 'none', assignee: 'me' }, null)).toEqual({
+      status: 200,
+      body: { kind: 'notConfigured' },
+    });
   });
 
   it('TASK-ASSIGN-API-12 担当のほかに状態などを送っても、担当だけを変える', async () => {
     // why: 操作ごとに API を分け、担当の操作で他の項目を書き換えないため(計画 task-state の「判断と捨てた案」)
     const data = mockData();
-    await 担当を変える(data, 142, { rev: 1, assignee: 'me', state: 'done', title: '書き換え' });
+    await 担当を変える(data, 142, { base: 'none', assignee: 'me', state: 'done', title: '書き換え' });
     const task = must(await data.tasks.get(142));
     expect({ 担当: task.fields.assignedTo?.id, 状態: task.fields.state, 題名: task.fields.title }).toEqual({
       担当: 'dev1',
@@ -295,7 +353,7 @@ describe('担当を自分にする・外す API', () => {
   it('TASK-ASSIGN-API-13 自分が誰かを読めなければ、何も保存せずに DevOps の失敗として返す', async () => {
     // why: 誰を担当にするかを決められないまま保存しないため
     const data = mockData();
-    const res = await 担当を変える(whoAmIが失敗する(data), 142, { rev: 1, assignee: 'me' });
+    const res = await 担当を変える(whoAmIが失敗する(data), 142, { base: 'none', assignee: 'me' });
     expect({ res, 保存後: await タスク(data, 142) }).toEqual({
       res: { status: 502, body: { error: 'unavailable' } },
       保存後: { rev: 1, assignee: null, state: 'todo' },

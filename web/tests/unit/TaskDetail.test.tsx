@@ -145,7 +145,7 @@ describe('タスク詳細で担当を自分にする・外す', () => {
     });
   });
 
-  it('TASK-DETAIL-SCREEN-5 「自分にする」を押すと、読んだ rev と自分を送り、保存済みの時刻を出してスプリント画面を読み直す', async () => {
+  it('TASK-DETAIL-SCREEN-5 「自分にする」を押すと、画面で見た担当と自分を送り、保存済みの時刻を出してスプリント画面を読み直す', async () => {
     // why: 押したらすぐ保存し、保存できたことを全画面の約束の形で伝え、カードの担当も変えるため(画面の一覧の全画面の約束)
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 10, 27, 9, 5));
@@ -157,7 +157,7 @@ describe('タスク詳細で担当を自分にする・外す', () => {
     await within(drawer).findByText(/09:05 保存済み/);
     await waitFor(() => expect(読んだ回数('/api/sprint-board')).toBe(2));
     expect({ 送った: 送った(), 担当: 項目(drawer, '担当') }).toEqual({
-      送った: [{ path: '/api/tasks/134/assignee', body: { rev: 4, assignee: 'me' } }],
+      送った: [{ path: '/api/tasks/134/assignee', body: { base: 'none', assignee: 'me' } }],
       担当: 'dev1(あなた)外す',
     });
   });
@@ -176,10 +176,10 @@ describe('タスク詳細で担当を自分にする・外す', () => {
     await 読み終わる(drawer);
     fireEvent.click(within(drawer).getByRole('button', { name: '外す' }));
     await within(drawer).findByRole('button', { name: '自分にする' });
-    expect(送った()).toEqual([{ path: '/api/tasks/134/assignee', body: { rev: 4, assignee: null } }]);
+    expect(送った()).toEqual([{ path: '/api/tasks/134/assignee', body: { base: 'me', assignee: null } }]);
   });
 
-  it('TASK-DETAIL-SCREEN-7 状態を選ぶと、読んだ rev と新しい状態を送り、保存済みの時刻を出す', async () => {
+  it('TASK-DETAIL-SCREEN-7 状態を選ぶと、画面で見た状態と新しい状態を送り、保存済みの時刻を出す', async () => {
     // why: リスト表示でもタスクの状態を変えられるようにするため(画面イメージのタスク詳細の「状態」)
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 10, 27, 12, 6));
@@ -190,13 +190,13 @@ describe('タスク詳細で担当を自分にする・外す', () => {
     fireEvent.change(within(drawer).getByRole('combobox', { name: '状態' }), { target: { value: 'done' } });
     await within(drawer).findByText(/12:06 保存済み/);
     expect({ 送った: 送った(), 状態: (within(drawer).getByRole('combobox', { name: '状態' }) as HTMLSelectElement).value }).toEqual({
-      送った: [{ path: '/api/tasks/134/state', body: { rev: 4, state: 'done' } }],
+      送った: [{ path: '/api/tasks/134/state', body: { base: 'todo', state: 'done' } }],
       状態: 'done',
     });
   });
 
   it('TASK-DETAIL-SCREEN-8 保存している間は、担当のボタンと状態を押せない', async () => {
-    // why: 前の保存の rev のまま次の操作を送り、自分の変更どうしで競合しないようにするため
+    // why: 前の保存の結果を見ないまま次の操作を送ると、画面で見た値が古くなり、自分の変更どうしで競合するため
     const { route } = 待たせる();
     開く({ 'PATCH /api/tasks/134/assignee': route });
     await 準備();
@@ -210,21 +210,29 @@ describe('タスク詳細で担当を自分にする・外す', () => {
     }).toEqual({ 担当: true, 状態: true });
   });
 
-  it('TASK-DETAIL-SCREEN-9 他の人が先に変えていたら、詳細を読み直し、最新を読み直したと知らせる', async () => {
-    // why: 他の人の変更を上書きせず、最新の内容を見てから操作し直してもらうため(計画 task-assignee の D12)
+  it('TASK-DETAIL-SCREEN-9 先に同じ項目が変わっていたら、何に変わっていたかを知らせ、詳細を読み直す', async () => {
+    // why: 他の人の変更を上書きせず、何に変わっていたかを見てから操作し直すか決めてもらうため。自分が別のタブで変えた場合もあるので「他の人が」とは書かない(計画 conflict-resolution)
     let 読み込み = 0;
     開く({
       'GET /api/tasks/134': () => (++読み込み === 1 ? 詳細() : 詳細({ rev: 5, assignee: { displayName: 'dev2' } })),
-      'PATCH /api/tasks/134/assignee': { status: 200, body: { kind: 'conflict' } },
+      'PATCH /api/tasks/134/assignee': {
+        status: 200,
+        body: { kind: 'conflict', latest: { assignee: { displayName: 'dev2' }, assignedToMe: false } },
+      },
+      'PATCH /api/tasks/134/state': { status: 200, body: { kind: 'conflict', latest: { state: 'done' } } },
     });
     await 準備();
     const drawer = await 詳細を開く('#134 ログイン失敗時のエラー画面');
     await 読み終わる(drawer);
     fireEvent.click(within(drawer).getByRole('button', { name: '自分にする' }));
-    expect(await within(drawer).findByRole('alert')).toHaveTextContent(
-      '他の人が先にこのタスクを変えていたので、最新の内容を読み直しました。もう一度操作してください',
-    );
+    const 担当のとき = (await within(drawer).findByRole('alert')).textContent;
     await waitFor(() => expect(項目(drawer, '担当')).toBe('dev2自分にする'));
+    fireEvent.change(within(drawer).getByRole('combobox', { name: '状態' }), { target: { value: 'inProgress' } });
+    await within(drawer).findByText(/状態が「完了」/);
+    expect({ 担当のとき, 状態のとき: within(drawer).getByRole('alert').textContent }).toEqual({
+      担当のとき: '先に担当が「dev2」に変わっていたので、最新の内容を読み直しました。変えるときは、もう一度操作してください',
+      状態のとき: '先に状態が「完了」に変わっていたので、最新の内容を読み直しました。変えるときは、もう一度操作してください',
+    });
   });
 
   it('TASK-DETAIL-SCREEN-10 書き込む権限が無ければ、前の値のまま PIM の writer を案内する', async () => {
@@ -256,7 +264,7 @@ describe('タスク詳細で担当を自分にする・外す', () => {
 
 describe('タスク詳細とスプリント画面を同時に使う', () => {
   it('TASK-DETAIL-SCREEN-16 詳細を開いたまま、カンバンで同じタスクを動かすと、詳細も読み直す', async () => {
-    // why: カンバンの保存で rev が進んだのに詳細が古い rev のままだと、自分の操作どうしで競合と出てしまうため
+    // why: カンバンで状態を変えたのに詳細が古い状態のままだと、古い状態を見た値として送り、自分の操作どうしで競合と出てしまうため
     開く({ 'PATCH /api/tasks/134/state': { status: 200, body: { kind: 'saved', task: { id: 134, rev: 5, state: 'inProgress' } } } });
     await 準備();
     const drawer = await 詳細を開く('#134 ログイン失敗時のエラー画面');

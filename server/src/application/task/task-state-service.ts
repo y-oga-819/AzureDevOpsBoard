@@ -1,13 +1,14 @@
+import { mergeField } from '../../domain/work-item/field-merge.js';
 import { pbiIteration, pbiState } from '../../domain/work-item/pbi-rollup.js';
-import type { Task } from '../../domain/work-item/task.js';
 import type { SettingsStore } from '../../ports/connection.js';
 import { DataSourceError, type DataSource } from '../../ports/data-source.js';
 import type { TaskState } from '../../ports/types.js';
+import { saveField } from './save-field.js';
 
 export type ChangeTaskStateResult =
   | { kind: 'saved'; task: { id: number; rev: number; state: TaskState } }
-  /** 画面が読んだ後に、他の更新が入った。何も保存していない */
-  | { kind: 'conflict' }
+  /** 他の人が先に状態を変えていた。何も保存せず、今の状態を返す */
+  | { kind: 'conflict'; latest: { state: TaskState } }
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
 
@@ -47,18 +48,23 @@ export function createTaskStateService(data: DataSource, settings: SettingsStore
   };
 
   return {
-    changeState: async (id: number, rev: number, state: TaskState): Promise<ChangeTaskStateResult> => {
+    /** base は画面で見た状態。最新と比べ、他の人が先に状態を変えていたときだけ競合にする(計画 conflict-resolution) */
+    changeState: async (id: number, base: TaskState, state: TaskState): Promise<ChangeTaskStateResult> => {
       const load = await settings.load();
       if (load.kind !== 'saved') return { kind: 'notConfigured' };
       try {
-        const task = await data.tasks.get(id);
-        if (task === null) return { kind: 'notFound' };
-        // 画面が読んだ rev と比べる。今の値で保存すると、画面が見ていない他の人の変更の上に重ねてしまう(ADR-0009)
-        if (task.rev !== rev) return { kind: 'conflict' };
-        const result = await data.tasks.save(task.changeState(state));
-        if (result.kind !== 'saved') return { kind: result.kind };
-        const saved: Task = result.value;
-        if (saved.fields.parentId !== null && saved.rev !== rev) await writeBackParent(saved.fields.parentId);
+        const outcome = await saveField(
+          data,
+          id,
+          (latest) => mergeField({ base, mine: state, latest: latest.fields.state }),
+          (latest) => latest.changeState(state),
+        );
+        if (outcome.kind === 'notFound') return outcome;
+        if (outcome.kind === 'conflict') return { kind: 'conflict', latest: { state: outcome.latest.fields.state } };
+        const saved = outcome.task;
+        // 書き戻すのは、この操作で保存したときと、最新が見た状態と違っていたとき(他の人が DevOps の画面で変えていれば、PBI はまだ書き戻されていない)
+        const recompute = outcome.written || saved.fields.state !== base;
+        if (saved.fields.parentId !== null && recompute) await writeBackParent(saved.fields.parentId);
         return { kind: 'saved', task: { id: saved.id, rev: saved.rev, state: saved.fields.state } };
       } catch (err) {
         // 読んでいる途中で接続設定が消された(DevOps 版は要求のたびに接続設定を読む)

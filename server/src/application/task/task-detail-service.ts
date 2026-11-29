@@ -1,9 +1,12 @@
+import { mergeAssignee, type SeenAssignee } from '../../domain/work-item/assignee-merge.js';
 import { mergeField } from '../../domain/work-item/field-merge.js';
+import { keepBoth } from '../../domain/work-item/keep-both.js';
 import { Task } from '../../domain/work-item/task.js';
 import { MEMO_MAX_LENGTH, TITLE_MAX_LENGTH, memoOf, titleOf } from '../../domain/work-item/task-text.js';
 import type { SettingsStore } from '../../ports/connection.js';
 import { DataSourceError, type DataSource } from '../../ports/data-source.js';
 import type { Person, TaskState } from '../../ports/types.js';
+import { saveField } from './save-field.js';
 
 /**
  * タスク詳細のリードモデル(計画 task-assignee)。DevOps の利用者の ID は出さず、表示名と「担当が自分か」だけを返す(D10)。
@@ -28,8 +31,8 @@ export type TaskDetailView = { kind: 'found'; task: TaskDetail } | { kind: 'notF
 
 export type ChangeAssigneeResult =
   | { kind: 'saved'; task: { id: number; rev: number; assignee: { displayName: string } | null; assignedToMe: boolean } }
-  /** 画面が読んだ後に他の更新が入った、または他の人の担当を外そうとした。何も保存していない */
-  | { kind: 'conflict' }
+  /** 他の人が先に担当を変えていた、または他の人の担当を外そうとした。何も保存せず、今の担当を返す */
+  | { kind: 'conflict'; latest: { assignee: { displayName: string } | null; assignedToMe: boolean } }
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
 
@@ -45,11 +48,10 @@ export type ChangeTitleResult =
 export type ChangeMemoResult =
   | { kind: 'saved'; task: { id: number; rev: number; memo: string } }
   | { kind: 'invalidMemo'; reason: 'tooLong'; maxLength: number }
-  | { kind: 'conflict'; latest: { rev: number; memo: string } }
+  /** both は「両方を残して編集」の内容(計画 conflict-resolution) */
+  | { kind: 'conflict'; latest: { rev: number; memo: string }; both: string }
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
-
-type TextOutcome = { kind: 'saved'; task: Task } | { kind: 'conflict'; latest: Task } | { kind: 'notFound' };
 
 const displayOf = (person: Person | null) => (person === null ? null : { displayName: person.displayName });
 
@@ -67,24 +69,9 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
     }
   };
 
-  /**
-   * タイトルかメモを、元にした値(base)と自分の値と最新の値で比べて保存する(ADR-0009、計画 task-text-autosave の D9)。
-   * 他の人が別の項目だけを変えていれば、最新の rev で自分の項目だけを当てる。保存の直前に他の更新が入ったら、比べ直して 1 回だけ当て直す
-   */
-  const saveText = async (id: number, base: string, mine: string, valueOf: (task: Task) => string, apply: (task: Task) => Task) => {
-    const attempt = async (retry: boolean): Promise<TextOutcome> => {
-      const latest = await data.tasks.get(id);
-      if (latest === null) return { kind: 'notFound' };
-      const merge = mergeField({ base, mine, latest: valueOf(latest) });
-      if (merge === 'unchanged') return { kind: 'saved', task: latest };
-      if (merge === 'conflict') return { kind: 'conflict', latest };
-      const result = await data.tasks.save(apply(latest));
-      if (result.kind === 'saved') return { kind: 'saved', task: result.value };
-      if (result.kind === 'notFound') return { kind: 'notFound' };
-      return retry ? attempt(false) : { kind: 'conflict', latest: result.latest };
-    };
-    return attempt(true);
-  };
+  /** タイトルかメモを、元にした値(base)と自分の値と最新の値で比べて保存する(計画 task-text-autosave の D9) */
+  const saveText = (id: number, base: string, mine: string, valueOf: (task: Task) => string, apply: (task: Task) => Task) =>
+    saveField(data, id, (latest) => mergeField({ base, mine, latest: valueOf(latest) }), apply);
 
   return {
     getDetail: (id: number): Promise<TaskDetailView> =>
@@ -109,25 +96,30 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
         };
       }),
 
-    /** assignee が 'me' なら自分を担当にし、null なら自分の担当を外す。他の人の担当は外さない(D11) */
-    changeAssignee: (id: number, rev: number, assignee: 'me' | null): Promise<ChangeAssigneeResult> =>
+    /**
+     * assignee が 'me' なら自分を担当にし、null なら自分の担当を外す。他の人の担当は外さない(D11)。
+     * base は画面で見た担当。最新と比べ、他の人が先に担当を変えていたときだけ競合にする(計画 conflict-resolution)
+     */
+    changeAssignee: (id: number, base: SeenAssignee, assignee: 'me' | null): Promise<ChangeAssigneeResult> =>
       withSettings(async () => {
-        const task = await data.tasks.get(id);
-        if (task === null) return { kind: 'notFound' as const };
-        // 画面が読んだ rev と比べる。今の値で保存すると、画面が見ていない他の人の変更の上に重ねてしまう(ADR-0009)
-        if (task.rev !== rev) return { kind: 'conflict' as const };
+        if ((await data.tasks.get(id)) === null) return { kind: 'notFound' as const };
         const me = await data.query.whoAmI();
-        let updated: Task;
-        if (assignee === 'me') updated = task.assignToMe(me);
-        else if (task.fields.assignedTo === null || task.isAssignedTo(me)) updated = task.unassign();
-        else return { kind: 'conflict' as const };
-        const result = await data.tasks.save(updated);
-        if (result.kind !== 'saved') return { kind: result.kind };
-        const saved = result.value;
-        return {
-          kind: 'saved' as const,
-          task: { id: saved.id, rev: saved.rev, assignee: displayOf(saved.fields.assignedTo), assignedToMe: saved.isAssignedTo(me) },
-        };
+        const mine = assignee === 'me' ? 'me' : 'none';
+        const outcome = await saveField(
+          data,
+          id,
+          (latest) => mergeAssignee({ base, mine, latest: latest.fields.assignedTo, me }),
+          (latest) => (assignee === 'me' ? latest.assignToMe(me) : latest.unassign()),
+        );
+        const view = (task: Task) => ({ assignee: displayOf(task.fields.assignedTo), assignedToMe: task.isAssignedTo(me) });
+        switch (outcome.kind) {
+          case 'saved':
+            return { kind: 'saved' as const, task: { id: outcome.task.id, rev: outcome.task.rev, ...view(outcome.task) } };
+          case 'conflict':
+            return { kind: 'conflict' as const, latest: view(outcome.latest) };
+          case 'notFound':
+            return outcome;
+        }
       }),
 
     /** タイトルを変える。決まり(空と長さ)はドメインが決め、整えたタイトルを返す */
@@ -171,7 +163,11 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
           case 'saved':
             return { kind: 'saved' as const, task: { id: outcome.task.id, rev: outcome.task.rev, memo: outcome.task.fields.description } };
           case 'conflict':
-            return { kind: 'conflict' as const, latest: { rev: outcome.latest.rev, memo: outcome.latest.fields.description } };
+            return {
+              kind: 'conflict' as const,
+              latest: { rev: outcome.latest.rev, memo: outcome.latest.fields.description },
+              both: keepBoth({ mine: check.memo, latest: outcome.latest.fields.description }),
+            };
           case 'notFound':
             return outcome;
         }
