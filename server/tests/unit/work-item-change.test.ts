@@ -46,3 +46,22 @@ describe('保存するのは変えた項目だけ', () => {
     });
   });
 });
+
+describe('担当が自分か', () => {
+  it('TASK-ASSIGNEE-1 担当の id が自分の id と同じなら自分の担当とみなし、表示名では比べない', () => {
+    // why: DevOps では表示名が変わったり同姓同名がいたりするので、利用者を一意に表す値で比べるため(計画 task-assignee)
+    const task = (assignedTo: TaskDto['assignedTo']) => Task.fromDto({ ...読んだタスク, assignedTo });
+    const 自分 = { id: 'dev1', displayName: '開発 一郎' };
+    expect({
+      担当なし: task(null).isAssignedTo(自分),
+      表示名が違う: task({ id: 'dev1', displayName: 'dev1' }).isAssignedTo(自分),
+      idが違う: task({ id: 'dev9', displayName: '開発 一郎' }).isAssignedTo(自分),
+    }).toEqual({ 担当なし: false, 表示名が違う: true, idが違う: false });
+  });
+
+  it('TASK-ASSIGNEE-2 担当が既に自分なら、自分にしても変えた項目は無い', () => {
+    // why: 表示名の違いだけで担当を書き直し、DevOps に余計な保存をしないため(計画 task-assignee)
+    const task = Task.fromDto(読んだタスク).assignToMe({ id: 'dev1', displayName: '開発 一郎' });
+    expect(task.changedFields()).toEqual({});
+  });
+});
