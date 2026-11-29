@@ -1,9 +1,10 @@
+import { reorderDecision } from '../../domain/backlog/backlog-order.js';
 import { mergeField } from '../../domain/work-item/field-merge.js';
 import { keepBoth } from '../../domain/work-item/keep-both.js';
 import type { Pbi } from '../../domain/work-item/pbi.js';
 import { MEMO_MAX_LENGTH, TITLE_MAX_LENGTH, memoOf, titleOf } from '../../domain/work-item/task-text.js';
 import type { SettingsStore } from '../../ports/connection.js';
-import { DataSourceError, type DataSource } from '../../ports/data-source.js';
+import { DataSourceError, type DataSource, type MovePosition } from '../../ports/data-source.js';
 import type { PbiFields } from '../../ports/types.js';
 import { saveField } from '../work-item/save-field.js';
 
@@ -32,6 +33,8 @@ export type ChangePbiTextResult<F extends PbiTextField> =
   | { kind: 'conflict'; latest: Record<F, string>; both: string }
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
+
+export type MovePbiResult = { kind: 'moved' } | { kind: 'notFound' } | { kind: 'notConfigured' };
 
 export type RemovePbiResult = { kind: 'removed'; pbi: { id: number } } | { kind: 'notFound' } | { kind: 'notConfigured' };
 
@@ -134,6 +137,19 @@ export function createPbiEditService(data: DataSource, settings: SettingsStore) 
         );
         if (outcome.kind === 'notFound') return outcome;
         return { kind: 'removed' as const, pbi: { id } };
+      }),
+
+    /**
+     * バックログの順番を変える(計画 backlog-reorder)。動かす PBI と基準の PBI の両方が一覧にあるときだけ動かす(D2)。
+     * 優先順の数値は直接書かず、ポートの並べ替えに任せる(データの置き場所)
+     */
+    move: (id: number, position: MovePosition): Promise<MovePbiResult> =>
+      withSettings(async () => {
+        const targetId = 'before' in position ? position.before : position.after;
+        const [moving, target] = await Promise.all([data.pbis.get(id), data.pbis.get(targetId)]);
+        const decision = reorderDecision({ moving: moving?.fields.state ?? null, target: target?.fields.state ?? null });
+        if (decision === 'notFound') return { kind: 'notFound' as const };
+        return await data.pbis.move(id, position);
       }),
   };
 }
