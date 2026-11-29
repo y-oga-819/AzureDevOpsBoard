@@ -2,10 +2,9 @@ import type { SettingsStore } from '../../ports/connection.js';
 import { DataSourceError, type DataSource } from '../../ports/data-source.js';
 import type { Person } from '../../ports/types.js';
 import { businessDays, type BusinessDays } from '../../domain/sprint/business-days.js';
-import { currentSprint } from '../../domain/sprint/current-sprint.js';
 import { sprintBacklog, type CompletedPbi, type PbiLane, type TeamLane } from '../../domain/sprint/sprint-backlog.js';
 import { sprintProgress, type SprintProgress } from '../../domain/sprint/sprint-progress.js';
-import type { NoCurrentSprintReason } from '../../domain/sprint/sprint-situation.js';
+import { sprintSituation, type NoCurrentSprintReason } from '../../domain/sprint/sprint-situation.js';
 import { sprintGoal, sprintPagePath } from '../../domain/wiki/sprint-page.js';
 
 /**
@@ -39,9 +38,9 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
       if (load.kind !== 'saved') return { kind: 'notConfigured' };
       try {
         const { sprints } = await data.query.listSprints();
-        const sprint = currentSprint(sprints, today);
-        if (sprint === null || sprint.startDate === null || sprint.finishDate === null)
-          throw new Error('未実装(理由は sprintSituation で決める)');
+        const situation = sprintSituation(sprints, today);
+        if (situation.kind === 'none') return { kind: 'noCurrentSprint', today, reason: situation.reason };
+        const { sprint } = situation;
         const { startDate, finishDate } = sprint;
 
         const [calendar, workItems, members, page] = await Promise.all([
