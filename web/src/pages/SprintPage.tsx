@@ -4,6 +4,7 @@ import { Link, Navigate } from 'react-router';
 import { ApiFailure, type Failure } from '../api/connection';
 import { changeTaskState } from '../api/tasks';
 import { failureMessage } from './load-failure';
+import { AddTask } from './AddTask';
 import { TaskDetail } from './TaskDetail';
 import { TASK_DETAIL_QUERY, useTaskEdits } from './task-edits';
 import {
@@ -294,7 +295,8 @@ function ProgressRow({ label, bar, tone }: { label: string; bar: ProgressBar; to
 }
 
 type MovableCard = TaskCard & { saving: boolean };
-type LaneModel = { key: string; title: string; isTeam: boolean; count: string; tasks: MovableCard[] };
+/** parentId はタスクを追加するときの親の PBI(チームタスクの段は null) */
+type LaneModel = { key: string; title: string; isTeam: boolean; parentId: number | null; count: string; tasks: MovableCard[] };
 
 function Backlog({ board, view, onViewChange: setView }: { board: Found; view: View; onViewChange: (view: View) => void }) {
   const [filter, setFilter] = useState<Filter>({ kind: 'all' });
@@ -322,6 +324,7 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
       key: String(lane.pbi.id),
       title: lane.pbi.title === null ? `#${lane.pbi.id}` : `#${lane.pbi.id} ${lane.pbi.title}`,
       isTeam: false,
+      parentId: lane.pbi.id,
       count: `${lane.doneCount}/${lane.totalCount}`,
       tasks: lane.tasks.map(effective),
     })),
@@ -329,6 +332,7 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
       key: 'team',
       title: 'チームタスク(PBIなし)',
       isTeam: true,
+      parentId: null,
       count: `${board.teamLane.doneCount}/${board.teamLane.totalCount}`,
       tasks: board.teamLane.tasks.map(effective),
     },
@@ -446,18 +450,26 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
                   ))}
                 </div>
               ) : (
-                <ul aria-label="タスク" className="task-list">
-                  {lane.tasks.map((t) => (
-                    <li key={t.id} className="task-row">
-                      <span className={`state is-${t.state}`}>{STATE_LABELS[t.state]}</span>
-                      <button type="button" className="task-title task-link" onClick={() => setOpenTaskId(t.id)}>
-                        #{t.id} {t.title}
-                      </button>
-                      {t.isDecompose && <span className="badge">自動生成</span>}
-                      <span className={t.assignee === null ? 'who is-none' : 'who'}>{t.assignee?.displayName ?? '未割当'}</span>
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  <ul aria-label="タスク" className="task-list">
+                    {lane.tasks.map((t) => (
+                      <li key={t.id} className="task-row">
+                        <span className={`state is-${t.state}`}>{STATE_LABELS[t.state]}</span>
+                        <button type="button" className="task-title task-link" onClick={() => setOpenTaskId(t.id)}>
+                          #{t.id} {t.title}
+                        </button>
+                        {t.isDecompose && <span className="badge">自動生成</span>}
+                        <span className={t.assignee === null ? 'who is-none' : 'who'}>{t.assignee?.displayName ?? '未割当'}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <AddTask
+                    label={lane.isTeam ? '＋ チームタスクを追加' : '＋ タスクを追加'}
+                    parentId={lane.parentId}
+                    sprintId={board.sprint.id}
+                    onChanged={() => void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY })}
+                  />
+                </>
               ))}
           </section>
         );
