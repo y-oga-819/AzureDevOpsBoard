@@ -93,6 +93,7 @@ describe('スプリント画面の API', () => {
       status: 200,
       kind: 'found',
       sprint: {
+        id: sprintId(12),
         name: 'スプリント 12',
         startDate: '2026-11-25',
         finishDate: '2026-12-08',
