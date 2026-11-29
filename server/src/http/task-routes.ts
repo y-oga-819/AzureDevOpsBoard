@@ -44,5 +44,20 @@ export function taskRoutes(data: DataSource, settings: SettingsStore, log: (line
     return c.json(await details.changeAssignee(id, rev, assignee));
   });
 
+  // rev は受け取らず、元にした値(base)でサーバーが競合を決める(計画 task-text-autosave の D9)
+  routes.patch('/:id/title', async (c) => {
+    const id = idOf(c.req.param('id'));
+    const { base, title } = await bodyOf(c.req);
+    if (!isId(id) || typeof base !== 'string' || typeof title !== 'string') return c.json({ error: 'invalidRequest' }, 400);
+    return c.json(await details.changeTitle(id, base, title));
+  });
+
+  routes.patch('/:id/memo', async (c) => {
+    const id = idOf(c.req.param('id'));
+    const { base, memo } = await bodyOf(c.req);
+    if (!isId(id) || typeof base !== 'string' || typeof memo !== 'string') return c.json({ error: 'invalidRequest' }, 400);
+    return c.json(await details.changeMemo(id, base, memo));
+  });
+
   return routes;
 }

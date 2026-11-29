@@ -40,6 +40,8 @@ export interface TaskDetail {
   assignedToMe: boolean;
   /** 親 PBI。題名が読めなければ title は null */
   parent: { id: number; title: string | null } | null;
+  /** メモ。テキストとして出し、HTML として出さない */
+  memo: string;
 }
 
 export type TaskDetailView = { kind: 'found'; task: TaskDetail } | { kind: 'notFound' } | { kind: 'notConfigured' };
@@ -74,5 +76,42 @@ export function changeTaskAssignee(id: number, rev: number, assignee: 'me' | nul
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ rev, assignee }),
+  });
+}
+
+/** タイトルを変えた結果(PATCH /api/tasks/:id/title。計画 task-text-autosave) */
+export type ChangeTitleResult =
+  /** title はサーバーが整えた値(改行をスペースに、前後の空白を除く) */
+  | { kind: 'saved'; task: { id: number; rev: number; title: string } }
+  | { kind: 'invalidTitle'; reason: 'empty' }
+  | { kind: 'invalidTitle'; reason: 'tooLong'; maxLength: number }
+  /** 他の人が同じ項目を先に変えていた。何も保存していない */
+  | { kind: 'conflict'; latest: { rev: number; title: string } }
+  | { kind: 'notFound' }
+  | { kind: 'notConfigured' };
+
+/** メモを変えた結果(PATCH /api/tasks/:id/memo) */
+export type ChangeMemoResult =
+  | { kind: 'saved'; task: { id: number; rev: number; memo: string } }
+  | { kind: 'invalidMemo'; reason: 'tooLong'; maxLength: number }
+  | { kind: 'conflict'; latest: { rev: number; memo: string } }
+  | { kind: 'notFound' }
+  | { kind: 'notConfigured' };
+
+/** タイトルを変える。base は書き始めたときに元にした値。rev は送らず、競合はサーバーが決める */
+export function changeTaskTitle(id: number, base: string, title: string): Promise<ChangeTitleResult> {
+  return call<ChangeTitleResult>(`/api/tasks/${id}/title`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ base, title }),
+  });
+}
+
+/** メモを変える。base は書き始めたときに元にした値 */
+export function changeTaskMemo(id: number, base: string, memo: string): Promise<ChangeMemoResult> {
+  return call<ChangeMemoResult>(`/api/tasks/${id}/memo`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ base, memo }),
   });
 }

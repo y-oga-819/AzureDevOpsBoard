@@ -3,22 +3,18 @@ import { useId, useState } from 'react';
 import { ApiFailure, type Failure } from '../api/connection';
 import type { TaskState } from '../api/sprint-board';
 import { changeTaskAssignee, changeTaskState, fetchTaskDetail, type TaskDetail as Detail, type TaskDetailView } from '../api/tasks';
-import { failureMessage } from './load-failure';
-
-/** タスク詳細の読み取りのキー。カンバンでタスクを動かしたときも読み直す(計画 task-assignee の同時の操作の表) */
-export const TASK_DETAIL_QUERY = ['task'] as const;
+import { failureMessage, saveFailureMessage } from './load-failure';
+import { TASK_DETAIL_QUERY, useTaskEdits, type TextField } from './task-edits';
 
 const STATE_LABELS: Record<TaskState, string> = { todo: '未着手', inProgress: '進行中', done: '完了' };
 const STATES: readonly TaskState[] = ['todo', 'inProgress', 'done'];
 
-/** 12:06。保存できた時刻を PC の時刻の時:分で出す(計画 task-assignee の D8) */
-const clock = (date: Date) => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-
 type SaveResult = { kind: 'saved'; change: Partial<Detail> } | { kind: 'conflict' } | { kind: 'notFound' } | { kind: 'notConfigured' };
 
 /**
- * タスク詳細(画面イメージのタスク詳細ドロワー)。担当を自分にする・外すことと、状態を変えることができる。
- * 開くタスクが変わったら中身を作り直し、前のタスクの知らせや「保存済み」を出さない(計画 task-assignee の同時の操作の表)
+ * タスク詳細(画面イメージのタスク詳細ドロワー)。担当を自分にする・外すこと、状態を変えること、タイトルとメモを書くことができる。
+ * 開くタスクが変わったら中身を作り直し、前のタスクの知らせを出さない(計画 task-assignee の同時の操作の表)。
+ * タイトルとメモの書きかけと保存の様子は、閉じても消えない所(task-edits)に持つ(計画 task-text-autosave の D4)
  */
 export function TaskDetail({ id, onClose, onSaved }: { id: number; onClose: () => void; onSaved: () => void }) {
   return (
@@ -33,10 +29,14 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
   const queryClient = useQueryClient();
   const queryKey = [...TASK_DETAIL_QUERY, id];
   const query = useQuery({ queryKey, queryFn: () => fetchTaskDetail(id) });
+  const edits = useTaskEdits();
+  const text = edits.of(id);
   const [saving, setSaving] = useState(false);
-  const [savedAt, setSavedAt] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const stateId = useId();
+  const memoId = useId();
+  // 担当と状態は、タイトルやメモの保存中も押せない(rev がずれて自分の保存どうしで競合しないため。計画 task-text-autosave の D8)
+  const busy = saving || text.pending > 0;
 
   const save = (send: () => Promise<SaveResult>) => {
     setSaving(true);
@@ -49,7 +49,7 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
             queryClient.setQueryData<TaskDetailView>(queryKey, (current) =>
               current?.kind === 'found' ? { kind: 'found', task: { ...current.task, ...result.change } } : current,
             );
-            setSavedAt(clock(new Date()));
+            edits.markSaved(id);
             break;
           case 'conflict':
             setNotice('他の人が先にこのタスクを変えていたので、最新の内容を読み直しました。もう一度操作してください');
@@ -89,6 +89,22 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
   };
 
   const found = query.data?.kind === 'found' ? query.data.task : null;
+  /** 入力欄の値。書きかけがあれば、読んだ値より書きかけを出す(読み直しで消さない) */
+  const shown = (task: Detail, field: TextField) => text.drafts[field]?.value ?? task[field];
+  const textInput = (task: Detail, field: TextField) => ({
+    value: shown(task, field),
+    onChange: (e: { target: { value: string } }) => edits.edit(task.id, field, task[field], e.target.value),
+    onBlur: () => edits.leave(task.id, field),
+  });
+  const latest = (field: TextField, label: string) =>
+    text.latest[field] === undefined ? null : (
+      <div className="latest">
+        <span className="latest-label">DevOps の最新</span>
+        {/* 利用者の入力なので、HTML にせず読み取り専用の欄の値として出す(セキュリティで守ること) */}
+        <textarea readOnly aria-label={`DevOps の最新の${label}`} value={text.latest[field]} rows={field === 'title' ? 1 : 4} />
+      </div>
+    );
+  const message = notice ?? text.error;
   return (
     <>
       <div className="drawer-head">
@@ -96,7 +112,9 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
           {found !== null && (
             <>
               <div className="sub">タスク #{found.id}</div>
-              <h2>{found.title}</h2>
+              {/* 入力中も止めない。止めると入力中の文字が失われる(計画 task-text-autosave の D8) */}
+              <input className="title-input" aria-label="タイトル" {...textInput(found, 'title')} />
+              {latest('title', 'タイトル')}
             </>
           )}
         </div>
@@ -105,9 +123,9 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
         </button>
       </div>
 
-      {notice !== null && (
+      {message !== null && (
         <div className="notice is-error" role="alert">
-          {notice}
+          {message}
         </div>
       )}
 
@@ -129,12 +147,7 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
                 <label htmlFor={stateId}>状態</label>
               </dt>
               <dd>
-                <select
-                  id={stateId}
-                  value={found.state}
-                  disabled={saving}
-                  onChange={(e) => changeState(found, e.target.value as TaskState)}
-                >
+                <select id={stateId} value={found.state} disabled={busy} onChange={(e) => changeState(found, e.target.value as TaskState)}>
                   {STATES.map((s) => (
                     <option key={s} value={s}>
                       {STATE_LABELS[s]}
@@ -158,7 +171,7 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
                       : found.assignee.displayName}
                 </span>
                 {/* 外せるのは自分の担当だけ。他人への割り当ては出さない(計画 task-assignee の D3、D11) */}
-                <button type="button" className="small" disabled={saving} onClick={() => assign(found, found.assignedToMe ? null : 'me')}>
+                <button type="button" className="small" disabled={busy} onClick={() => assign(found, found.assignedToMe ? null : 'me')}>
                   {found.assignedToMe ? '外す' : '自分にする'}
                 </button>
               </dd>
@@ -174,9 +187,14 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
               </dd>
             </div>
           </dl>
+          <div className="memo">
+            <label htmlFor={memoId}>メモ</label>
+            <textarea id={memoId} rows={6} {...textInput(found, 'memo')} />
+            {latest('memo', 'メモ')}
+          </div>
           <div className="save-status">
             <span className="dot" aria-hidden="true" />
-            変更は自動で保存されます{saving ? ' ・ 保存しています…' : savedAt === null ? '' : ` ・ ${savedAt} 保存済み`}
+            変更は自動で保存されます{busy ? ' ・ 保存しています…' : text.savedAt === null ? '' : ` ・ ${text.savedAt} 保存済み`}
           </div>
         </>
       )}
@@ -195,19 +213,5 @@ function loadFailureMessage(failure: Failure): string {
       return 'タスクの詳細を読み込めませんでした。開き直してください';
     default:
       return failureMessage(failure);
-  }
-}
-
-/** 担当や状態を変えられなかった理由ごとの知らせ。カンバンの文言(状態を「動かす」)とは分ける */
-function saveFailureMessage(failure: Failure): string {
-  switch (failure.kind) {
-    case 'forbidden':
-      return '書き込む権限がありません。PIM で writer を有効にしてから、もう一度操作してください';
-    case 'signInRequired':
-      return 'ログインが必要か、この組織に参加していません。接続設定でログインの状態を確かめてください';
-    case 'notImplemented':
-      return 'この接続では、まだタスクを変えられません(DevOps 版は準備中です)';
-    default:
-      return 'タスクを変えられませんでした。少し待ってから、もう一度操作してください';
   }
 }

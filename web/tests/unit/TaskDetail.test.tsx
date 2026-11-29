@@ -1,100 +1,26 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../../src/App';
-import { signedInRoutes, stubApi, type ApiResponse, type Route } from '../support/fake-api';
-import { sprintBoard } from '../support/sprint-board';
-
-type Detail = {
-  id: number;
-  rev: number;
-  title: string;
-  state: 'todo' | 'inProgress' | 'done';
-  sprintName: string | null;
-  assignee: { displayName: string } | null;
-  assignedToMe: boolean;
-  parent: { id: number; title: string | null } | null;
-};
-/** タスク詳細の API の応答。既定は #134(担当なし、#121 のタスク、スプリント 12) */
-const 詳細 = (change: Partial<Detail> = {}): ApiResponse => ({
-  status: 200,
-  body: {
-    kind: 'found',
-    task: {
-      id: 134,
-      rev: 4,
-      title: 'ログイン失敗時のエラー画面',
-      state: 'todo',
-      sprintName: 'スプリント 12',
-      assignee: null,
-      assignedToMe: false,
-      parent: { id: 121, title: 'SAMLでログインできる' },
-      ...change,
-    },
-  },
-});
-const 自分にした: ApiResponse = {
-  status: 200,
-  body: { kind: 'saved', task: { id: 134, rev: 5, assignee: { displayName: 'dev1' }, assignedToMe: true } },
-};
-
-/** スプリント画面を開く。routes で API の応答を足す・差し替える */
-const 開く = (routes: Record<string, Route> = {}) => {
-  stubApi({
-    ...signedInRoutes(),
-    'GET /api/sprint-board': { status: 200, body: sprintBoard() },
-    'GET /api/tasks/134': 詳細(),
-    'GET /api/tasks/133': 詳細({
-      id: 133,
-      rev: 3,
-      title: 'ACSでアサーションを検証する',
-      state: 'inProgress',
-      assignee: { displayName: 'dev1' },
-      assignedToMe: true,
-    }),
-    'PATCH /api/tasks/134/assignee': 自分にした,
-    ...routes,
-  });
-  window.history.pushState({}, '', '/');
-  render(<App />);
-};
-/** 応答を返すまで待たせる。答える() で返す */
-const 待たせる = () => {
-  const gate: { 答える?: (response: ApiResponse) => void } = {};
-  const route: Route = () =>
-    new Promise<ApiResponse>((ok) => {
-      gate.答える = ok;
-    });
-  return { gate, route };
-};
-
-const 準備 = () => screen.findByRole('heading', { level: 1, name: 'スプリント 12' });
-/** タスク名を押してタスク詳細を開き、読み込みが終わるのを待つ */
-const 詳細を開く = async (name: string) => {
-  fireEvent.click(await screen.findByRole('button', { name }));
-  return screen.findByRole('complementary', { name: 'タスク詳細' });
-};
-const 読み終わる = (drawer: HTMLElement) => within(drawer).findByRole('heading', { level: 2 });
-/** タスク詳細の項目(スプリント、担当、親PBI)に出ている文字 */
-const 項目 = (drawer: HTMLElement, name: string) => {
-  const dt = within(drawer)
-    .getAllByRole('term')
-    .find((t) => t.textContent === name);
-  return dt?.nextElementSibling?.textContent ?? null;
-};
-const 送った = () =>
-  vi
-    .mocked(fetch)
-    .mock.calls.filter(([, init]) => init?.method === 'PATCH')
-    .map(([input, init]) => ({ path: String(input), body: JSON.parse(String(init?.body)) as unknown }));
-const 読んだ回数 = (path: string) => vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === path).length;
-const 押せない = (element: HTMLElement) => (element as HTMLButtonElement | HTMLSelectElement).disabled;
+import {
+  メモ欄,
+  タイトル欄,
+  待たせる,
+  押せない,
+  準備,
+  詳細,
+  詳細を開く,
+  読み終わる,
+  読んだ回数,
+  送った,
+  開く,
+  項目,
+} from '../support/task-detail';
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
 describe('タスク詳細を開く', () => {
-  it('TASK-DETAIL-SCREEN-1 カンバンのカードのタスク名を押すと、タスク詳細が開き、番号、タイトル、状態、スプリント、担当、親 PBI が出る', async () => {
+  it('TASK-DETAIL-SCREEN-1 カンバンのカードのタスク名を押すと、タスク詳細が開き、番号、タイトル、状態、スプリント、担当、親 PBI、メモが出る', async () => {
     // why: デイリースクラムで、タスクを開いて誰の担当か、どの PBI のタスクかを、DevOps に切り替えずに確かめるため(計画 task-assignee)
     開く({
       'GET /api/tasks/133': 詳細({
@@ -104,6 +30,7 @@ describe('タスク詳細を開く', () => {
         state: 'inProgress',
         assignee: { displayName: 'dev1' },
         assignedToMe: true,
+        memo: '署名検証を有効にする',
       }),
     });
     await 準備();
@@ -111,11 +38,12 @@ describe('タスク詳細を開く', () => {
     await 読み終わる(drawer);
     expect({
       番号: within(drawer).getByText('タスク #133') !== null,
-      タイトル: within(drawer).getByRole('heading', { level: 2 }).textContent,
+      タイトル: タイトル欄(drawer).value,
       状態: (within(drawer).getByRole('combobox', { name: '状態' }) as HTMLSelectElement).value,
       スプリント: 項目(drawer, 'スプリント'),
       担当: 項目(drawer, '担当'),
       親PBI: 項目(drawer, '親PBI'),
+      メモ: メモ欄(drawer).value,
     }).toEqual({
       番号: true,
       タイトル: 'ACSでアサーションを検証する',
@@ -123,6 +51,7 @@ describe('タスク詳細を開く', () => {
       スプリント: 'スプリント 12',
       担当: 'dev1(あなた)外す',
       親PBI: '#121 SAMLでログインできる',
+      メモ: '署名検証を有効にする',
     });
   });
 
@@ -132,7 +61,7 @@ describe('タスク詳細を開く', () => {
     await 準備();
     fireEvent.click(screen.getByRole('button', { name: 'リスト' }));
     const drawer = await 詳細を開く('#134 ログイン失敗時のエラー画面');
-    expect(await 読み終わる(drawer)).toHaveTextContent('ログイン失敗時のエラー画面');
+    expect((await 読み終わる(drawer)).value).toBe('ログイン失敗時のエラー画面');
   });
 
   it('TASK-DETAIL-SCREEN-3 × で閉じる', async () => {
@@ -153,10 +82,10 @@ describe('タスク詳細を開く', () => {
     });
     await 準備();
     const チームタスク = await 詳細を開く('#142 依存ライブラリの脆弱性対応');
-    await within(チームタスク).findByText('依存ライブラリの脆弱性対応');
+    expect((await 読み終わる(チームタスク)).value).toBe('依存ライブラリの脆弱性対応');
     const なし = 項目(チームタスク, '親PBI');
     fireEvent.click(screen.getByRole('button', { name: '#134 ログイン失敗時のエラー画面' }));
-    await within(チームタスク).findByText('ログイン失敗時のエラー画面');
+    await waitFor(() => expect(タイトル欄(チームタスク).value).toBe('ログイン失敗時のエラー画面'));
     expect({ なし, 番号だけ: 項目(チームタスク, '親PBI') }).toEqual({ なし: 'なし(チームタスク)', 番号だけ: '#121' });
   });
 
@@ -353,7 +282,7 @@ describe('タスク詳細とスプリント画面を同時に使う', () => {
     await 読み終わる(drawer);
     fireEvent.click(screen.getByRole('button', { name: '#133 ACSでアサーションを検証する' }));
     await within(drawer).findByText('タスク #133');
-    expect(within(drawer).getByRole('heading', { level: 2 })).toHaveTextContent('ACSでアサーションを検証する');
+    expect(タイトル欄(drawer).value).toBe('ACSでアサーションを検証する');
   });
 
   it('TASK-DETAIL-SCREEN-18 前後のスプリントへ移ると、詳細を閉じる', async () => {

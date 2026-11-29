@@ -1,4 +1,6 @@
+import { mergeField } from '../../domain/work-item/field-merge.js';
 import { Task } from '../../domain/work-item/task.js';
+import { MEMO_MAX_LENGTH, TITLE_MAX_LENGTH, memoOf, titleOf } from '../../domain/work-item/task-text.js';
 import type { SettingsStore } from '../../ports/connection.js';
 import { DataSourceError, type DataSource } from '../../ports/data-source.js';
 import type { Person, TaskState } from '../../ports/types.js';
@@ -18,6 +20,8 @@ export interface TaskDetail {
   assignedToMe: boolean;
   /** 親 PBI。親の PBI が読めなければ title は null */
   parent: { id: number; title: string | null } | null;
+  /** メモ(DevOps の説明)。テキストとして扱い、画面は HTML として出さない(計画 task-text-autosave の D7) */
+  memo: string;
 }
 
 export type TaskDetailView = { kind: 'found'; task: TaskDetail } | { kind: 'notFound' } | { kind: 'notConfigured' };
@@ -28,6 +32,24 @@ export type ChangeAssigneeResult =
   | { kind: 'conflict' }
   | { kind: 'notFound' }
   | { kind: 'notConfigured' };
+
+export type ChangeTitleResult =
+  | { kind: 'saved'; task: { id: number; rev: number; title: string } }
+  | { kind: 'invalidTitle'; reason: 'empty' }
+  | { kind: 'invalidTitle'; reason: 'tooLong'; maxLength: number }
+  /** 他の人が同じ項目を先に変えていた。何も保存していない */
+  | { kind: 'conflict'; latest: { rev: number; title: string } }
+  | { kind: 'notFound' }
+  | { kind: 'notConfigured' };
+
+export type ChangeMemoResult =
+  | { kind: 'saved'; task: { id: number; rev: number; memo: string } }
+  | { kind: 'invalidMemo'; reason: 'tooLong'; maxLength: number }
+  | { kind: 'conflict'; latest: { rev: number; memo: string } }
+  | { kind: 'notFound' }
+  | { kind: 'notConfigured' };
+
+type TextOutcome = { kind: 'saved'; task: Task } | { kind: 'conflict'; latest: Task } | { kind: 'notFound' };
 
 const displayOf = (person: Person | null) => (person === null ? null : { displayName: person.displayName });
 
@@ -43,6 +65,25 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
       if (err instanceof DataSourceError && err.kind === 'notConfigured') return { kind: 'notConfigured' };
       throw err;
     }
+  };
+
+  /**
+   * タイトルかメモを、元にした値(base)と自分の値と最新の値で比べて保存する(ADR-0009、計画 task-text-autosave の D9)。
+   * 他の人が別の項目だけを変えていれば、最新の rev で自分の項目だけを当てる。保存の直前に他の更新が入ったら、比べ直して 1 回だけ当て直す
+   */
+  const saveText = async (id: number, base: string, mine: string, valueOf: (task: Task) => string, apply: (task: Task) => Task) => {
+    const attempt = async (retry: boolean): Promise<TextOutcome> => {
+      const latest = await data.tasks.get(id);
+      if (latest === null) return { kind: 'notFound' };
+      const merge = mergeField({ base, mine, latest: valueOf(latest) });
+      if (merge === 'unchanged') return { kind: 'saved', task: latest };
+      if (merge === 'conflict') return { kind: 'conflict', latest };
+      const result = await data.tasks.save(apply(latest));
+      if (result.kind === 'saved') return { kind: 'saved', task: result.value };
+      if (result.kind === 'notFound') return { kind: 'notFound' };
+      return retry ? attempt(false) : { kind: 'conflict', latest: result.latest };
+    };
+    return attempt(true);
   };
 
   return {
@@ -63,6 +104,7 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
             assignee: displayOf(task.assignedTo),
             assignedToMe: Task.fromDto(task).isAssignedTo(me),
             parent: task.parentId === null ? null : { id: task.parentId, title: parent?.title ?? null },
+            memo: task.description,
           },
         };
       }),
@@ -86,6 +128,53 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
           kind: 'saved' as const,
           task: { id: saved.id, rev: saved.rev, assignee: displayOf(saved.fields.assignedTo), assignedToMe: saved.isAssignedTo(me) },
         };
+      }),
+
+    /** タイトルを変える。決まり(空と長さ)はドメインが決め、整えたタイトルを返す */
+    changeTitle: (id: number, base: string, input: string): Promise<ChangeTitleResult> =>
+      withSettings(async () => {
+        if ((await data.tasks.get(id)) === null) return { kind: 'notFound' as const };
+        const check = titleOf(input);
+        if (check.kind === 'empty') return { kind: 'invalidTitle' as const, reason: 'empty' as const };
+        if (check.kind === 'tooLong') return { kind: 'invalidTitle' as const, reason: 'tooLong' as const, maxLength: TITLE_MAX_LENGTH };
+        const outcome = await saveText(
+          id,
+          base,
+          check.title,
+          (t) => t.fields.title,
+          (t) => t.rename(check.title),
+        );
+        switch (outcome.kind) {
+          case 'saved':
+            return { kind: 'saved' as const, task: { id: outcome.task.id, rev: outcome.task.rev, title: outcome.task.fields.title } };
+          case 'conflict':
+            return { kind: 'conflict' as const, latest: { rev: outcome.latest.rev, title: outcome.latest.fields.title } };
+          case 'notFound':
+            return outcome;
+        }
+      }),
+
+    /** メモを変える。前後の空白も改行もそのまま残す */
+    changeMemo: (id: number, base: string, input: string): Promise<ChangeMemoResult> =>
+      withSettings(async () => {
+        if ((await data.tasks.get(id)) === null) return { kind: 'notFound' as const };
+        const check = memoOf(input);
+        if (check.kind === 'tooLong') return { kind: 'invalidMemo' as const, reason: 'tooLong' as const, maxLength: MEMO_MAX_LENGTH };
+        const outcome = await saveText(
+          id,
+          base,
+          check.memo,
+          (t) => t.fields.description,
+          (t) => t.editMemo(check.memo),
+        );
+        switch (outcome.kind) {
+          case 'saved':
+            return { kind: 'saved' as const, task: { id: outcome.task.id, rev: outcome.task.rev, memo: outcome.task.fields.description } };
+          case 'conflict':
+            return { kind: 'conflict' as const, latest: { rev: outcome.latest.rev, memo: outcome.latest.fields.description } };
+          case 'notFound':
+            return outcome;
+        }
       }),
   };
 }
