@@ -1,9 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, Navigate } from 'react-router';
 import { ApiFailure, type Failure } from '../api/connection';
 import { fetchBacklog, type BacklogRow, type BacklogState } from '../api/backlog';
 import type { TaskState } from '../api/sprint-board';
+import { AddTask } from './AddTask';
 import { failureMessage } from './load-failure';
 
 export const BACKLOG_QUERY = ['backlog'] as const;
@@ -13,10 +14,15 @@ const TASK_STATE_LABELS: Record<TaskState, string> = { todo: '未着手', inProg
 
 /**
  * バックログ画面(画面イメージのバックログ画面の左の一覧)。サーバーが返したリードモデルを出すだけにする。
- * 並べ替え(#13)、タスクの追加(#14)、タスク置き場(#15)、右のペイン(#16、#17)は、作るストーリーまで出さない(計画 backlog-list の Q7)
+ * 開いた PBI の中でタスクを追加できる(計画 backlog-task-add)。
+ * 並べ替え(#13)、タスク置き場(#15)、右のペイン(#16、#17)は、作るストーリーまで出さない(計画 backlog-list の Q7)
  */
 export function BacklogPage() {
   const query = useQuery({ queryKey: BACKLOG_QUERY, queryFn: fetchBacklog });
+  const queryClient = useQueryClient();
+  const reload = () => void queryClient.invalidateQueries({ queryKey: BACKLOG_QUERY });
+  // タスクを足そうとして見つからないと返された PBI。読み直した一覧から消えたら、一覧の上に知らせる(計画 backlog-task-add の D8)
+  const [gone, setGone] = useState<number | null>(null);
   // 開いている PBI。画面の中だけで覚え、読み直しでは残す(計画の 3-5 の 9)
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
   const toggle = (id: number) =>
@@ -53,12 +59,18 @@ export function BacklogPage() {
   }
   const backlog = query.data;
   if (backlog.kind === 'notConfigured') return <Navigate to="/connect" replace />;
+  const goneNotice = gone !== null && !backlog.pbis.some((pbi) => pbi.id === gone);
   return (
     <div className="backlog">
       <div>
         <h1>プロダクトバックログ</h1>
-        <div className="sub">上ほど優先。▶ でタスクを表示</div>
+        <div className="sub">上ほど優先。▶ でタスクを表示・追加(リファインメントでの分解もここで)</div>
       </div>
+      {goneNotice && (
+        <div className="notice is-error" role="alert" data-testid="backlog-notice">
+          {`#${gone} が見つかりません。DevOps で消されたか取り下げられた可能性があります`}
+        </div>
+      )}
       {backlog.pbis.length === 0 ? (
         <div className="notice is-info">未完了の PBI はありません</div>
       ) : (
@@ -72,7 +84,14 @@ export function BacklogPage() {
           </div>
           <ol className="backlog-list" aria-label="PBI の一覧">
             {backlog.pbis.map((pbi) => (
-              <PbiRow key={pbi.id} pbi={pbi} open={open.has(pbi.id)} onToggle={() => toggle(pbi.id)} />
+              <PbiRow
+                key={pbi.id}
+                pbi={pbi}
+                open={open.has(pbi.id)}
+                onToggle={() => toggle(pbi.id)}
+                onChanged={reload}
+                onGone={() => setGone(pbi.id)}
+              />
             ))}
           </ol>
         </div>
@@ -81,7 +100,19 @@ export function BacklogPage() {
   );
 }
 
-function PbiRow({ pbi, open, onToggle }: { pbi: BacklogRow; open: boolean; onToggle: () => void }) {
+function PbiRow({
+  pbi,
+  open,
+  onToggle,
+  onChanged,
+  onGone,
+}: {
+  pbi: BacklogRow;
+  open: boolean;
+  onToggle: () => void;
+  onChanged: () => void;
+  onGone: () => void;
+}) {
   const name = `#${pbi.id} ${pbi.title}`;
   return (
     <li className="backlog-item" aria-label={name}>
@@ -124,7 +155,7 @@ function PbiRow({ pbi, open, onToggle }: { pbi: BacklogRow; open: boolean; onTog
         </span>
       </div>
       {open && (
-        <div className="backlog-tasks">
+        <div className="backlog-tasks" data-testid="backlog-tasks">
           {pbi.tasks.length === 0 ? (
             <div className="backlog-tasks-empty">タスクはまだありません</div>
           ) : (
@@ -145,6 +176,17 @@ function PbiRow({ pbi, open, onToggle }: { pbi: BacklogRow; open: boolean; onTog
               ))}
             </ul>
           )}
+          <AddTask
+            inline
+            parentId={pbi.id}
+            sprintId={pbi.newTaskSprint?.id ?? null}
+            inputLabel={`#${pbi.id} にタスクを追加`}
+            placeholder="＋ タスクを追加(Enterで登録)"
+            hint={pbi.newTaskSprint === null ? 'スプリント未設定で登録されます' : `${pbi.newTaskSprint.name} に入ります`}
+            listName="一覧"
+            onChanged={onChanged}
+            onParentNotFound={onGone}
+          />
         </div>
       )}
     </li>

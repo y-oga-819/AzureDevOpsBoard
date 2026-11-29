@@ -29,6 +29,8 @@ export interface BacklogRow {
   totalCount: number;
   sprints: SprintBadge[];
   tasks: BacklogTask[];
+  /** この PBI にタスクを足したときに入るスプリント。null ならスプリント未設定(計画 backlog-task-add) */
+  newTaskSprint: { id: string; name: string } | null;
 }
 
 export interface BacklogInput {
@@ -56,6 +58,7 @@ export function backlogList({ pbis, tasks, sprints, rootPath, planningSprintPath
   const ordered = [...dated, ...sprints.filter((s) => !datedPaths.has(s.path))];
   const byPath = new Map(ordered.map((s) => [s.path, s]));
   const isPlanning = (path: string) => path === planningSprintPath;
+  const planning = planningSprintPath === null ? undefined : byPath.get(planningSprintPath);
 
   const byParent = new Map<number, TaskDto[]>();
   for (const task of tasks) {
@@ -92,6 +95,8 @@ export function backlogList({ pbis, tasks, sprints, rootPath, planningSprintPath
                 : { name: lastSegment(t.iterationPath), isPlanning: false },
         };
       }),
+      // 子タスク(完了とタスク分解を含む)が 1 件でも計画するスプリントにあれば、足すタスクもそこに入れる。バッジの青と同じ決まり(計画 backlog-task-add の D2)
+      newTaskSprint: planning !== undefined && used.has(planning.path) ? { id: planning.id, name: planning.name } : null,
     };
   });
 }

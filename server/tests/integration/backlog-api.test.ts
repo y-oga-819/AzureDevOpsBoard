@@ -8,7 +8,7 @@ import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
 import type { DataSource } from '../../src/ports/data-source.js';
 import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
-import { sampleSeed } from '../../src/ports/mock/sample-seed.js';
+import { sampleSeed, sprintId } from '../../src/ports/mock/sample-seed.js';
 import { FakeAz } from '../support/fake-az.js';
 import { startFakeDevOps } from '../support/fake-devops.js';
 import { must } from '../support/must.js';
@@ -30,9 +30,8 @@ afterEach(async () => {
 
 const mockData = () => createMockDataSource({ seed: sampleSeed(TODAY), now: () => new Date('2026-11-27T01:00:00.000Z') });
 
-/** バックログの API を呼ぶ */
-async function バックログを読む(data: DataSource, settings: ConnectionSettings | null = チームAの設定) {
-  const app = createApp({
+const アプリ = (data: DataSource, settings: ConnectionSettings | null = チームAの設定) =>
+  createApp({
     port: PORT,
     sessionToken: TOKEN,
     staticRoot,
@@ -43,7 +42,10 @@ async function バックログを読む(data: DataSource, settings: ConnectionSe
     today: () => TODAY,
     log: () => {},
   });
-  const res = await app.request('/api/backlog', { headers });
+
+/** バックログの API を呼ぶ */
+async function バックログを読む(data: DataSource, settings: ConnectionSettings | null = チームAの設定) {
+  const res = await アプリ(data, settings).request('/api/backlog', { headers });
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
 
@@ -56,6 +58,7 @@ type Row = {
   totalCount: number;
   sprints: { label: string; name: string; isPlanning: boolean }[];
   tasks: { id: number; title: string; state: string; sprint: { name: string; isPlanning: boolean } | null }[];
+  newTaskSprint: { id: string; name: string } | null;
 };
 const 行 = (body: Record<string, unknown>) => body.pbis as Row[];
 
@@ -82,6 +85,9 @@ const 保存を数える = (data: DataSource) => {
 const 他の人が状態を変える = async (data: DataSource, id: number, state: 'todo' | 'inProgress' | 'done') => {
   await data.tasks.save(must(await data.tasks.get(id)).changeState(state));
 };
+
+/** モック版のサンプルデータのスプリント 12 の id */
+const S12_ID = sprintId(12);
 
 describe('バックログの API', () => {
   it('BACKLOG-API-1 モック版で、未完了・未取り下げの PBI を優先順に、状態、件数、バッジ、タスクとともに返す', async () => {
@@ -125,6 +131,7 @@ describe('バックログの API', () => {
           { id: 136, title: '一覧画面のテーブル', state: 'todo', sprint: { name: 'スプリント 12', isPlanning: true } },
           { id: 137, title: '並べ替えAPIの呼び出し', state: 'todo', sprint: { name: 'スプリント 12', isPlanning: true } },
         ],
+        newTaskSprint: { id: S12_ID, name: 'スプリント 12' },
       },
     });
   });
@@ -175,5 +182,41 @@ describe('バックログの API', () => {
     });
     const { status, body } = await バックログを読む(data);
     expect({ status, body }).toEqual({ status: 501, body: { error: 'notImplemented' } });
+  });
+});
+
+describe('バックログの一覧からタスクを作る', () => {
+  it('BACKLOG-TASK-ADD-API-1 モック版で、一覧が返した足す先で PBI にタスクを作ると、次に読んだ一覧でその PBI のタスクの最後に未着手で出る(計画するスプリントに入っている PBI はそのスプリント、入っていない PBI は未設定)', async () => {
+    // why: 画面は一覧が返した足す先のスプリントの id を、そのままタスクを作る API に送る。その組み合わせで、計画するスプリントに入っている PBI はそのスプリントに、入っていない PBI は未設定に作られることを確かめるため
+    const data = mockData();
+    const app = アプリ(data);
+    const 読む = async () => 行((await (await app.request('/api/backlog', { headers })).json()) as Record<string, unknown>);
+    const 前 = await 読む();
+    for (const id of [122, 124]) {
+      const row = must(前.find((r) => r.id === id));
+      const res = await app.request('/api/tasks', {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ title: `#${id} に足したタスク`, parentId: id, sprintId: row.newTaskSprint?.id ?? null }),
+      });
+      expect(res.status).toBe(200);
+    }
+    const 後 = await 読む();
+    const 最後 = (id: number) => {
+      const t = must(後.find((r) => r.id === id)).tasks.at(-1);
+      return [t?.title, t?.state, t?.sprint];
+    };
+    expect({
+      足す先: 前.filter((r) => r.id === 122 || r.id === 124).map((r) => [r.id, r.newTaskSprint?.name ?? null]),
+      '#122': 最後(122),
+      '#124': 最後(124),
+    }).toEqual({
+      足す先: [
+        [122, 'スプリント 12'],
+        [124, null],
+      ],
+      '#122': ['#122 に足したタスク', 'todo', { name: 'スプリント 12', isPlanning: true }],
+      '#124': ['#124 に足したタスク', 'todo', null],
+    });
   });
 });
