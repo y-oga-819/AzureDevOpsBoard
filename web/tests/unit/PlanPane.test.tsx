@@ -414,17 +414,6 @@ describe('PBI とチームタスクを計画に落とす', () => {
     const 断った = (await within(計画()).findByRole('alert')).textContent;
     expect({ 入れた, 断った }).toEqual({ 入れた: '#170 をスプリント 12 に入れました', 断った: '#171 はスプリント 11 に入っています' });
   });
-
-  it('PLAN-SCREEN-20 一覧の PBI の行に PBI を落としても、何も送らない', async () => {
-    // why: PBI の並べ替えは #13 で作る。それまでは、一覧の中に落としても何も変わらないようにするため(D15)
-    開く();
-    await 計画を待つ();
-    fireEvent.dragStart(PBIをつかむ('#124 案件の詳細画面'));
-    fireEvent.dragOver(行('#122 案件一覧を表示できる'));
-    fireEvent.drop(行('#122 案件一覧を表示できる'));
-    fireEvent.dragEnd(PBIをつかむ('#124 案件の詳細画面'));
-    expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method !== undefined && init.method !== 'GET')).toEqual([]);
-  });
 });
 
 describe('選んだスプリントのまま PBI を書く', () => {

@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { createPbiEditService } from '../application/pbi/pbi-edit-service.js';
 import type { SettingsStore } from '../ports/connection.js';
-import type { DataSource } from '../ports/data-source.js';
+import type { DataSource, MovePosition } from '../ports/data-source.js';
 
 const isId = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 /** パスの id。数字だけで、桁が多すぎないもの */
@@ -47,5 +47,24 @@ export function pbiRoutes(data: DataSource, settings: SettingsStore): Hono {
     return c.json(await service.remove(id));
   });
 
+  /** 並べ替え。本文は { before: 基準の PBI } か { after: 基準の PBI } のどちらか 1 つ(計画 backlog-reorder の D1) */
+  routes.post('/:id/move', async (c) => {
+    const id = idOf(c.req.param('id'));
+    const body = await bodyOf(c.req);
+    const position = body === null ? null : positionOf(body);
+    if (!isId(id) || position === null) return c.json({ error: 'invalidRequest' }, 400);
+    if (('before' in position ? position.before : position.after) === id) return c.json({ error: 'invalidRequest' }, 400);
+    return c.json(await service.move(id, position));
+  });
+
   return routes;
+}
+
+/** 並べ替えの位置。before と after のどちらか 1 つだけが、正の整数のとき */
+function positionOf(body: Record<string, unknown>): MovePosition | null {
+  const keys = Object.keys(body);
+  if (keys.length !== 1) return null;
+  if (keys[0] === 'before' && isId(body.before)) return { before: body.before };
+  if (keys[0] === 'after' && isId(body.after)) return { after: body.after };
+  return null;
 }

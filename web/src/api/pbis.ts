@@ -65,3 +65,12 @@ export const changePbiAcceptanceCriteria = (id: number, base: string, acceptance
 
 /** 取り下げる */
 export const removePbi = (id: number) => call<RemovePbiResult>(`/api/pbis/${id}/remove`, 'POST');
+
+/** 並べ替えの位置。基準の PBI の前か後ろ(計画 backlog-reorder の D1) */
+export type MovePosition = { before: number } | { after: number };
+
+/** 並べ替えの結果。notFound は、動かす PBI か基準の PBI が一覧に無くなっていた(何も書いていない) */
+export type MovePbiResult = { kind: 'moved' } | { kind: 'notFound' } | { kind: 'notConfigured' };
+
+/** バックログの順番を変える */
+export const movePbi = (id: number, position: MovePosition) => call<MovePbiResult>(`/api/pbis/${id}/move`, 'POST', position);
