@@ -147,12 +147,7 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
                 <label htmlFor={stateId}>状態</label>
               </dt>
               <dd>
-                <select
-                  id={stateId}
-                  value={found.state}
-                  disabled={busy}
-                  onChange={(e) => changeState(found, e.target.value as TaskState)}
-                >
+                <select id={stateId} value={found.state} disabled={busy} onChange={(e) => changeState(found, e.target.value as TaskState)}>
                   {STATES.map((s) => (
                     <option key={s} value={s}>
                       {STATE_LABELS[s]}

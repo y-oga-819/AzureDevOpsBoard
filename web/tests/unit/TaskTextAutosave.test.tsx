@@ -1,14 +1,29 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiResponse } from '../support/fake-api';
-import { メモ欄, タイトル欄, 待たせる, 押せない, 準備, 詳細, 詳細を開く, 読み終わる, 読んだ回数, 送った, 開く } from '../support/task-detail';
+import {
+  メモ欄,
+  タイトル欄,
+  待たせる,
+  押せない,
+  準備,
+  詳細,
+  詳細を開く,
+  読み終わる,
+  読んだ回数,
+  送った,
+  開く,
+} from '../support/task-detail';
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
 const 元のタイトル = 'ログイン失敗時のエラー画面';
-const タイトルを保存した = (title: string, rev = 5): ApiResponse => ({ status: 200, body: { kind: 'saved', task: { id: 134, rev, title } } });
+const タイトルを保存した = (title: string, rev = 5): ApiResponse => ({
+  status: 200,
+  body: { kind: 'saved', task: { id: 134, rev, title } },
+});
 const メモを保存した = (memo: string, rev = 5): ApiResponse => ({ status: 200, body: { kind: 'saved', task: { id: 134, rev, memo } } });
 /** 入力欄に書いて、離れる */
 const 書いて離れる = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
@@ -248,7 +263,12 @@ describe('タイトルとメモを自動で保存する', () => {
     const 保存中 = 離れる();
     gate.答える?.(メモを保存した('書きかけ'));
     await within(drawer).findByText(/保存済み/);
-    expect({ 何も無い, 書きかけ, 保存中, 保存したあと: 離れる() }).toEqual({ 何も無い: false, 書きかけ: true, 保存中: true, 保存したあと: false });
+    expect({ 何も無い, 書きかけ, 保存中, 保存したあと: 離れる() }).toEqual({
+      何も無い: false,
+      書きかけ: true,
+      保存中: true,
+      保存したあと: false,
+    });
   });
 
   it('TASK-DETAIL-SCREEN-34 タイトルかメモの保存中は、担当のボタンと状態を押せない', async () => {

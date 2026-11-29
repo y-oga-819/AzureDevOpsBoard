@@ -137,7 +137,13 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
         const check = titleOf(input);
         if (check.kind === 'empty') return { kind: 'invalidTitle' as const, reason: 'empty' as const };
         if (check.kind === 'tooLong') return { kind: 'invalidTitle' as const, reason: 'tooLong' as const, maxLength: TITLE_MAX_LENGTH };
-        const outcome = await saveText(id, base, check.title, (t) => t.fields.title, (t) => t.rename(check.title));
+        const outcome = await saveText(
+          id,
+          base,
+          check.title,
+          (t) => t.fields.title,
+          (t) => t.rename(check.title),
+        );
         switch (outcome.kind) {
           case 'saved':
             return { kind: 'saved' as const, task: { id: outcome.task.id, rev: outcome.task.rev, title: outcome.task.fields.title } };
@@ -154,7 +160,13 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
         if ((await data.tasks.get(id)) === null) return { kind: 'notFound' as const };
         const check = memoOf(input);
         if (check.kind === 'tooLong') return { kind: 'invalidMemo' as const, reason: 'tooLong' as const, maxLength: MEMO_MAX_LENGTH };
-        const outcome = await saveText(id, base, check.memo, (t) => t.fields.description, (t) => t.editMemo(check.memo));
+        const outcome = await saveText(
+          id,
+          base,
+          check.memo,
+          (t) => t.fields.description,
+          (t) => t.editMemo(check.memo),
+        );
         switch (outcome.kind) {
           case 'saved':
             return { kind: 'saved' as const, task: { id: outcome.task.id, rev: outcome.task.rev, memo: outcome.task.fields.description } };

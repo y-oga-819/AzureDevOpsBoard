@@ -35,7 +35,13 @@ const アプリ = (data: DataSource, settings: ConnectionSettings | null) =>
     log: () => {},
   });
 
-async function 変える(data: DataSource, id: number | string, 項目: 'title' | 'memo', body: unknown, settings: ConnectionSettings | null = チームAの設定) {
+async function 変える(
+  data: DataSource,
+  id: number | string,
+  項目: 'title' | 'memo',
+  body: unknown,
+  settings: ConnectionSettings | null = チームAの設定,
+) {
   const res = await アプリ(data, settings).request(`/api/tasks/${id}/${項目}`, { method: 'PATCH', headers, body: JSON.stringify(body) });
   return { status: res.status, body: (await res.json()) as unknown };
 }
@@ -152,10 +158,15 @@ describe('タイトルとメモを変える API', () => {
       'title',
       { base: 元のタイトル, title: '自分のタイトル' },
     );
-    const 別の項目 = await 変える(保存の直前に(別, () => 他の人が.状態を変える(別, 134)), 134, 'title', {
-      base: 元のタイトル,
-      title: '自分のタイトル',
-    });
+    const 別の項目 = await 変える(
+      保存の直前に(別, () => 他の人が.状態を変える(別, 134)),
+      134,
+      'title',
+      {
+        base: 元のタイトル,
+        title: '自分のタイトル',
+      },
+    );
     expect({ 同じ項目: 同じ項目.body, 別の項目: 別の項目.body, 別の保存後: await タスク(別, 134) }).toEqual({
       同じ項目: { kind: 'conflict', latest: { rev: 2, title: '他の人のタイトル' } },
       別の項目: { kind: 'saved', task: { id: 134, rev: 3, title: '自分のタイトル' } },
@@ -197,7 +208,10 @@ describe('タイトルとメモを変える API', () => {
 
   it('TASK-TITLE-MEMO-API-11 接続設定が無ければ、設定が無いと返す', async () => {
     // why: 接続設定が無いまま書き込まないため。他の API と同じ扱いにする
-    expect(await 変える(mockData(), 134, 'memo', { base: '', memo: 'メモ' }, null)).toEqual({ status: 200, body: { kind: 'notConfigured' } });
+    expect(await 変える(mockData(), 134, 'memo', { base: '', memo: 'メモ' }, null)).toEqual({
+      status: 200,
+      body: { kind: 'notConfigured' },
+    });
   });
 
   it('TASK-TITLE-MEMO-API-12 タイトルのほかに状態などを送っても、タイトルだけを変える', async () => {

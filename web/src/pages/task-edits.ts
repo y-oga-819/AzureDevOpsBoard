@@ -132,7 +132,10 @@ export class TaskEdits {
           if (this.of(id).drafts[field]?.value === value) this.setDraft(id, field, undefined);
           this.setError(id, `${LABELS[field]}は空にできないので、元に戻しました`);
         } else {
-          this.setError(id, `${LABELS[field]}は ${result.maxLength.toLocaleString('ja-JP')} 文字までです。短くしてから入力欄を離れてください`);
+          this.setError(
+            id,
+            `${LABELS[field]}は ${result.maxLength.toLocaleString('ja-JP')} 文字までです。短くしてから入力欄を離れてください`,
+          );
         }
         break;
       case 'conflict': {
@@ -161,7 +164,9 @@ export class TaskEdits {
   /** 詳細の読み取りに、保存できた値か DevOps の最新を入れる。rev は新しいほうを残す */
   private setServer(id: number, field: TextField, rev: number, value: string) {
     this.queryClient.setQueryData<TaskDetailView>([...TASK_DETAIL_QUERY, id], (current) =>
-      current?.kind === 'found' ? { kind: 'found', task: { ...current.task, rev: Math.max(rev, current.task.rev), [field]: value } } : current,
+      current?.kind === 'found'
+        ? { kind: 'found', task: { ...current.task, rev: Math.max(rev, current.task.rev), [field]: value } }
+        : current,
     );
   }
 

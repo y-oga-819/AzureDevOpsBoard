@@ -1,6 +1,19 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { メモ欄, タイトル欄, 待たせる, 押せない, 準備, 詳細, 詳細を開く, 読み終わる, 読んだ回数, 送った, 開く, 項目 } from '../support/task-detail';
+import {
+  メモ欄,
+  タイトル欄,
+  待たせる,
+  押せない,
+  準備,
+  詳細,
+  詳細を開く,
+  読み終わる,
+  読んだ回数,
+  送った,
+  開く,
+  項目,
+} from '../support/task-detail';
 
 afterEach(() => {
   vi.useRealTimers();

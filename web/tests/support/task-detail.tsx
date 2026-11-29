@@ -94,4 +94,3 @@ export const 送った = () =>
     .map(([input, init]) => ({ path: String(input), body: JSON.parse(String(init?.body)) as unknown }));
 export const 読んだ回数 = (path: string) => vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === path).length;
 export const 押せない = (element: HTMLElement) => (element as HTMLButtonElement | HTMLSelectElement).disabled;
-
