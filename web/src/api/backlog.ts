@@ -44,13 +44,15 @@ export interface BacklogRow {
 /** バックログの一覧の読み取りのキー。右のペインの PBI の詳細もここから出す(計画 pbi-detail の D1) */
 export const BACKLOG_QUERY = ['backlog'] as const;
 
-/** タスク置き場のタスク(親の PBI が無く、スプリントにも入っていない、未完了のタスク。計画 task-parking) */
-export interface ParkedTask {
+/** チームタスク(親の PBI が無い、未完了のタスク。スプリントに入っているものも含む。計画 task-parking) */
+export interface TeamTask {
   id: number;
   title: string;
+  /** ルートなら null(「未設定」) */
+  sprint: { name: string; isPlanning: boolean } | null;
 }
 
-export type Backlog = { kind: 'found'; pbis: BacklogRow[]; parked: ParkedTask[] } | { kind: 'notConfigured' };
+export type Backlog = { kind: 'found'; pbis: BacklogRow[]; teamTasks: TeamTask[] } | { kind: 'notConfigured' };
 
 /** バックログの一覧を読む。失敗したら、理由を持った ApiFailure を throw する */
 export async function fetchBacklog(): Promise<Backlog> {

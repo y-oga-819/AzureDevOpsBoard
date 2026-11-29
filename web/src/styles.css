@@ -1355,7 +1355,7 @@ select {
   max-width: none;
 }
 
-/* タスク置き場(計画 task-parking。画面イメージのバックログ画面の、一覧の下の破線の枠) */
+/* チームタスク(計画 task-parking。画面イメージのバックログ画面の、一覧の下の破線の枠) */
 .backlog-item.is-drop-target {
   outline: 2px dashed var(--primary);
   outline-offset: -2px;

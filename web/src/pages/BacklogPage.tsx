@@ -26,7 +26,7 @@ type Pane =
  * バックログ画面(画面イメージのバックログ画面の左の一覧)。サーバーが返したリードモデルを出すだけにする。
  * 右のペインには、選んだ PBI の詳細を出す(計画 pbi-detail)。タブ(スプリント計画｜詳細)は #17 まで出さない(D2)。
  * 開いた PBI の中でタスクを追加できる(計画 backlog-task-add)。
- * 一覧の下にタスク置き場を出し、置き場のタスクを PBI の行へドラッグできる(計画 task-parking)。
+ * 一覧の下にチームタスクを出し、チームタスクを PBI の行へドラッグできる(計画 task-parking)。
  * 並べ替え(#13)は、作るストーリーまで出さない(計画 backlog-list の Q7)
  */
 export function BacklogPage() {
@@ -60,7 +60,7 @@ export function BacklogPage() {
       else next.add(id);
       return next;
     });
-  // 置き場のタスクを PBI に付けたら、その PBI を開く(計画 task-parking の D7)
+  // チームタスクを PBI に付けたら、その PBI を開く(計画 task-parking の D7)
   const parking = useParking({ onChanged: reload, onAttached: (id) => setOpen((current) => new Set(current).add(id)) });
 
   if (query.isPending) {
@@ -162,7 +162,7 @@ export function BacklogPage() {
             </ol>
           </div>
         )}
-        <ParkingLot tasks={backlog.parked} parking={parking} onChanged={reload} />
+        <ParkingLot tasks={backlog.teamTasks} parking={parking} onChanged={reload} />
       </div>
       <aside className="backlog-pane" aria-label="PBI の詳細">
         {pane.kind === 'adding' ? (

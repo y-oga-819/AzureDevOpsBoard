@@ -149,22 +149,22 @@ export function createTask(input: { title: string; parentId: number | null; spri
   });
 }
 
-/** 置き場のタスクに親を付けた結果(PATCH /api/tasks/:id/parent。計画 task-parking) */
+/** チームタスクに親を付けた結果(PATCH /api/tasks/:id/parent。計画 task-parking) */
 export type AttachTaskResult =
   | { kind: 'saved'; task: { id: number } }
   /** タスクが無いか、取り下げてある */
   | { kind: 'notFound' }
-  /** 置き場にもう無い(他の人が先に動かした) */
-  | { kind: 'notParked' }
+  /** 未完了のチームタスクではもう無い(他の人が先に動かした) */
+  | { kind: 'notTeamTask' }
   /** PBI が無いか、完了か取り下げてある */
   | { kind: 'parentNotFound' }
   | { kind: 'sprintNotFound' }
   | { kind: 'notConfigured' };
 
-/** 置き場のタスクを取り下げた結果(POST /api/tasks/:id/remove) */
-export type RemoveTaskResult = { kind: 'removed' } | { kind: 'notFound' } | { kind: 'notParked' } | { kind: 'notConfigured' };
+/** チームタスクを取り下げた結果(POST /api/tasks/:id/remove) */
+export type RemoveTaskResult = { kind: 'removed' } | { kind: 'notFound' } | { kind: 'notTeamTask' } | { kind: 'notConfigured' };
 
-/** 置き場のタスクを PBI のタスクにする。sprintId は一覧が返した足す先を送り返すだけ */
+/** チームタスクを PBI のタスクにする。sprintId は一覧が返した足す先を送り返すだけ */
 export function attachTask(id: number, parentId: number, sprintId: string | null): Promise<AttachTaskResult> {
   return call<AttachTaskResult>(`/api/tasks/${id}/parent`, {
     method: 'PATCH',
@@ -173,7 +173,7 @@ export function attachTask(id: number, parentId: number, sprintId: string | null
   });
 }
 
-/** 置き場のタスクを取り下げる */
+/** チームタスクを取り下げる */
 export function removeTask(id: number): Promise<RemoveTaskResult> {
   return call<RemoveTaskResult>(`/api/tasks/${id}/remove`, { method: 'POST' });
 }

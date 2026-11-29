@@ -1,6 +1,6 @@
 import { useState, type DragEvent } from 'react';
 import { ApiFailure, type Failure } from '../api/connection';
-import type { BacklogRow, ParkedTask } from '../api/backlog';
+import type { BacklogRow, TeamTask } from '../api/backlog';
 import { attachTask, removeTask } from '../api/tasks';
 import { AddTask } from './AddTask';
 import { saveFailureMessage } from './load-failure';
@@ -8,9 +8,9 @@ import { saveFailureMessage } from './load-failure';
 export type ParkingNotice = { kind: 'done' | 'error'; message: string } | null;
 
 /**
- * タスク置き場の操作(計画 task-parking)。置き場のタスクを PBI の行へドラッグして親を付けることと、× で取り下げること。
+ * バックログ画面のチームタスクの操作(計画 task-parking)。チームタスクを PBI の行へドラッグして親を付けることと、× で取り下げること。
  * ドラッグの受け口は一覧の PBI の行なので、バックログ画面が持ち、行に渡す。
- * - 受けるのは置き場のタスクのドラッグだけ(dragging が null なら受けない。計画の D10)
+ * - 受けるのはチームタスクのドラッグだけ(dragging が null なら受けない。計画の D10)
  * - 送っている間のタスクは、ドラッグも × もできない
  * - 結果は一覧の上に出す(読み直すと行が消えるので、行の中には出さない)
  */
@@ -53,7 +53,7 @@ export function useParking({ onChanged, onAttached }: { onChanged: () => void; o
           // 落とした場所で移ったことが見えるよう、PBI を開く(計画の D7)
           onAttached(pbi.id);
           return { kind: 'done', message: `#${taskId} を #${pbi.id} のタスクにしました` };
-        case 'notParked':
+        case 'notTeamTask':
           return { kind: 'error', message: `#${taskId} は他の人が先に動かしました` };
         case 'notFound':
           return { kind: 'error', message: `#${taskId} が見つかりません。DevOps で消されたか取り下げられた可能性があります` };
@@ -78,7 +78,7 @@ export function useParking({ onChanged, onAttached }: { onChanged: () => void; o
         switch (result.kind) {
           case 'removed':
             return { kind: 'done', message: `#${taskId} を取り下げました` };
-          case 'notParked':
+          case 'notTeamTask':
             return { kind: 'error', message: `#${taskId} は他の人が先に動かしました` };
           case 'notFound':
             return { kind: 'error', message: `#${taskId} が見つかりません。DevOps で消されたか取り下げられた可能性があります` };
@@ -111,7 +111,7 @@ export function useParking({ onChanged, onAttached }: { onChanged: () => void; o
 
 export type Parking = ReturnType<typeof useParking>;
 
-/** 置き場の操作の結果。一覧の上に出す */
+/** チームタスクの操作の結果。一覧の上に出す */
 export function ParkingNoticeBar({ notice }: { notice: ParkingNotice }) {
   if (notice === null) return null;
   return (
@@ -125,19 +125,22 @@ export function ParkingNoticeBar({ notice }: { notice: ParkingNotice }) {
   );
 }
 
-/** タスク置き場(画面イメージのバックログ画面の、一覧の下の破線の枠) */
-export function ParkingLot({ tasks, parking, onChanged }: { tasks: ParkedTask[]; parking: Parking; onChanged: () => void }) {
+/**
+ * チームタスク(画面イメージのバックログ画面の、一覧の下の破線の枠)。
+ * スプリントに入っているものも出し、行の右に入っているスプリントを出す(プロダクトバックログに無い作業がスプリントにあることを見えるようにする。計画の D14)
+ */
+export function ParkingLot({ tasks, parking, onChanged }: { tasks: TeamTask[]; parking: Parking; onChanged: () => void }) {
   return (
     <section className="parking" aria-labelledby="parking-title">
       <div className="parking-head">
-        <h2 id="parking-title">チームタスク(スプリント未設定)</h2>
+        <h2 id="parking-title">チームタスク</h2>
         {/* 「右の計画へドラッグでチームタスク、」は #17 で足す(計画の D1) */}
         <span className="parking-sub">PBIにしないチームのタスク。PBIへドラッグでそのPBIのタスクになります</span>
       </div>
       {tasks.length === 0 ? (
-        <div className="parking-empty">スプリント未設定のチームタスクはありません</div>
+        <div className="parking-empty">未完了のチームタスクはありません</div>
       ) : (
-        <ul className="parking-list" aria-label="置き場のタスク">
+        <ul className="parking-list" aria-label="チームタスクの一覧">
           {tasks.map((task) => {
             const name = `#${task.id} ${task.title}`;
             const sending = parking.busy.has(task.id);
@@ -157,6 +160,9 @@ export function ParkingLot({ tasks, parking, onChanged }: { tasks: ParkedTask[];
                   ⋮⋮
                 </span>
                 <span className="parking-title">{name}</span>
+                <span className={task.sprint?.isPlanning ? 'backlog-task-sprint is-planning' : 'backlog-task-sprint'} data-testid="sprint">
+                  {task.sprint?.name ?? '未設定'}
+                </span>
                 <button
                   type="button"
                   className="parking-remove"
