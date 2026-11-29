@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { createTaskCreateService } from '../application/task/task-create-service.js';
 import { createTaskDetailService } from '../application/task/task-detail-service.js';
 import { isSeenAssignee } from '../domain/work-item/assignee-merge.js';
 import { createTaskStateService } from '../application/task/task-state-service.js';
@@ -22,7 +23,17 @@ const bodyOf = async (req: { json: () => Promise<unknown> }): Promise<Record<str
 export function taskRoutes(data: DataSource, settings: SettingsStore, log: (line: string) => void): Hono {
   const states = createTaskStateService(data, settings, log);
   const details = createTaskDetailService(data, settings);
+  const creates = createTaskCreateService(data, settings, log);
   const routes = new Hono();
+
+  // タスクを作る(計画 task-create)。sprintId はチームのスプリントの一覧と照らしてから使う
+  routes.post('/', async (c) => {
+    const { title, parentId, sprintId } = await bodyOf(c.req);
+    if (typeof title !== 'string' || (parentId !== null && !isId(parentId)) || (sprintId !== null && typeof sprintId !== 'string')) {
+      return c.json({ error: 'invalidRequest' }, 400);
+    }
+    return c.json(await creates.createTask({ title, parentId, sprintId }));
+  });
 
   routes.get('/:id', async (c) => {
     const id = idOf(c.req.param('id'));
