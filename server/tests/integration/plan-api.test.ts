@@ -89,6 +89,7 @@ describe('計画のペインを読む', () => {
         { id: S13, name: 'スプリント 13', startDate: '2026-12-09', finishDate: '2026-12-22', timing: 'next' },
       ],
       selected: { id: S12, name: 'スプリント 12' },
+      goal: 'ログインから案件一覧の表示までを、顧客デモで動かして見せられる状態にする',
       cards: [
         {
           pbi: { id: 121, title: 'SAMLでログインできる' },
