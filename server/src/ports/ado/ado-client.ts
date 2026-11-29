@@ -21,6 +21,13 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const TOKEN_REUSE_MARGIN_MS = 5 * 60 * 1000;
 const EMPTY_TENANT = '00000000-0000-0000-0000-000000000000';
 
+const GUID_IN_PATH = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/** ログに出す、失敗した呼び出しの説明。クエリ(WIQL の条件など)は落とし、ID は {id} にする */
+export function describeCall(status: number, path: string): string {
+  return `${status} ${(path.split('?')[0] ?? '').replace(GUID_IN_PATH, '{id}')}`;
+}
+
 export type TokenResult =
   { kind: 'ok'; token: string; expiresAt: number } | { kind: 'notSignedIn' } | { kind: 'cliMissing' } | { kind: 'cliFailed' };
 
@@ -105,11 +112,11 @@ export function createAdoClient(options: AdoClientOptions = {}) {
     }
     if (res.status === 203 || (res.status >= 300 && res.status < 400) || res.status === 401) {
       await res.body?.cancel();
-      throw new DataSourceError('unauthorized', 'Azure DevOps がログインを求めています');
+      throw new DataSourceError('unauthorized', 'Azure DevOps がログインを求めています', undefined, describeCall(res.status, path));
     }
     if (res.status === 403) {
       await res.body?.cancel();
-      throw new DataSourceError('forbidden', 'Azure DevOps の権限がありません');
+      throw new DataSourceError('forbidden', 'Azure DevOps の権限がありません', undefined, describeCall(res.status, path));
     }
     if (res.status === 429) {
       await res.body?.cancel();
@@ -118,11 +125,12 @@ export function createAdoClient(options: AdoClientOptions = {}) {
         'throttled',
         'Azure DevOps が混み合っています',
         Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined,
+        describeCall(res.status, path),
       );
     }
     if (res.ok || res.status === 404 || res.status === 400) return res;
     await res.body?.cancel();
-    throw new DataSourceError('unavailable', 'Azure DevOps が応答しません');
+    throw new DataSourceError('unavailable', 'Azure DevOps が応答しません', undefined, describeCall(res.status, path));
   };
 
   const json = async <T>(res: Response): Promise<T> => {

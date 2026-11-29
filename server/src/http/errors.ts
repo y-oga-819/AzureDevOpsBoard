@@ -8,7 +8,7 @@ import { DataSourceError } from '../ports/data-source.js';
  */
 export function errorResponse(err: Error, c: Context, log: (line: string) => void): Response {
   if (err instanceof DataSourceError) {
-    log(`Azure DevOps の呼び出しに失敗しました(${err.kind})`);
+    log(`Azure DevOps の呼び出しに失敗しました(${err.kind}${err.detail === undefined ? '' : `、${err.detail}`})`);
     switch (err.kind) {
       case 'unauthorized':
         return c.json({ error: 'signInRequired' }, 401);

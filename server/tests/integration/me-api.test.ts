@@ -26,7 +26,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function getMe(data: DataSource, settings: ConnectionSettings | null = チームAの設定) {
+async function getMe(data: DataSource, settings: ConnectionSettings | null = チームAの設定, logs: string[] = []) {
   const app = createApp({
     port: PORT,
     sessionToken: TOKEN,
@@ -36,7 +36,7 @@ async function getMe(data: DataSource, settings: ConnectionSettings | null = チ
     connection: createMockConnection(connectionSeed()),
     settings: createMemorySettingsStore(settings),
     today: () => TODAY,
-    log: () => {},
+    log: (line) => logs.push(line),
   });
   const res = await app.request('/api/me', { headers });
   return { status: res.status, body: (await res.json()) as unknown };
@@ -70,5 +70,25 @@ describe('自分の API', () => {
     // why: 初めて起動して接続設定がまだ無いときに、ヘッダーの読み込みをエラーにしないため(スプリント画面の API と同じ扱い)
     const data = createAdoDataSource({ settings: createMemorySettingsStore(null) });
     expect(await getMe(data, null)).toEqual({ status: 200, body: { kind: 'notConfigured' } });
+  });
+
+  it('ME-API-4 DevOps の呼び出しに失敗したら、状態コードと API の場所をログに出し、応答の本文は出さない', async () => {
+    // why: 本物の DevOps につないだとき、どの呼び出しがどの応答で失敗したかをログだけで見分けられるようにするため。
+    //      種類(unavailable など)だけでは、試用環境で原因を絞れなかった。本文には利用者の情報が入りうるので出さない
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
+    const az = new FakeAz();
+    az.set('ok', [signedIn]);
+    cleanups.push(
+      () => devops.close(),
+      () => az.restore(),
+    );
+    devops.respond('_apis/connectionData', { status: 400, body: 'secret-devops-body' });
+    const data = createAdoDataSource({
+      settings: createMemorySettingsStore(チームAの設定),
+      organizationBaseUrl: devops.organizationBaseUrl,
+    });
+    const logs: string[] = [];
+    await getMe(data, チームAの設定, logs);
+    expect(logs).toEqual(['Azure DevOps の呼び出しに失敗しました(unavailable、400 _apis/connectionData)']);
   });
 });
