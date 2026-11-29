@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('バックログの一覧でタスクを追加する', () => {
-  test('E2E-BACKLOG-TASK-ADD-1 モック版で一覧の PBI を開いてタスクを追加すると、画面を開き直してもその PBI のタスクの最後に未設定で出る', async ({ page }) => {
+  test('E2E-BACKLOG-TASK-ADD-1 モック版で一覧の PBI を開いてタスクを追加すると、画面を開き直してもその PBI のタスクの最後に未設定で出る', async ({
+    page,
+  }) => {
     // why: 開いた中の入力欄から、タスクを作る API、モック版の作成、一覧の読み直しまでが、利用者と同じ経路でつながることを確かめるため。#125 は他の E2E が足さない PBI(同じサーバーを使うため)
     await page.goto('/backlog');
     const row = page.getByRole('listitem', { name: '#125 案件一覧をCSVで書き出す' });

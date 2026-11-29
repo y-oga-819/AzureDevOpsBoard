@@ -167,7 +167,12 @@ describe('バックログの一覧の、タスクを足す先のスプリント'
     expect(
       足す先(
         [pbi(1), pbi(2), pbi(3)],
-        [task(10, 1, 'todo', ルート), task(11, 1, 'done', S11.path), task(20, 2, 'todo', S13.path), task(21, 2, 'todo', 'P\\他のチーム\\スプリント 12')],
+        [
+          task(10, 1, 'todo', ルート),
+          task(11, 1, 'done', S11.path),
+          task(20, 2, 'todo', S13.path),
+          task(21, 2, 'todo', 'P\\他のチーム\\スプリント 12'),
+        ],
         S12.path,
       ),
     ).toEqual([

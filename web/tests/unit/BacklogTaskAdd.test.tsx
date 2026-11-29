@@ -37,7 +37,7 @@ const 読んだ回数 = () => vi.mocked(fetch).mock.calls.filter(([input]) => St
 const 失敗 = (status: number, body: unknown): ApiResponse => ({ status, body });
 
 describe('バックログの一覧でタスクを追加する', () => {
-  it('BACKLOG-TASK-ADD-SCREEN-1 開いた PBI のタスクの下に、追加の入力欄と足す先の案内を出し、タスクの無い PBI にも出して、閉じた PBI には出さない', async () => {
+  it('BACKLOG-TASK-ADD-SCREEN-1 開いた PBI のタスクの下に、「#N にタスクを追加」の入力欄と足す先の案内を出し、タスクの無い PBI にも出して、閉じた PBI には出さない', async () => {
     // why: リファインメントで PBI の中のタスクを見ながら、そのまま分解を書き足せるようにするため。どのスプリントに入るかを先に知らせ、思わぬスプリントに入れないようにする(計画の D1)
     await 開く();
     const 閉じているとき = 入力欄(122);
