@@ -5,6 +5,7 @@ import { businessDays, type BusinessDays } from '../../domain/sprint/business-da
 import { currentSprint } from '../../domain/sprint/current-sprint.js';
 import { sprintBacklog, type CompletedPbi, type PbiLane, type TeamLane } from '../../domain/sprint/sprint-backlog.js';
 import { sprintProgress, type SprintProgress } from '../../domain/sprint/sprint-progress.js';
+import type { NoCurrentSprintReason } from '../../domain/sprint/sprint-situation.js';
 import { sprintGoal, sprintPagePath } from '../../domain/wiki/sprint-page.js';
 
 /**
@@ -23,8 +24,8 @@ export type SprintBoardView =
       teamLane: TeamLane;
       completedPbis: CompletedPbi[];
     }
-  /** 今日を含むスプリントが無い(空の状態の文言は #6) */
-  | { kind: 'noCurrentSprint' }
+  /** 今日を含むスプリントが無い。today はサーバーが使った今日(計画 sprint-empty-state の D7) */
+  | { kind: 'noCurrentSprint'; today: string; reason: NoCurrentSprintReason }
   /** 接続設定がまだ無い。画面は接続設定へ移る(計画の D9) */
   | { kind: 'notConfigured' };
 
@@ -39,7 +40,8 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
       try {
         const { sprints } = await data.query.listSprints();
         const sprint = currentSprint(sprints, today);
-        if (sprint === null || sprint.startDate === null || sprint.finishDate === null) return { kind: 'noCurrentSprint' };
+        if (sprint === null || sprint.startDate === null || sprint.finishDate === null)
+          throw new Error('未実装(理由は sprintSituation で決める)');
         const { startDate, finishDate } = sprint;
 
         const [calendar, workItems, members, page] = await Promise.all([

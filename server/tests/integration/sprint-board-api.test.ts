@@ -119,9 +119,16 @@ describe('スプリント画面の API', () => {
     expect(DevOps版).toEqual(モック版);
   });
 
-  it('SPRINT-BOARD-API-3 今日を含むスプリントが無ければ、無いと返す', async () => {
-    // why: スプリントの合間でも、画面がエラーではなく案内を出せるようにするため
-    expect(await getSprintBoard(mockData(), { today: '2027-06-01' })).toEqual({ status: 200, body: { kind: 'noCurrentSprint' } });
+  it('SPRINT-BOARD-API-3 今日を含むスプリントが無ければ、無い理由と今日と、案内に使うスプリントの名前と期間だけを返す', async () => {
+    // why: 今日を含むスプリントが無くても、画面がエラーではなく、理由ごとの案内を出せるようにするため。ID と Iteration のパスは画面で使わないので返さない
+    expect(await getSprintBoard(mockData(), { today: '2027-06-01' })).toEqual({
+      status: 200,
+      body: {
+        kind: 'noCurrentSprint',
+        today: '2027-06-01',
+        reason: { kind: 'ended', last: { name: 'スプリント 13', startDate: '2026-12-09', finishDate: '2026-12-22' } },
+      },
+    });
   });
 
   it('SPRINT-BOARD-API-4 接続設定が無ければ、接続設定が無いと返す', async () => {
