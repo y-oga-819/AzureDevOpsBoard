@@ -124,7 +124,11 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
     query: {
       whoAmI: async () => {
         const s = await target();
-        const { authenticatedUser } = await get<{ authenticatedUser?: Fields }>(s, withVersion('_apis/connectionData'));
+        // connectionData はプレビューの版でしか受け付けない(7.1 だと 400。試用環境で確かめた)
+        const { authenticatedUser } = await get<{ authenticatedUser?: Fields }>(
+          s,
+          `_apis/connectionData?api-version=${API_VERSION}-preview`,
+        );
         const id = authenticatedUser?.id;
         const name = authenticatedUser?.providerDisplayName;
         if (typeof id !== 'string') throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません');
