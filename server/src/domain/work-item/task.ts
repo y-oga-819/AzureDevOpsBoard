@@ -1,4 +1,4 @@
-import type { Person, TaskDto, TaskFields, TaskState } from '../../ports/types.js';
+import type { MovableTaskState, Person, TaskDto, TaskFields } from '../../ports/types.js';
 import { changedFields } from './changed-fields.js';
 
 /**
@@ -33,7 +33,8 @@ export class Task {
     return changedFields(this.original, this.fields);
   }
 
-  changeState(state: TaskState): Task {
+  /** 状態を動かす。取り下げは remove だけで行う(置き場にあるかを確かめる経路を 1 つにするため。計画 task-parking) */
+  changeState(state: MovableTaskState): Task {
     return this.with({ state });
   }
 
@@ -64,6 +65,16 @@ export class Task {
 
   editMemo(description: string): Task {
     return this.with({ description });
+  }
+
+  /** 親の PBI を付ける(タスク置き場のタスクを PBI の作業にする。計画 task-parking) */
+  attachTo(pbiId: number): Task {
+    return this.with({ parentId: pbiId });
+  }
+
+  /** 取り下げ。DevOps の状態を Removed にし、他の項目は残す(計画 task-parking の Q1) */
+  remove(): Task {
+    return this.with({ state: 'removed' });
   }
 
   toDto(): TaskDto {
