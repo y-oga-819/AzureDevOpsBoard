@@ -24,9 +24,9 @@ const 開く = async ({
   });
   window.history.pushState({}, '', '/backlog');
   render(<App />);
-  await screen.findByRole('region', { name: 'タスク置き場' });
+  await screen.findByRole('region', { name: 'チームタスク(スプリント未設定)' });
 };
-const 置き場 = () => screen.getByRole('region', { name: 'タスク置き場' });
+const 置き場 = () => screen.getByRole('region', { name: 'チームタスク(スプリント未設定)' });
 const 置き場の行 = (name: string) => within(置き場()).getByRole('listitem', { name });
 const PBIの行 = (name: string) => within(screen.getByRole('list', { name: 'PBI の一覧' })).getByRole('listitem', { name });
 const 呼んだ = (path: string) =>
@@ -49,34 +49,34 @@ describe('タスク置き場を出す', () => {
     const 一覧の後 = screen.getByRole('list', { name: 'PBI の一覧' }).compareDocumentPosition(置き場());
     expect({
       一覧の後: (一覧の後 & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
-      説明: within(置き場()).getByText(/^PBIにしないけど/).textContent,
+      説明: within(置き場()).getByText(/^PBIにしないチームの/).textContent,
       行: within(置き場())
         .getAllByRole('listitem')
         .map((li) => li.getAttribute('aria-label')),
       ばつ: within(置き場())
         .getAllByRole('button', { name: /を取り下げる$/ })
         .map((b) => b.getAttribute('aria-label')),
-      追加欄: within(置き場()).getByRole('textbox', { name: '置き場にタスクを追加' }).getAttribute('placeholder'),
+      追加欄: within(置き場()).getByRole('textbox', { name: 'スプリント未設定のチームタスクを追加' }).getAttribute('placeholder'),
     }).toEqual({
       一覧の後: true,
-      説明: 'PBIにしないけど残しておきたいタスク。PBIへドラッグでそのPBIのタスクになります',
+      説明: 'PBIにしないチームのタスク。PBIへドラッグでそのPBIのタスクになります',
       行: ['#170 READMEのセットアップ手順を直す', '#171 開発用の証明書を更新する', '#172 Lintのルールを見直す'],
       ばつ: ['#170 を取り下げる', '#171 を取り下げる', '#172 を取り下げる'],
       追加欄: '＋ 思いついたタスクを置いておく(Enterで登録)',
     });
   });
 
-  it('PARKING-SCREEN-2 置き場が空なら、置いてあるタスクはありませんと出す', async () => {
+  it('PARKING-SCREEN-2 置き場が空なら、スプリント未設定のチームタスクはありませんと出す', async () => {
     // why: 何も出ないと、読み込めていないのか空なのか分からないため(計画 task-parking の D8)
     await 開く({ parked: [] });
-    expect(within(置き場()).getByText('置いてあるタスクはありません')).toBeInTheDocument();
+    expect(within(置き場()).getByText('スプリント未設定のチームタスクはありません')).toBeInTheDocument();
   });
 
   it('PARKING-SCREEN-3 追加欄でタイトルを入れて Enter を押すと、親もスプリントも付けずに作り、一覧を読み直す', async () => {
     // why: 思いついた作業を、その場で置き場に置けるようにするため。作る API は親もスプリントも付けずに送る
     await 開く();
     const before = 読んだ回数();
-    const input = within(置き場()).getByRole('textbox', { name: '置き場にタスクを追加' });
+    const input = within(置き場()).getByRole('textbox', { name: 'スプリント未設定のチームタスクを追加' });
     fireEvent.change(input, { target: { value: 'ログの保存期間を決める' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(await within(置き場()).findByRole('status')).toHaveTextContent('#200 を追加しました');

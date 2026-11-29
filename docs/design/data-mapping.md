@@ -11,8 +11,8 @@ PBI とタスクは、Boards の標準のフィールド・タグ・リンクだ
 | --- | --- |
 | 実タスク | 「タスク分解」以外のタスク |
 | タスク分解 | PBI をタスクに分けるためのタスク。実タスクが無い PBI を計画に入れたときに自動で作る |
-| チームタスク | 親の PBI を持たないタスクのうち、スプリントに入っているもの(画面では「計画外」) |
-| タスク置き場 | 親の PBI を持たず、スプリントにも入っていないタスク |
+| チームタスク | 親の PBI を持たないタスク。スプリントの有無は問わない(スプリント画面では「計画外」の段) |
+| タスク置き場 | チームタスクのうち、スプリントに入っていない未完了のもの。画面では「チームタスク(スプリント未設定)」と出す(2026-11-29 Yuki。計画 task-parking) |
 | ルート | チームのバックログ用の Iteration(どのスプリントでもない) |
 | チームの範囲 | アプリが扱う作業項目の範囲。チームの設定のエリア(Team Field Values) |
 
@@ -28,7 +28,7 @@ PBI とタスクは、Boards の標準のフィールド・タグ・リンクだ
 | タスク | Task。`System.Title`・`System.State`(To Do/In Progress/Done)・`System.AssignedTo`・`System.IterationPath`・`System.Description`(メモ) |
 | 親子 | `System.LinkTypes.Hierarchy-Reverse`(タスク → 親 PBI) |
 | 依存 | `System.LinkTypes.Dependency-Reverse`(Predecessor) |
-| チームタスク | 親なしの Task で、Iteration がスプリント |
+| チームタスク | 親なしの Task |
 | タスク置き場 | 親なしの Task で、Iteration がルート |
 | タスク分解 | Task に `System.Tags` の `app-decompose` |
 | ゴール・アジェンダ・NextAction・議事録・締めた日時 | プロジェクト Wiki のスプリントページ `/スプリント/<チーム名>/<Iteration のパスのプロジェクトより下>`(下の形式。[ADR-0013](../adr/0013-sprint-page-path-per-team.md)) |

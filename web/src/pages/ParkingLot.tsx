@@ -130,12 +130,12 @@ export function ParkingLot({ tasks, parking, onChanged }: { tasks: ParkedTask[];
   return (
     <section className="parking" aria-labelledby="parking-title">
       <div className="parking-head">
-        <h2 id="parking-title">タスク置き場</h2>
+        <h2 id="parking-title">チームタスク(スプリント未設定)</h2>
         {/* 「右の計画へドラッグでチームタスク、」は #17 で足す(計画の D1) */}
-        <span className="parking-sub">PBIにしないけど残しておきたいタスク。PBIへドラッグでそのPBIのタスクになります</span>
+        <span className="parking-sub">PBIにしないチームのタスク。PBIへドラッグでそのPBIのタスクになります</span>
       </div>
       {tasks.length === 0 ? (
-        <div className="parking-empty">置いてあるタスクはありません</div>
+        <div className="parking-empty">スプリント未設定のチームタスクはありません</div>
       ) : (
         <ul className="parking-list" aria-label="置き場のタスク">
           {tasks.map((task) => {
@@ -176,9 +176,9 @@ export function ParkingLot({ tasks, parking, onChanged }: { tasks: ParkedTask[];
           inline
           parentId={null}
           sprintId={null}
-          inputLabel="置き場にタスクを追加"
+          inputLabel="スプリント未設定のチームタスクを追加"
           placeholder="＋ 思いついたタスクを置いておく(Enterで登録)"
-          listName="置き場"
+          listName="チームタスクの一覧"
           onChanged={onChanged}
         />
       </div>
