@@ -126,3 +126,25 @@ export function changeTaskMemo(id: number, base: string, memo: string): Promise<
     body: JSON.stringify({ base, memo }),
   });
 }
+
+/** タスクを作った結果(POST /api/tasks。計画 task-create) */
+export type CreateTaskResult =
+  | { kind: 'created'; task: { id: number } }
+  | { kind: 'invalidTitle'; reason: 'empty' }
+  | { kind: 'invalidTitle'; reason: 'tooLong'; maxLength: number }
+  /** 親の PBI が無いか、取り下げてある */
+  | { kind: 'parentNotFound' }
+  | { kind: 'sprintNotFound' }
+  | { kind: 'notConfigured' };
+
+/**
+ * タスクを作る。parentId が null なら PBI の無いチームタスク、sprintId が null ならスプリント未設定。
+ * スプリントのパスはサーバーが id から決める。失敗したら、理由を持った ApiFailure を throw する
+ */
+export function createTask(input: { title: string; parentId: number | null; sprintId: string | null }): Promise<CreateTaskResult> {
+  return call<CreateTaskResult>('/api/tasks', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}

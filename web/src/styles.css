@@ -1093,3 +1093,39 @@ select {
   color: var(--primary);
   font-weight: 600;
 }
+/* リストの「＋ タスクを追加」(画面イメージのスプリント画面・リスト。計画 task-create) */
+.add-task {
+  border-top: 1px solid #f0f0ec;
+}
+.add-task-button {
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  padding: 8px 14px;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.add-task-input {
+  display: block;
+  width: calc(100% - 28px);
+  height: 34px;
+  margin: 8px 14px;
+  padding: 0 8px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 13px;
+}
+.add-task-input:disabled {
+  background: #f5f5f2;
+  color: var(--sub);
+}
+.add-task-notice {
+  margin: 0 14px 8px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.add-task-notice.is-error {
+  color: var(--error);
+}
