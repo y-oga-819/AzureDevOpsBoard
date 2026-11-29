@@ -39,6 +39,8 @@ export type Failure =
   | { kind: 'invalidSettings'; field: SettingsField }
   /** 接続設定のプロジェクトかチームが DevOps に無いか、見る権限が無い */
   | { kind: 'targetNotFound' }
+  /** DevOps 版では、まだ作っていない操作 */
+  | { kind: 'notImplemented' }
   | { kind: 'failed' };
 
 export class ApiFailure extends Error {
@@ -57,6 +59,7 @@ export const failureOf = (status: number, body: unknown): Failure => {
     return { kind: 'throttled', retryAfterSeconds: typeof seconds === 'number' ? seconds : null };
   }
   if (status === 502) return { kind: 'unavailable' };
+  if (status === 501) return { kind: 'notImplemented' };
   if (status === 404 && error === 'connectionTargetNotFound') return { kind: 'targetNotFound' };
   if (status === 400 && error === 'invalidOrganizationUrl') return { kind: 'invalidOrganizationUrl' };
   if (status === 400 && error === 'invalidSettings') {

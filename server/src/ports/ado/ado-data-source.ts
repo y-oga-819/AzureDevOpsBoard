@@ -221,6 +221,7 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
       },
 
       listBacklog: notYet,
+      listChildTasks: notYet,
       listChangedSince: notYet,
       getWikiPage: wikiPage,
     },

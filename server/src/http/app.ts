@@ -9,6 +9,7 @@ import { connectionRoutes } from './connection-routes.js';
 import { errorResponse } from './errors.js';
 import { meRoutes } from './me-routes.js';
 import { sprintBoardRoutes } from './sprint-board-routes.js';
+import { taskRoutes } from './task-routes.js';
 import { hostOriginGuard, SESSION_COOKIE, sessionGuard, type GuardOptions } from './guard.js';
 
 export type DataSource = 'mock' | 'ado';
@@ -50,6 +51,7 @@ export function createApp(options: AppOptions): Hono {
   api.route('/sprint-board', sprintBoardRoutes(options.data, options.settings, today));
   api.route('/me', meRoutes(options.data, options.settings));
   const log = options.log ?? ((line: string) => console.error(line));
+  api.route('/tasks', taskRoutes(options.data, options.settings, log));
   api.onError((err, c) => errorResponse(err, c, log));
   api.all('*', (c) => c.json({ error: 'not_found' }, 404));
   app.route('/api', api);

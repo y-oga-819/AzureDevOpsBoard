@@ -10,6 +10,8 @@ export type TaskState = 'todo' | 'inProgress' | 'done';
 
 export interface TaskCard {
   id: number;
+  /** 読んだときの rev。状態を変えるときに送り返すだけで、画面には出さない */
+  rev: number;
   title: string;
   state: TaskState;
   assignee: Person | null;

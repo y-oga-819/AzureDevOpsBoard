@@ -41,6 +41,7 @@ function failureMessage(failure: Failure): string {
     case 'sessionExpired':
     case 'invalidSettings':
     case 'targetNotFound':
+    case 'notImplemented':
     case 'failed':
       return '確認に失敗しました。再確認してください';
   }

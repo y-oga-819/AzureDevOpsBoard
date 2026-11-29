@@ -7,8 +7,10 @@ import type { SprintBoard, TaskCard, TaskState } from '../../src/api/sprint-boar
 const dev1 = { id: 'dev1', displayName: 'dev1' };
 const dev2 = { id: 'dev2', displayName: 'dev2' };
 
+/** rev は画面がサーバーに送り返すだけの値。送り返したことが分かるよう、タスクごとに違う値にする */
 const card = (id: number, title: string, state: TaskState, assignee: typeof dev1 | null, isDecompose = false): TaskCard => ({
   id,
+  rev: id - 130,
   title,
   state,
   assignee,
