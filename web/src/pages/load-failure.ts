@@ -28,17 +28,20 @@ export function failureMessage(failure: Failure, screen = 'スプリント画面
   }
 }
 
-/** タスクを変えられなかった理由ごとの知らせ(タスク詳細の担当・状態・タイトル・メモ)。カンバンの文言(状態を「動かす」)とは分ける */
-export function saveFailureMessage(failure: Failure): string {
+/**
+ * タスクか PBI を変えられなかった理由ごとの知らせ(タスク詳細の担当・状態・タイトル・メモ、PBI の詳細)。カンバンの文言(状態を「動かす」)とは分ける。
+ * target は変えようとしたもの(「タスク」「PBI」)
+ */
+export function saveFailureMessage(failure: Failure, target = 'タスク'): string {
   switch (failure.kind) {
     case 'forbidden':
       return '書き込む権限がありません。PIM で writer を有効にしてから、もう一度操作してください';
     case 'signInRequired':
       return 'ログインが必要か、この組織に参加していません。接続設定でログインの状態を確かめてください';
     case 'notImplemented':
-      return 'この接続では、まだタスクを変えられません(DevOps 版は準備中です)';
+      return `この接続では、まだ${target}を変えられません(DevOps 版は準備中です)`;
     default:
-      return 'タスクを変えられませんでした。少し待ってから、もう一度操作してください';
+      return `${target}を変えられませんでした。少し待ってから、もう一度操作してください`;
   }
 }
 
@@ -46,7 +49,7 @@ export function saveFailureMessage(failure: Failure): string {
  * タスクを追加できなかった理由ごとの知らせ(計画 task-create)。
  * 届かない・混み合っている・時間切れでは DevOps で作れていることがあるので、リストを確かめてから送り直してもらう(計画の D10)
  */
-export function createFailureMessage(failure: Failure): string {
+export function createFailureMessage(failure: Failure, target = 'タスク', where = 'リスト'): string {
   switch (failure.kind) {
     case 'forbidden':
       return '書き込む権限がありません。PIM で writer を有効にしてから、もう一度追加してください';
@@ -54,8 +57,8 @@ export function createFailureMessage(failure: Failure): string {
     case 'sessionExpired':
       return failureMessage(failure);
     case 'notImplemented':
-      return 'この接続では、まだタスクを追加できません(DevOps 版は準備中です)';
+      return `この接続では、まだ${target}を追加できません(DevOps 版は準備中です)`;
     default:
-      return 'タスクを追加できたか確かめられませんでした。リストを確かめてから、もう一度追加してください';
+      return `${target}を追加できたか確かめられませんでした。${where}を確かめてから、もう一度追加してください`;
   }
 }
