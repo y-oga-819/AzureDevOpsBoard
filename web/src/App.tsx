@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BrowserRouter, NavLink, Route, Routes, useNavigate } from 'react-router';
 import { fetchMe, initials } from './api/me';
 import { ConnectPage } from './pages/ConnectPage';
 import { SPRINT_BOARD_QUERY, SprintPage } from './pages/SprintPage';
+import { TaskEdits, TaskEditsContext } from './pages/task-edits';
 
 /**
  * 画面の枠(ヘッダーと左のメニュー)と画面の切り替え(ADR-0014)。
@@ -12,11 +13,25 @@ import { SPRINT_BOARD_QUERY, SprintPage } from './pages/SprintPage';
 export function App() {
   // DevOps への呼び出しを増やさないよう、ウィンドウに戻ったときの取り直しと、失敗したときのやり直しは切る(計画の D10)
   const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } }));
+  // タイトルとメモの書きかけと保存の列は画面の枠の側に持ち、画面を移っても消さない(計画 task-text-autosave の D4、D5)
+  const [edits] = useState(() => new TaskEdits(queryClient, () => void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY })));
+  useEffect(() => {
+    // 書きかけか保存中の変更があれば、タブを閉じる・再読み込みするときに確認を出す(D5)
+    const confirm = (event: BeforeUnloadEvent) => {
+      if (!edits.hasUnsaved()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', confirm);
+    return () => window.removeEventListener('beforeunload', confirm);
+  }, [edits]);
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <Shell />
-      </BrowserRouter>
+      <TaskEditsContext.Provider value={edits}>
+        <BrowserRouter>
+          <Shell />
+        </BrowserRouter>
+      </TaskEditsContext.Provider>
     </QueryClientProvider>
   );
 }

@@ -24,3 +24,17 @@ export function failureMessage(failure: Failure): string {
       return 'スプリント画面を読み込めませんでした。画面を開き直してください';
   }
 }
+
+/** タスクを変えられなかった理由ごとの知らせ(タスク詳細の担当・状態・タイトル・メモ)。カンバンの文言(状態を「動かす」)とは分ける */
+export function saveFailureMessage(failure: Failure): string {
+  switch (failure.kind) {
+    case 'forbidden':
+      return '書き込む権限がありません。PIM で writer を有効にしてから、もう一度操作してください';
+    case 'signInRequired':
+      return 'ログインが必要か、この組織に参加していません。接続設定でログインの状態を確かめてください';
+    case 'notImplemented':
+      return 'この接続では、まだタスクを変えられません(DevOps 版は準備中です)';
+    default:
+      return 'タスクを変えられませんでした。少し待ってから、もう一度操作してください';
+  }
+}
