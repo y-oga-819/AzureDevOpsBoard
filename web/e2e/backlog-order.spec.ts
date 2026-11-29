@@ -11,8 +11,10 @@ test.describe('PBI の並べ替え', () => {
     await moving.getByTestId('pbi-drag').dragTo(target.getByTestId('pbi-drag'), { targetPosition: { x: 200, y: 4 } });
     await expect(moving.getByTestId('rank')).toHaveText('4');
     await page.reload();
-    const names = await page
-      .getByRole('list', { name: 'PBI の一覧' })
+    // 開き直した一覧が出るまで待ってから、並んだ順を読む
+    const reloaded = page.getByRole('list', { name: 'PBI の一覧' });
+    await expect(reloaded.getByRole('listitem', { name: '#127 ログアウトできる' })).toBeVisible();
+    const names = await reloaded
       .locator(':scope > li')
       .evaluateAll((items) => items.map((li) => li.getAttribute('aria-label')?.split(' ')[0]));
     expect(names.indexOf('#127')).toBe(names.indexOf('#126') - 1);
