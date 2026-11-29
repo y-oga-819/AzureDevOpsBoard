@@ -242,6 +242,21 @@ for (const { create } of allMethods) {
       const T2より後 = await ds.query.listChangedSince(T2);
       expect({ T1より後: ids(T1より後.tasks), T2より後: ids(T2より後.tasks) }).toEqual({ T1より後: [301], T2より後: [] });
     });
+
+    it('PORT-CONTRACT-24 保存した作業項目と作った作業項目は、保存の結果と同じ rev で、変わった作業項目に出る', async () => {
+      // why: 取り込みで自分の変更を見分けるのに、保存の結果の rev と、変わった作業項目に出る rev が同じであることを使うため(計画 external-changes-sync の D2)
+      let now = T1;
+      const ds = await create(seed, () => now);
+      now = T2;
+      const saved = await ds.tasks.save(must(await ds.tasks.get(301)).changeState('inProgress'));
+      const created = await ds.tasks.create({ title: '新しいタスク', parentId: null, iterationPath: 'スクラムアプリ' });
+      const changed = await ds.query.listChangedSince(T1);
+      const revOf = (id: number) => changed.tasks.find((t) => t.id === id)?.rev;
+      expect({ 保存: revOf(301), 作成: revOf(created.id) }).toEqual({
+        保存: saved.kind === 'saved' ? saved.value.rev : null,
+        作成: created.rev,
+      });
+    });
   });
 
   describe('ポートの書き込み', () => {
