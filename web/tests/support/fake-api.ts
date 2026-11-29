@@ -44,4 +44,5 @@ export const signedInRoutes = (): Record<string, Route> => ({
   'GET /api/connection/projects': { status: 200, body: { kind: 'found', projects: [OTHER_PROJECT, PROJECT] } },
   'GET /api/connection/teams': { status: 200, body: { kind: 'found', teams: [TEAM_A, TEAM_B] } },
   'GET /api/connection/permissions': { status: 200, body: { read: 'allowed', write: 'allowed' } },
+  'GET /api/me': { status: 200, body: { kind: 'found', displayName: 'dev1' } },
 });
