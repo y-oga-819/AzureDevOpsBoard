@@ -31,6 +31,9 @@ export interface BacklogRow {
   tasks: BacklogTask[];
   /** この PBI にタスクを足したときに入るスプリント。null ならスプリント未設定(計画 backlog-task-add) */
   newTaskSprint: { id: string; name: string } | null;
+  /** 説明(なぜ・誰のため)と完了条件。右のペインの詳細に出す(計画 pbi-detail の D1) */
+  description: string;
+  acceptanceCriteria: string;
 }
 
 export interface BacklogInput {
@@ -97,6 +100,8 @@ export function backlogList({ pbis, tasks, sprints, rootPath, planningSprintPath
       }),
       // 子タスク(完了とタスク分解を含む)が 1 件でも計画するスプリントにあれば、足すタスクもそこに入れる。バッジの青と同じ決まり(計画 backlog-task-add の D2)
       newTaskSprint: planning !== undefined && used.has(planning.path) ? { id: planning.id, name: planning.name } : null,
+      description: pbi.description,
+      acceptanceCriteria: pbi.acceptanceCriteria,
     };
   });
 }

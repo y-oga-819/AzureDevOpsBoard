@@ -12,6 +12,7 @@ import { meRoutes } from './me-routes.js';
 import { recordOwnSaves } from '../application/sync/own-saves.js';
 import { sprintBoardRoutes } from './sprint-board-routes.js';
 import { syncRoutes } from './sync-routes.js';
+import { pbiRoutes } from './pbi-routes.js';
 import { taskRoutes } from './task-routes.js';
 import { hostOriginGuard, SESSION_COOKIE, sessionGuard, type GuardOptions } from './guard.js';
 
@@ -60,6 +61,7 @@ export function createApp(options: AppOptions): Hono {
   api.route('/me', meRoutes(data, options.settings));
   const log = options.log ?? ((line: string) => console.error(line));
   api.route('/tasks', taskRoutes(data, options.settings, log));
+  api.route('/pbis', pbiRoutes(data, options.settings));
   api.route('/sync', syncRoutes(data, options.settings, ownSaves, options.now ?? (() => new Date())));
   api.onError((err, c) => errorResponse(err, c, log));
   api.all('*', (c) => c.json({ error: 'not_found' }, 404));
