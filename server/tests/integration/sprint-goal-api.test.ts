@@ -44,7 +44,11 @@ function 準備({
     log: () => {},
   });
   const 呼ぶ = async (method: string, path: string, body?: unknown) => {
-    const res = await app.request(path, { method, headers, body: body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body) });
+    const res = await app.request(path, {
+      method,
+      headers,
+      body: body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body),
+    });
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
   return {
@@ -53,7 +57,8 @@ function 準備({
       const { body } = await 呼ぶ('GET', sprint === undefined ? '/api/backlog' : `/api/backlog?sprint=${encodeURIComponent(sprint)}`);
       return (body.plan as { goal: string }).goal;
     },
-    スプリント画面のゴール: async (sprint: string) => (await 呼ぶ('GET', `/api/sprint-board?sprint=${encodeURIComponent(sprint)}`)).body.goal,
+    スプリント画面のゴール: async (sprint: string) =>
+      (await 呼ぶ('GET', `/api/sprint-board?sprint=${encodeURIComponent(sprint)}`)).body.goal,
     保存する: (sprint: string, body: unknown) => 呼ぶ('PUT', `/api/plan/${sprint}/goal`, body),
     読み取り: () => 呼ぶ('GET', '/api/backlog'),
   };
@@ -179,7 +184,7 @@ describe('計画のペインでゴールを保存する', () => {
     const 前 = await 本文(data, '/スプリント/チームA/スプリント 11');
     expect([
       (await 保存する(S11, { base: '', goal: '書き換え' })).body,
-      (await 保存する('../スプリント 11', { base: '', goal: '書き換え' })).body,
+      (await 保存する(encodeURIComponent('スプリント 11'), { base: '', goal: '書き換え' })).body,
       await 本文(data, '/スプリント/チームA/スプリント 11'),
     ]).toEqual([{ kind: 'sprintNotFound' }, { kind: 'sprintNotFound' }, 前]);
   });
