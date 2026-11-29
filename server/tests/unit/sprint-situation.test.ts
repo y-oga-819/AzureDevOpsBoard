@@ -97,11 +97,13 @@ describe('今日を含むスプリントが無い理由', () => {
     ]);
   });
 
-  it('SPRINT-EMPTY-11 全部のスプリントが終わっていれば、終わったとし、一番遅く終わったスプリントを返す', () => {
-    // why: スプリントの作り足し忘れに気づいてもらい、どこまで作ってあったかを伝えるため(Q2)
-    expect(sprintSituation([S12, S11], '2026-12-10')).toEqual({
+  it('SPRINT-EMPTY-11 全部のスプリントが終わっていれば、終わったとし、スプリントの並びで最後のものを返す', () => {
+    // why: スプリントの作り足し忘れに気づいてもらい、どこまで作ってあったかを伝えるため(Q2)。「前のスプリント」で移る先と同じにする(計画 sprint-navigation の D7)
+    const 長い前 = sprint('長い前', '2026-11-01', '2026-12-20');
+    const 短い後 = sprint('短い後', '2026-11-25', '2026-12-08');
+    expect(sprintSituation([短い後, 長い前], '2026-12-25')).toEqual({
       kind: 'none',
-      reason: { kind: 'ended', last: { name: 'S12', startDate: '2026-11-26', finishDate: '2026-12-09' } },
+      reason: { kind: 'ended', last: { name: '短い後', startDate: '2026-11-25', finishDate: '2026-12-08' } },
     });
   });
 });

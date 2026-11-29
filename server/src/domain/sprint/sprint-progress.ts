@@ -19,7 +19,13 @@ export interface SprintProgress {
 }
 
 /** 進捗バー(計画の「進捗バーの計算の順序」)。件数で数え、2 本とも同じ目盛りにする */
-export function sprintProgress(tasks: readonly Pick<TaskDto, 'parentId' | 'state'>[], days: BusinessDays): SprintProgress {
+export function sprintProgress(
+  tasks: readonly Pick<TaskDto, 'parentId' | 'state'>[],
+  days: BusinessDays,
+  /** 今日がスプリントの期間の中か。外なら今日の線を出さない(計画 sprint-navigation の D10)。未実装 */
+  todayInSprint = true,
+): SprintProgress {
+  void todayInSprint;
   const count = (list: readonly Pick<TaskDto, 'state'>[]) => ({ done: list.filter((t) => t.state === 'done').length, total: list.length });
   const planned = count(tasks.filter((t) => t.parentId !== null));
   const unplanned = count(tasks.filter((t) => t.parentId === null));
