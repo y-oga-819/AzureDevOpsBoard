@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router';
 import { ApiFailure, type Failure } from '../api/connection';
 import {
   fetchSprintBoard,
   type CompletedPbi,
+  type NoCurrentSprintReason,
   type ProgressBar,
   type SprintBoard,
+  type SprintSummary,
   type TaskCard,
   type TaskState,
 } from '../api/sprint-board';
@@ -54,13 +56,7 @@ export function SprintPage() {
   }
   const board = query.data;
   if (board.kind === 'notConfigured') return <Navigate to="/connect" replace />;
-  if (board.kind === 'noCurrentSprint') {
-    return (
-      <div className="sprint">
-        <div className="notice">今日を含むスプリントがありません</div>
-      </div>
-    );
-  }
+  if (board.kind === 'noCurrentSprint') return <EmptySprint today={board.today} reason={board.reason} />;
   return <SprintBoardView board={board} />;
 }
 
@@ -92,6 +88,72 @@ function failureMessage(failure: Failure): string {
 function shortDate(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${WEEKDAYS[d.getUTCDay()] ?? ''})`;
+}
+
+/** スプリント 13(12/15(火)〜12/28(月)) */
+const sprintWithPeriod = (sprint: SprintSummary) => `${sprint.name}(${shortDate(sprint.startDate)}〜${shortDate(sprint.finishDate)})`;
+const REOPEN = '画面を開き直すと表示されます。';
+
+/** 今日を含むスプリントが無い理由ごとの見出しと案内(計画 sprint-empty-state の 2-4)。どれに当たるかはサーバーが決める */
+function emptyMessage(reason: NoCurrentSprintReason): { heading: string; body: ReactNode } {
+  switch (reason.kind) {
+    case 'notStarted':
+      return {
+        heading: 'まだスプリントは始まっていません',
+        body: (
+          <>
+            次のスプリントは <b>{sprintWithPeriod(reason.next)}</b>です。
+          </>
+        ),
+      };
+    case 'between':
+      return {
+        heading: '今日を含むスプリントはありません',
+        body: (
+          <>
+            次のスプリントは <b>{sprintWithPeriod(reason.next)}</b>です。
+          </>
+        ),
+      };
+    case 'noSprints':
+      return {
+        heading: 'このチームにスプリントがありません',
+        body: `チーム管理者に、日付付きのスプリントを数か月分まとめて作り、このチームのスプリントとして選んでもらってください。作られたら、${REOPEN}`,
+      };
+    case 'undated':
+      return {
+        heading: `${reason.sprint.name} の日付が設定されていません`,
+        body: `開始日と終了日がないと、どのスプリントが今なのか判断できません。チーム管理者に日付の設定を依頼してください。設定されたら、${REOPEN}`,
+      };
+    case 'ended':
+      return {
+        heading: '今日を含むスプリントはありません',
+        body: (
+          <>
+            最後のスプリントは <b>{sprintWithPeriod(reason.last)}</b>
+            で、もう終わっています。チーム管理者に、次のスプリントを作ってもらってください。作られたら、
+            {REOPEN}
+          </>
+        ),
+      };
+  }
+}
+
+/** 画面イメージのスプリント画面(開始前・空の状態)。「計画を始める」と DevOps へのリンクは #17、#30 で足す(Q1) */
+function EmptySprint({ today, reason }: { today: string; reason: NoCurrentSprintReason }) {
+  const headingId = useId();
+  const { heading, body } = emptyMessage(reason);
+  return (
+    <div className="sprint">
+      <h1>スプリント</h1>
+      <section className="empty-sprint" aria-labelledby={headingId}>
+        <div className="sub">今日 {shortDate(today)}</div>
+        <h2 id={headingId}>{heading}</h2>
+        <p>{body}</p>
+        <div className="note">スプリントは DevOps のチーム設定で管理しています(作成・日付の変更はチーム管理者)</div>
+      </section>
+    </div>
+  );
 }
 
 const percent = (ratio: number) => `${Math.round(ratio * 1000) / 10}%`;
