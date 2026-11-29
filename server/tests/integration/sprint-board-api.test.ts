@@ -219,4 +219,13 @@ describe('スプリント画面の API で前後のスプリントへ移る', ()
     // why: 指定の無い要求と空の指定で、違う画面を出さないため(計画の D9)
     expect(await getSprintBoard(mockData(), { sprint: '' })).toEqual(await getSprintBoard(mockData()));
   });
+
+  it('SPRINT-BOARD-API-13 見ているスプリントの id を返す', async () => {
+    // why: 画面がタスクを追加するときに、見ているスプリントを id で送り返せるようにするため(計画 task-create の D2)
+    const [今日, 前] = await Promise.all([getSprintBoard(mockData()), getSprintBoard(mockData(), { sprint: sprintId(11) })]);
+    expect({ 今日: (今日.body.sprint as { id: string }).id, 前: (前.body.sprint as { id: string }).id }).toEqual({
+      今日: sprintId(12),
+      前: sprintId(11),
+    });
+  });
 });
