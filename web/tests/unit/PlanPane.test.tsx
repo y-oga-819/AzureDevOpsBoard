@@ -171,7 +171,7 @@ describe('計画のペインを出す', () => {
 
   it('PLAN-SCREEN-6 選べるスプリントが無ければ、理由を出して落とす場所を出さない', async () => {
     // why: 計画できるスプリントが無い理由が分からないまま、PBI を落としても何も起きない状態にしないため(D6)
-    開く({}, () => ({ sprints: [], selected: null, cards: [], teamTasks: [], previous: null }));
+    開く({}, () => ({ sprints: [], selected: null, cards: [], teamTasks: [], previous: null, goal: '' }));
     await 計画を待つ();
     expect({ 文言: within(計画()).getByRole('status').textContent, 落とす場所: screen.queryByTestId('plan-drop') }).toEqual({
       文言: '計画できるスプリントがありません。チーム管理者にスプリントを作ってもらってください',
