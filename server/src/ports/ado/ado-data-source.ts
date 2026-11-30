@@ -5,8 +5,21 @@ import { Pbi } from '../../domain/work-item/pbi.js';
 import { Task } from '../../domain/work-item/task.js';
 import type { SettingsStore } from '../connection.js';
 import { DataSourceError, type DataSource, type SaveResult } from '../data-source.js';
-import type { PbiDto, PbiState, Person, SprintDto, TaskDto, TaskState, TeamCalendarDto, Weekday, WikiPageDto } from '../types.js';
+import type { PbiDto, Person, SprintDto, TaskDto, TeamCalendarDto, Weekday, WikiPageDto } from '../types.js';
 import { API_VERSION, PAGE_SIZE, createAdoClient, describeCall } from './ado-client.js';
+import {
+  closedStateNames,
+  isClosed,
+  isRemoved,
+  pbiStateOf,
+  readProcess,
+  sameCategory,
+  stateToWrite,
+  taskStateOf,
+  type StateCategory,
+  type StateChange,
+  type WorkItemProcess,
+} from './work-item-process.js';
 
 export interface AdoDataSourceOptions {
   /** 接続設定。要求のたびに読む(ADR-0012) */
@@ -19,23 +32,11 @@ export interface AdoDataSourceOptions {
 
 /** 作業項目のまとめての取得の 1 回の上限 */
 const BATCH_SIZE = 200;
-const TASK_STATES: Record<string, TaskState> = { 'To Do': 'todo', 'In Progress': 'inProgress', Done: 'done', Removed: 'removed' };
-const PBI_STATES: Record<string, PbiState> = { New: 'new', Approved: 'approved', Committed: 'committed', Done: 'done', Removed: 'removed' };
-/** 状態を書くときの DevOps の名前 */
-const TASK_STATE_NAMES: Record<TaskState, string> = { todo: 'To Do', inProgress: 'In Progress', done: 'Done', removed: 'Removed' };
-const PBI_STATE_NAMES: Record<PbiState, string> = {
-  new: 'New',
-  approved: 'Approved',
-  committed: 'Committed',
-  done: 'Done',
-  removed: 'Removed',
-};
 const DESCRIPTION = 'System.Description';
 const ACCEPTANCE_CRITERIA = 'Microsoft.VSTS.Common.AcceptanceCriteria';
-const TASK_TYPE = 'Task';
-const PBI_TYPE = 'Product Backlog Item';
 const WEEKDAYS: readonly Weekday[] = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-const PARENT_FIELDS = [
+/** 親の PBI をリンクなしで読むときのフィールド。並び順のフィールドはプロセスの設定から足す */
+const parentFields = (process: WorkItemProcess) => [
   'System.WorkItemType',
   'System.Title',
   'System.State',
@@ -43,7 +44,7 @@ const PARENT_FIELDS = [
   'System.Description',
   'System.ChangedDate',
   'Microsoft.VSTS.Common.AcceptanceCriteria',
-  'Microsoft.VSTS.Common.BacklogPriority',
+  process.orderField,
 ];
 
 type Fields = Record<string, unknown>;
@@ -60,6 +61,8 @@ type WriteResult = { kind: 'saved'; item: WorkItem } | { kind: 'conflict'; item:
  * 作ったメソッドは、契約テスト(tests/contract/)の readers に流す。残りは各ストーリーで足す。
  * - 接続設定は要求のたびに読む。無いか読めなければ notConfigured、プロジェクトかチームが 404 なら targetNotFound を throw する(計画の D9)
  * - URL のパスに入れる値は GUID の形のときだけにし、WIQL の文字列の「'」は重ねる(docs/design/security.md)
+ * - 作業項目の種類・状態・並び順のフィールドの名前は固定で持たず、チームのプロセスの設定から読む(ADR-0020、計画 devops-process-config)。
+ *   設定は作業項目を読み書きするメソッドだけが読み、接続設定ごとに覚えておく
  */
 export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
   const { call, json } = createAdoClient(options);
@@ -91,6 +94,29 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
   const teamApi = (s: ConnectionSettings, path: string) => `${s.project.id}/${s.team.id}/_apis/${path}`;
   const projectApi = (s: ConnectionSettings, path: string) => `${s.project.id}/_apis/${path}`;
   const withVersion = (path: string) => `${path}${path.includes('?') ? '&' : '?'}api-version=${API_VERSION}`;
+
+  /** 接続設定(組織・プロジェクト・チーム)ごとの、プロセスの設定。読めなかったときは覚えない(計画 devops-process-config の D3) */
+  const processes = new Map<string, Promise<WorkItemProcess>>();
+  const processOf = (s: ConnectionSettings): Promise<WorkItemProcess> => {
+    const key = `${s.organization}|${s.project.id}|${s.team.id}`;
+    const known = processes.get(key);
+    if (known !== undefined) return known;
+    const reading = (async () => {
+      // 種類ごとの状態の API は種類の名前を URL のパスに入れるので、パスに値を入れない種類の一覧から読む(計画の D2)
+      const [config, types] = await Promise.all([
+        get<unknown>(s, withVersion(teamApi(s, 'work/backlogconfiguration'))),
+        get<unknown>(s, withVersion(projectApi(s, 'wit/workitemtypes'))),
+      ]);
+      const process = readProcess(config, types);
+      if (process === null) throw new DataSourceError('unavailable', 'Azure DevOps のプロセスの設定を読めません');
+      return process;
+    })();
+    processes.set(key, reading);
+    reading.catch(() => {
+      if (processes.get(key) === reading) processes.delete(key);
+    });
+    return reading;
+  };
 
   const teamSettings = (s: ConnectionSettings) =>
     get<{ backlogIteration?: { name?: unknown }; workingDays?: unknown }>(s, withVersion(teamApi(s, 'work/teamsettings')));
@@ -128,11 +154,17 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
   };
 
   /** プロジェクトの作業項目を、条件の「かつ」で探し、ID を優先順に返す。時刻を比べる条件があれば timePrecision を付ける */
-  const wiqlIds = async (s: ConnectionSettings, conditions: readonly string[], options: { timePrecision?: boolean } = {}) => {
+  const wiqlIds = async (
+    s: ConnectionSettings,
+    process: WorkItemProcess,
+    conditions: readonly string[],
+    options: { timePrecision?: boolean } = {},
+  ) => {
+    // 並び順のフィールドは、プロセスの設定を読むときにフィールド名の形を確かめている
     const query = [
       'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project',
       ...conditions.map((c) => `AND ${c}`),
-      'ORDER BY [Microsoft.VSTS.Common.BacklogPriority] ASC, [System.Id] ASC',
+      `ORDER BY [${process.orderField}] ASC, [System.Id] ASC`,
     ].join(' ');
     const path = teamApi(s, options.timePrecision === true ? 'wit/wiql?timePrecision=true' : 'wit/wiql');
     const result = await get<{ workItems?: unknown }>(s, withVersion(path), {
@@ -169,14 +201,35 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
    * 作業項目を 1 件読む。無い・読めない・種類が違うときは null(計画 devops-task-read)。
    * 1 件の取得の API は、作業項目が無いときもプロジェクトが無いときも 404 を返すので、まとめての取得を 1 件で使う
    */
-  const one = async (s: ConnectionSettings, id: number, type: string, request: Parameters<typeof batch>[2]) => {
+  const one = async (s: ConnectionSettings, id: number, types: readonly string[], request: Parameters<typeof batch>[2]) => {
     if (!Number.isSafeInteger(id) || id <= 0) return null;
     const [item] = await batch(s, [id], request);
-    return item !== undefined && item.fields['System.WorkItemType'] === type ? item : null;
+    return item !== undefined && types.includes(text(item.fields['System.WorkItemType'])) ? item : null;
   };
   /** タスクを、親のリンク付きで 1 件読む。取り下げたタスクも返す */
-  const readTask = async (s: ConnectionSettings, id: number) => one(s, id, TASK_TYPE, { $expand: 'Relations' });
-  const readPbi = async (s: ConnectionSettings, id: number) => one(s, id, PBI_TYPE, { fields: PARENT_FIELDS });
+  const readTask = async (s: ConnectionSettings, process: WorkItemProcess, id: number) =>
+    one(s, id, process.taskTypes, { $expand: 'Relations' });
+  const readPbi = async (s: ConnectionSettings, process: WorkItemProcess, id: number) =>
+    one(s, id, process.pbiTypes, { fields: parentFields(process) });
+
+  /**
+   * 状態を変える保存で送る操作。同じ分類なら送らない。違えば作業項目の種類を読み、その種類の状態の名前を選ぶ(計画 devops-process-config の D1、D5)。
+   * 種類が読めなければ notFound、書きたい分類の状態が無い種類なら送らずに失敗する
+   */
+  const stateOp = async (
+    s: ConnectionSettings,
+    process: WorkItemProcess,
+    types: readonly string[],
+    id: number,
+    change: StateChange,
+  ): Promise<PatchOp | null | 'notFound'> => {
+    if (sameCategory(change)) return null;
+    const item = await one(s, id, types, { fields: ['System.WorkItemType'] });
+    if (item === null) return 'notFound';
+    const write = stateToWrite(process, text(item.fields['System.WorkItemType']), change);
+    if (write.kind === 'missing') throw new DataSourceError('unavailable', 'Azure DevOps に、この状態に当たる状態がありません');
+    return write.kind === 'write' ? { op: 'add', path: '/fields/System.State', value: write.name } : null;
+  };
 
   /** 自分と、自分のサインインの名前(担当に書く値。計画 devops-work-item-save の D3) */
   const signedInUser = async (s: ConnectionSettings) => {
@@ -199,13 +252,13 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
    */
   const writeWorkItem = async (
     s: ConnectionSettings,
-    type: string,
+    types: readonly string[],
     id: number,
     rev: number,
     ops: readonly PatchOp[],
   ): Promise<WriteResult> => {
     const reread = async (): Promise<WriteResult> => {
-      const latest = await one(s, id, type, { $expand: 'Relations' });
+      const latest = await one(s, id, types, { $expand: 'Relations' });
       if (latest === null) return { kind: 'notFound' };
       return latest.rev === rev ? { kind: 'saved', item: latest } : { kind: 'conflict', item: latest };
     };
@@ -299,87 +352,103 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
 
       listSprintWorkItems: async (iterationPath) => {
         const s = await target();
-        const areaConditions = await teamAreaConditions(s);
+        const [areaConditions, process] = await Promise.all([teamAreaConditions(s), processOf(s)]);
         if (areaConditions.length === 0) return { tasks: [], parents: [] };
-        const ids = await wiqlIds(s, [
-          `[System.WorkItemType] = 'Task'`,
+        const ids = await wiqlIds(s, process, [
+          typeCondition(process.taskTypes),
           `[System.IterationPath] = ${wiqlString(iterationPath)}`,
-          `[System.State] <> 'Removed'`,
+          ...stateExclusions(process, process.taskTypes, ['Removed']),
           `(${areaConditions.join(' OR ')})`,
         ]);
-        const tasks = (await batch(s, ids, { $expand: 'Relations' })).map(taskOf);
+        const tasks = (await batch(s, ids, { $expand: 'Relations' }))
+          .filter((item) => isLiveTask(process, item))
+          .map((item) => taskOf(process, item));
 
         // 親の PBI はリンクが要らないのでフィールドを指定して取り、優先順で並べ直す(計画の D7)
         const parentIds = [...new Set(tasks.flatMap((t) => (t.parentId === null ? [] : [t.parentId])))];
-        const parents = (await batch(s, parentIds, { fields: PARENT_FIELDS }))
-          .map((item, index) => ({ item, index, priority: item.fields['Microsoft.VSTS.Common.BacklogPriority'] }))
-          .sort((a, b) => {
-            const pa = typeof a.priority === 'number' ? a.priority : Number.POSITIVE_INFINITY;
-            const pb = typeof b.priority === 'number' ? b.priority : Number.POSITIVE_INFINITY;
-            return pa === pb ? a.index - b.index : pa - pb;
-          })
-          .map(({ item }) => pbiOf(item));
-        return { tasks, parents };
+        const parents = (await batch(s, parentIds, { fields: parentFields(process) })).map((item, index) => ({
+          item,
+          index,
+          priority: item.fields[process.orderField],
+        }));
+        return {
+          tasks,
+          parents: parents
+            .sort((a, b) => {
+              const pa = typeof a.priority === 'number' ? a.priority : Number.POSITIVE_INFINITY;
+              const pb = typeof b.priority === 'number' ? b.priority : Number.POSITIVE_INFINITY;
+              return pa === pb ? a.index - b.index : pa - pb;
+            })
+            .map(({ item }) => pbiOf(process, item)),
+        };
       },
 
       listBacklog: async () => {
         const s = await target();
-        const areaConditions = await teamAreaConditions(s);
+        const [areaConditions, process] = await Promise.all([teamAreaConditions(s), processOf(s)]);
         if (areaConditions.length === 0) return { pbis: [], tasks: [], teamTasks: [] };
         // PBI もチームタスクの候補も、チームのエリアで絞る(計画 devops-backlog-read の D1、D4)
-        const open = [`[System.State] <> 'Done'`, `[System.State] <> 'Removed'`, `(${areaConditions.join(' OR ')})`];
+        const area = `(${areaConditions.join(' OR ')})`;
         const [pbiIds, openTaskIds] = await Promise.all([
-          wiqlIds(s, [`[System.WorkItemType] = ${wiqlString(PBI_TYPE)}`, ...open]),
-          wiqlIds(s, [`[System.WorkItemType] = ${wiqlString(TASK_TYPE)}`, ...open]),
+          wiqlIds(s, process, [typeCondition(process.pbiTypes), ...stateExclusions(process, process.pbiTypes), area]),
+          wiqlIds(s, process, [typeCondition(process.taskTypes), ...stateExclusions(process, process.taskTypes), area]),
         ]);
-        const pbis = await batch(s, pbiIds, { $expand: 'Relations' });
+        // WIQL で除けなかった完了・取り下げは、読んだ後に種類ごとの分類で除く(計画 devops-process-config の D6)
+        const pbis = (await batch(s, pbiIds, { $expand: 'Relations' })).filter((item) => !isClosedItem(process, item));
         // 子タスクは PBI のリンクから集め、エリアでは絞らない(計画 devops-backlog-read の D2)。チームタスクの候補と 1 回にまとめて読む
         const childIds = [...new Set(pbis.flatMap((p) => linkedIds(p, CHILD_LINK)))];
-        const read = (await batch(s, [...new Set([...childIds, ...openTaskIds])], { $expand: 'Relations' })).filter(isLiveTask);
+        const read = (await batch(s, [...new Set([...childIds, ...openTaskIds])], { $expand: 'Relations' })).filter((item) =>
+          isLiveTask(process, item),
+        );
         const byId = new Map(read.map((item) => [item.id, item]));
         const pick = (ids: readonly number[]) => ids.flatMap((id) => byId.get(id) ?? []);
         return {
-          pbis: pbis.map(pbiOf),
-          tasks: byBacklogPriority(pick(childIds)).map(taskOf),
-          // 親へのリンクの無いものがチームタスク。並びは WIQL の順(優先順)
+          pbis: pbis.map((item) => pbiOf(process, item)),
+          tasks: byOrder(process, pick(childIds)).map((item) => taskOf(process, item)),
+          // 親へのリンクの無い、完了していないものがチームタスク。並びは WIQL の順(優先順)
           teamTasks: pick(openTaskIds)
-            .filter((item) => linkedIds(item, PARENT_LINK).length === 0)
-            .map(taskOf),
+            .filter((item) => linkedIds(item, PARENT_LINK).length === 0 && !isClosedItem(process, item))
+            .map((item) => taskOf(process, item)),
         };
       },
 
       listChildTasks: async (pbiId) => {
         if (!Number.isInteger(pbiId) || pbiId <= 0) return [];
         const s = await target();
-        const [pbi] = await batch(s, [pbiId], { $expand: 'Relations' });
+        const [[pbi], process] = await Promise.all([batch(s, [pbiId], { $expand: 'Relations' }), processOf(s)]);
         if (pbi === undefined) return [];
         const children = await batch(s, linkedIds(pbi, CHILD_LINK), { $expand: 'Relations' });
-        return byBacklogPriority(children.filter(isLiveTask)).map(taskOf);
+        return byOrder(
+          process,
+          children.filter((item) => isLiveTask(process, item)),
+        ).map((item) => taskOf(process, item));
       },
 
       getTask: async (id) => {
         const s = await target();
-        const item = await readTask(s, id);
+        const process = await processOf(s);
+        const item = await readTask(s, process, id);
         if (item === null) return null;
-        const task = taskOf(item);
+        const task = taskOf(process, item);
         // 取り下げたタスクは読み取りに返さない(ポートの約束。計画 task-parking)
         if (task.state === 'removed') return null;
-        const parent = task.parentId === null ? null : await readPbi(s, task.parentId);
-        return { task, parent: parent === null ? null : pbiOf(parent), changedBy: personOf(item.fields['System.ChangedBy']) };
+        const parent = task.parentId === null ? null : await readPbi(s, process, task.parentId);
+        return { task, parent: parent === null ? null : pbiOf(process, parent), changedBy: personOf(item.fields['System.ChangedBy']) };
       },
       listChangedSince: async (since) => {
         // 時刻は受け取った Date から作り直し、利用者の文字列を WIQL に入れない(docs/design/security.md)
         const from = since.getTime();
         if (!Number.isFinite(from)) throw new RangeError('listChangedSince: 時刻が正しくありません');
         const s = await target();
-        const areaConditions = await teamAreaConditions(s);
+        const [areaConditions, process] = await Promise.all([teamAreaConditions(s), processOf(s)]);
         if (areaConditions.length === 0) return { tasks: [], pbis: [] };
         // WIQL が秒までしか比べなくても取りこぼさないよう、秒に切り捨てた時刻以後を問い合わせ、ミリ秒まではここで比べる(計画 devops-changed-since の D2)
         const wholeSecond = new Date(Math.floor(from / 1000) * 1000).toISOString();
         const ids = await wiqlIds(
           s,
+          process,
           [
-            `[System.WorkItemType] IN (${wiqlString(TASK_TYPE)}, ${wiqlString(PBI_TYPE)})`,
+            typeCondition([...process.taskTypes, ...process.pbiTypes]),
             `[System.ChangedDate] >= ${wiqlString(wholeSecond)}`,
             `(${areaConditions.join(' OR ')})`,
           ],
@@ -390,15 +459,20 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
           const at = Date.parse(text(item.fields['System.ChangedDate']));
           return Number.isFinite(at) && at > from;
         });
-        const typed = (type: string) => changed.filter((item) => item.fields['System.WorkItemType'] === type);
-        return { tasks: typed(TASK_TYPE).map(taskOf), pbis: typed(PBI_TYPE).map(pbiOf) };
+        const typed = (types: readonly string[]) => changed.filter((item) => types.includes(text(item.fields['System.WorkItemType'])));
+        return {
+          tasks: typed(process.taskTypes).map((item) => taskOf(process, item)),
+          pbis: typed(process.pbiTypes).map((item) => pbiOf(process, item)),
+        };
       },
       getWikiPage: wikiPage,
     },
     tasks: {
       get: async (id) => {
-        const item = await readTask(await target(), id);
-        return item === null ? null : Task.fromDto(taskOf(item));
+        const s = await target();
+        const process = await processOf(s);
+        const item = await readTask(s, process, id);
+        return item === null ? null : Task.fromDto(taskOf(process, item));
       },
       save: async (task) => {
         const changed = task.changedFields();
@@ -407,9 +481,14 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
           throw new DataSourceError('notImplemented', 'タスクの親の付け替えは、DevOps 版ではまだ使えません');
         }
         const s = await target();
+        const process = await processOf(s);
         const ops: PatchOp[] = [];
         if (changed.title !== undefined) ops.push({ op: 'add', path: '/fields/System.Title', value: changed.title });
-        if (changed.state !== undefined) ops.push({ op: 'add', path: '/fields/System.State', value: TASK_STATE_NAMES[changed.state] });
+        if (changed.state !== undefined) {
+          const op = await stateOp(s, process, process.taskTypes, task.id, { level: 'task', from: task.original.state, to: changed.state });
+          if (op === 'notFound') return { kind: 'notFound' };
+          if (op !== null) ops.push(op);
+        }
         if (changed.assignedTo !== undefined) {
           const person = changed.assignedTo;
           let value = '';
@@ -426,22 +505,32 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
           ops.push({ op: 'add', path: '/fields/System.IterationPath', value: changed.iterationPath });
         // 説明は HTML のまま書く(ADR-0018)
         if (changed.description !== undefined) ops.push({ op: 'add', path: `/fields/${DESCRIPTION}`, value: changed.description });
-        return toSaveResult(await writeWorkItem(s, TASK_TYPE, task.id, task.rev, ops), (item) => Task.fromDto(taskOf(item)));
+        return toSaveResult(await writeWorkItem(s, process.taskTypes, task.id, task.rev, ops), (item) =>
+          Task.fromDto(taskOf(process, item)),
+        );
       },
       saveAll: notYet,
       create: notYet,
     },
     pbis: {
       get: async (id) => {
-        const item = await readPbi(await target(), id);
-        return item === null ? null : Pbi.fromDto(pbiOf(item));
+        const s = await target();
+        const process = await processOf(s);
+        const item = await readPbi(s, process, id);
+        return item === null ? null : Pbi.fromDto(pbiOf(process, item));
       },
       save: async (pbi) => {
         const changed = pbi.changedFields();
         const s = await target();
+        const process = await processOf(s);
         const ops: PatchOp[] = [];
         if (changed.title !== undefined) ops.push({ op: 'add', path: '/fields/System.Title', value: changed.title });
-        if (changed.state !== undefined) ops.push({ op: 'add', path: '/fields/System.State', value: PBI_STATE_NAMES[changed.state] });
+        if (changed.state !== undefined) {
+          // 未着手と新規は同じ分類なので、書き戻しで未着手になっても、今が New や Approved なら書かない(ADR-0020)
+          const op = await stateOp(s, process, process.pbiTypes, pbi.id, { level: 'pbi', from: pbi.original.state, to: changed.state });
+          if (op === 'notFound') return { kind: 'notFound' };
+          if (op !== null) ops.push(op);
+        }
         if (changed.iterationPath !== undefined)
           ops.push({ op: 'add', path: '/fields/System.IterationPath', value: changed.iterationPath });
         // 説明と完了条件は HTML のまま書く(ADR-0018)
@@ -449,7 +538,7 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         if (changed.acceptanceCriteria !== undefined) {
           ops.push({ op: 'add', path: `/fields/${ACCEPTANCE_CRITERIA}`, value: changed.acceptanceCriteria });
         }
-        return toSaveResult(await writeWorkItem(s, PBI_TYPE, pbi.id, pbi.rev, ops), (item) => Pbi.fromDto(pbiOf(item)));
+        return toSaveResult(await writeWorkItem(s, process.pbiTypes, pbi.id, pbi.rev, ops), (item) => Pbi.fromDto(pbiOf(process, item)));
       },
       create: notYet,
       move: notYet,
@@ -466,6 +555,13 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
 
 /** WIQL の文字列。「'」は「''」に重ねる */
 const wiqlString = (value: string) => `'${value.replace(/'/g, "''")}'`;
+
+/** 種類の条件。名前は DevOps から読んだものでも、必ず WIQL の文字列にする */
+const typeCondition = (types: readonly string[]) => `[System.WorkItemType] IN (${types.map(wiqlString).join(', ')})`;
+
+/** 状態で除く条件。そのレベルのどの種類でも、除く分類に入る名前だけを使う(計画 devops-process-config の D6) */
+const stateExclusions = (process: WorkItemProcess, types: readonly string[], categories?: readonly StateCategory[]) =>
+  closedStateNames(process, types, categories).map((name) => `[System.State] <> ${wiqlString(name)}`);
 
 /** DevOps の日付(0 時の UTC の時刻)の、日付の部分。PC の時差でずらさない(計画の D2) */
 function dateOf(value: unknown): string | null {
@@ -512,29 +608,35 @@ function linkedIds(item: WorkItem, rel: string): number[] {
 const PARENT_LINK = 'System.LinkTypes.Hierarchy-Reverse';
 const CHILD_LINK = 'System.LinkTypes.Hierarchy-Forward';
 
+const typeOf = (item: WorkItem) => text(item.fields['System.WorkItemType']);
+const stateNameOf = (item: WorkItem) => text(item.fields['System.State']);
+
 /** 子タスクとして扱う作業項目か。種類がタスクで、取り下げていない(計画 devops-backlog-read の D3) */
-function isLiveTask(item: WorkItem): boolean {
-  return item.fields['System.WorkItemType'] === TASK_TYPE && item.fields['System.State'] !== 'Removed';
+function isLiveTask(process: WorkItemProcess, item: WorkItem): boolean {
+  return process.taskTypes.includes(typeOf(item)) && !isRemoved(process, typeOf(item), stateNameOf(item));
 }
 
-/** 優先順の値の小さい順、同じなら ID の順。値の無いものは最後(計画 devops-backlog-read の D5) */
-function byBacklogPriority(items: readonly WorkItem[]): WorkItem[] {
+/** 完了か取り下げの作業項目か(その種類の分類で) */
+const isClosedItem = (process: WorkItemProcess, item: WorkItem) => isClosed(process, typeOf(item), stateNameOf(item));
+
+/** 優先順の値の小さい順、同じなら ID の順。値の無いものは最後(計画 devops-backlog-read の D5)。優先順のフィールドはプロセスの設定から */
+function byOrder(process: WorkItemProcess, items: readonly WorkItem[]): WorkItem[] {
   const priorityOf = (item: WorkItem) => {
-    const value = item.fields['Microsoft.VSTS.Common.BacklogPriority'];
+    const value = item.fields[process.orderField];
     return typeof value === 'number' ? value : Number.POSITIVE_INFINITY;
   };
   return [...items].sort((a, b) => (priorityOf(a) === priorityOf(b) ? a.id - b.id : priorityOf(a) - priorityOf(b)));
 }
 
-function taskOf(item: WorkItem): TaskDto {
+function taskOf(process: WorkItemProcess, item: WorkItem): TaskDto {
   const f = item.fields;
   return {
     id: item.id,
     rev: item.rev,
     changedAt: text(f['System.ChangedDate']),
     title: text(f['System.Title']),
-    // 継承したプロセスで足した状態は、未着手として扱う(計画の「確かめられていないこと」)
-    state: TASK_STATES[text(f['System.State'])] ?? 'todo',
+    // 状態は名前でなく、その種類の状態の分類で読む(ADR-0020)
+    state: taskStateOf(process, typeOf(item), stateNameOf(item)),
     assignedTo: personOf(f['System.AssignedTo']),
     iterationPath: text(f['System.IterationPath']),
     description: text(f[DESCRIPTION]),
@@ -547,14 +649,14 @@ function taskOf(item: WorkItem): TaskDto {
   };
 }
 
-function pbiOf(item: WorkItem): PbiDto {
+function pbiOf(process: WorkItemProcess, item: WorkItem): PbiDto {
   const f = item.fields;
   return {
     id: item.id,
     rev: item.rev,
     changedAt: text(f['System.ChangedDate']),
     title: text(f['System.Title']),
-    state: PBI_STATES[text(f['System.State'])] ?? 'new',
+    state: pbiStateOf(process, typeOf(item), stateNameOf(item)),
     iterationPath: text(f['System.IterationPath']),
     description: text(f[DESCRIPTION]),
     acceptanceCriteria: text(f[ACCEPTANCE_CRITERIA]),
