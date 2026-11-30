@@ -1,6 +1,8 @@
 import { isGuid } from '../../domain/connection/guid.js';
 import type { ConnectionSettings } from '../../domain/connection/settings.js';
 import { WikiPage } from '../../domain/wiki/wiki-page.js';
+import { Pbi } from '../../domain/work-item/pbi.js';
+import { Task } from '../../domain/work-item/task.js';
 import type { SettingsStore } from '../connection.js';
 import { DataSourceError, type DataSource } from '../data-source.js';
 import type { PbiDto, PbiState, Person, SprintDto, TaskDto, TaskState, TeamCalendarDto, Weekday, WikiPageDto } from '../types.js';
@@ -19,6 +21,8 @@ export interface AdoDataSourceOptions {
 const BATCH_SIZE = 200;
 const TASK_STATES: Record<string, TaskState> = { 'To Do': 'todo', 'In Progress': 'inProgress', Done: 'done', Removed: 'removed' };
 const PBI_STATES: Record<string, PbiState> = { New: 'new', Approved: 'approved', Committed: 'committed', Done: 'done', Removed: 'removed' };
+const TASK_TYPE = 'Task';
+const PBI_TYPE = 'Product Backlog Item';
 const WEEKDAYS: readonly Weekday[] = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const PARENT_FIELDS = [
   'System.WorkItemType',
@@ -36,7 +40,7 @@ type Relation = { rel?: unknown; url?: unknown };
 type WorkItem = { id: number; rev: number; fields: Fields; relations?: Relation[] };
 
 /**
- * DevOps 版(ADR-0008)。スプリント画面に要る読み取りを作った(計画 sprint-board の「DevOps 版の読み取り」)。
+ * DevOps 版(ADR-0008)。スプリント画面に要る読み取り(計画 sprint-board の「DevOps 版の読み取り」)と、タスク詳細とタスク・PBI 1 件の読み取り(計画 devops-task-read)を作った。
  * 作ったメソッドは、契約テスト(tests/contract/)の readers に流す。残りは各ストーリーで足す。
  * - 接続設定は要求のたびに読む。無いか読めなければ notConfigured、プロジェクトかチームが 404 なら targetNotFound を throw する(計画の D9)
  * - URL のパスに入れる値は GUID の形のときだけにし、WIQL の文字列の「'」は重ねる(docs/design/security.md)
@@ -120,6 +124,19 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
     const body = await json<{ content?: unknown }>(res);
     return { path, content: typeof body.content === 'string' ? body.content : '', version };
   };
+
+  /**
+   * 作業項目を 1 件読む。無い・読めない・種類が違うときは null(計画 devops-task-read)。
+   * 1 件の取得の API は、作業項目が無いときもプロジェクトが無いときも 404 を返すので、まとめての取得を 1 件で使う
+   */
+  const one = async (s: ConnectionSettings, id: number, type: string, request: Parameters<typeof batch>[2]) => {
+    if (!Number.isSafeInteger(id) || id <= 0) return null;
+    const [item] = await batch(s, [id], request);
+    return item !== undefined && item.fields['System.WorkItemType'] === type ? item : null;
+  };
+  /** タスクを、親のリンク付きで 1 件読む。取り下げたタスクも返す */
+  const readTask = async (s: ConnectionSettings, id: number) => one(s, id, TASK_TYPE, { $expand: 'Relations' });
+  const readPbi = async (s: ConnectionSettings, id: number) => one(s, id, PBI_TYPE, { fields: PARENT_FIELDS });
 
   return {
     query: {
@@ -227,12 +244,37 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
 
       listBacklog: notYet,
       listChildTasks: notYet,
-      getTask: notYet,
+      getTask: async (id) => {
+        const s = await target();
+        const item = await readTask(s, id);
+        if (item === null) return null;
+        const task = taskOf(item);
+        // 取り下げたタスクは読み取りに返さない(ポートの約束。計画 task-parking)
+        if (task.state === 'removed') return null;
+        const parent = task.parentId === null ? null : await readPbi(s, task.parentId);
+        return { task, parent: parent === null ? null : pbiOf(parent), changedBy: personOf(item.fields['System.ChangedBy']) };
+      },
       listChangedSince: notYet,
       getWikiPage: wikiPage,
     },
-    tasks: { get: notYet, save: notYet, saveAll: notYet, create: notYet },
-    pbis: { get: notYet, save: notYet, create: notYet, move: notYet },
+    tasks: {
+      get: async (id) => {
+        const item = await readTask(await target(), id);
+        return item === null ? null : Task.fromDto(taskOf(item));
+      },
+      save: notYet,
+      saveAll: notYet,
+      create: notYet,
+    },
+    pbis: {
+      get: async (id) => {
+        const item = await readPbi(await target(), id);
+        return item === null ? null : Pbi.fromDto(pbiOf(item));
+      },
+      save: notYet,
+      create: notYet,
+      move: notYet,
+    },
     wikiPages: {
       get: async (path) => {
         const page = await wikiPage(path);
