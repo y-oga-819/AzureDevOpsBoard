@@ -43,7 +43,7 @@ const devOps: { name: string; create: CreateDataSource } = {
     return createAdoDataSource({ settings, organizationBaseUrl: devops.organizationBaseUrl });
   },
 };
-/** スプリント画面に要る読み取り。モック版と DevOps 版の両方に流す */
+/** DevOps 版を作ったメソッド。モック版と DevOps 版の両方に流す */
 const readers = [mock, devOps];
 /** DevOps 版をまだ作っていないメソッド。モック版だけに流す */
 const allMethods = [mock];
@@ -175,6 +175,77 @@ for (const { create } of readers) {
   });
 }
 
+for (const { create } of readers) {
+  describe('タスクと PBI の 1 件の読み取り', () => {
+    it('PORT-CONTRACT-21 タスク 1 件と、その親の PBI を返す', async () => {
+      // why: タスク詳細は、タスクと親 PBI の題名だけを出すので、スプリント全体を読まずに済ませるため(計画 task-assignee)
+      const ds = await create(seed, () => T1);
+      const found = await ds.query.getTask(301);
+      expect({ task: found?.task.id, title: found?.task.title, parent: found?.parent?.id }).toEqual({
+        task: 301,
+        title: 'タスク 301',
+        parent: 201,
+      });
+    });
+
+    it('PORT-CONTRACT-22 親の無いタスクと、親の PBI が無いタスクは、親を null で返す', async () => {
+      // why: チームタスクと、親の PBI が DevOps で消されたタスクも、詳細を開けるようにするため(計画 task-assignee)
+      const ds = await create({ ...seed, tasks: [...seed.tasks, task(307, 999, 'P')] }, () => T1);
+      const 親なし = await ds.query.getTask(304);
+      const 消えた = await ds.query.getTask(307);
+      expect({ 親なし: 親なし?.parent, 消えた: 消えた?.parent, 親の番号: 消えた?.task.parentId }).toEqual({
+        親なし: null,
+        消えた: null,
+        親の番号: 999,
+      });
+    });
+
+    it('PORT-CONTRACT-23 タスクが無ければ null を返す', async () => {
+      // why: DevOps で消されたタスクの詳細を開いたときに、無いと知らせるため
+      const ds = await create(seed, () => T1);
+      expect(await ds.query.getTask(9999)).toBeNull();
+    });
+
+    it('PORT-CONTRACT-26 書く側でタスクを読むと、取り下げたタスクも返し、タスク 1 件の読み取りは取り下げたタスクに null を返す', async () => {
+      // why: 取り下げたタスクは詳細に出さないが、保存の前に取り下げたかを確かめるには書く側で読める必要があるため(計画 task-parking)
+      const 取り下げた = { ...task(308, 201, 'P\\S2'), state: 'removed' as const };
+      const ds = await create({ ...seed, tasks: [...seed.tasks, 取り下げた] }, () => T1);
+      expect({ 書く側: (await ds.tasks.get(308))?.fields.state, 読み取り: await ds.query.getTask(308) }).toEqual({
+        書く側: 'removed',
+        読み取り: null,
+      });
+    });
+
+    it('PORT-CONTRACT-27 書く側でタスクと PBI を読むと、rev と項目を返し、無ければ null を返す', async () => {
+      // why: 保存は読んだときの rev と項目の差分で送り、競合のときは読み直した最新の値と比べるため(ADR-0009)
+      const ds = await create(seed, () => T1);
+      const t301 = await ds.tasks.get(301);
+      const p201 = await ds.pbis.get(201);
+      expect({
+        タスク: { rev: typeof t301?.rev === 'number' && t301.rev > 0, title: t301?.fields.title, parentId: t301?.fields.parentId },
+        PBI: { rev: typeof p201?.rev === 'number' && p201.rev > 0, title: p201?.fields.title, state: p201?.fields.state },
+        無いタスク: await ds.tasks.get(9999),
+        無いPBI: await ds.pbis.get(9999),
+      }).toEqual({
+        タスク: { rev: true, title: 'タスク 301', parentId: 201 },
+        PBI: { rev: true, title: 'PBI 201', state: 'committed' },
+        無いタスク: null,
+        無いPBI: null,
+      });
+    });
+
+    it('PORT-CONTRACT-28 タスクの番号で PBI を、PBI の番号でタスクを読むと、null を返す', async () => {
+      // why: 番号を取り違えたまま集約を作ると、PBI にタスクの項目を保存して壊すため
+      const ds = await create(seed, () => T1);
+      expect({ PBIとして: await ds.pbis.get(301), タスクとして: await ds.tasks.get(201), 詳細: await ds.query.getTask(201) }).toEqual({
+        PBIとして: null,
+        タスクとして: null,
+        詳細: null,
+      });
+    });
+  });
+}
+
 for (const { create } of allMethods) {
   describe('ポートの読み取り', () => {
     it('PORT-CONTRACT-3 バックログは、完了と取り下げを除いた PBI を優先順に、子タスクと一緒に返す', async () => {
@@ -199,36 +270,6 @@ for (const { create } of allMethods) {
         201: [301, 302, outside.id],
         205: [],
       });
-    });
-
-    it('PORT-CONTRACT-21 タスク 1 件と、その親の PBI を返す', async () => {
-      // why: タスク詳細は、タスクと親 PBI の題名だけを出すので、スプリント全体を読まずに済ませるため(計画 task-assignee)
-      const ds = await create(seed, () => T1);
-      const found = await ds.query.getTask(301);
-      expect({ task: found?.task.id, title: found?.task.title, parent: found?.parent?.id }).toEqual({
-        task: 301,
-        title: 'タスク 301',
-        parent: 201,
-      });
-    });
-
-    it('PORT-CONTRACT-22 親の無いタスクと、親の PBI が無いタスクは、親を null で返す', async () => {
-      // why: チームタスクと、親の PBI が DevOps で消されたタスクも、詳細を開けるようにするため(計画 task-assignee)
-      const ds = await create(seed, () => T1);
-      const 親が消えた = await ds.tasks.create({ title: '親が消えたタスク', parentId: 999, iterationPath: 'P' });
-      const 親なし = await ds.query.getTask(304);
-      const 消えた = await ds.query.getTask(親が消えた.id);
-      expect({ 親なし: 親なし?.parent, 消えた: 消えた?.parent, 親の番号: 消えた?.task.parentId }).toEqual({
-        親なし: null,
-        消えた: null,
-        親の番号: 999,
-      });
-    });
-
-    it('PORT-CONTRACT-23 タスクが無ければ null を返す', async () => {
-      // why: DevOps で消されたタスクの詳細を開いたときに、無いと知らせるため
-      const ds = await create(seed, () => T1);
-      expect(await ds.query.getTask(9999)).toBeNull();
     });
 
     it('PORT-CONTRACT-25 保存したタスクを読むと、最後に変えた人として自分を返す', async () => {
