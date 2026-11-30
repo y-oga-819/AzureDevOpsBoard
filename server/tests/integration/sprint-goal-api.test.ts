@@ -10,7 +10,10 @@ import { createMemorySettingsStore, createMockConnection } from '../../src/ports
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed, sprintId } from '../../src/ports/mock/sample-seed.js';
 import { must } from '../support/must.js';
-import { PROJECT, TEAM_A, connectionSeed } from '../support/connection-seed.js';
+import { PROJECT, TEAM_A, connectionSeed, signedIn } from '../support/connection-seed.js';
+import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
+import { FakeAz } from '../support/fake-az.js';
+import { startFakeDevOps } from '../support/fake-devops.js';
 
 const PORT = 4870;
 const TOKEN = 'test-session-token';
@@ -232,5 +235,41 @@ describe('計画のペインでゴールを保存する', () => {
       結果: { kind: 'conflict', latest: '先の人のゴール', both: '後の人のゴール\n先の人のゴール' },
       本文: '## ゴール\n先の人のゴール\n## 先の人の節\n',
     });
+  });
+});
+
+describe('DevOps 版でゴールを保存する', () => {
+  it('SPRINT-GOAL-API-11 DevOps 版でも、ゴールを保存すると Wiki のスプリントページに保存され、スプリント画面のゴールにも出る', async () => {
+    // why: ゴールの保存はモック版で作ったので、DevOps 版に切り替えても同じ流れで本物の Wiki に書くことを、API で確かめるため(計画 devops-wiki-save)
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
+    const az = new FakeAz();
+    az.set('ok', [signedIn]);
+    try {
+      const ado = createAdoDataSource({
+        settings: createMemorySettingsStore(チームAの設定),
+        organizationBaseUrl: devops.organizationBaseUrl,
+      });
+      const { 保存する, スプリント画面のゴール } = 準備({ 包む: () => ado });
+      const 更新 = await 保存する(S12, { base: ゴール12, goal: '担当者ごとに絞り込んで顧客デモする' });
+      const 作成 = await 保存する(S13, { base: '', goal: '詳細画面まで見せる' });
+      expect({
+        結果: [更新.body, 作成.body],
+        送った: devops.wikiWrites().map((w) => ({ path: w.path, 版付き: w.ifMatch !== null })),
+        スプリント画面: [await スプリント画面のゴール(S12), await スプリント画面のゴール(S13)],
+      }).toEqual({
+        結果: [
+          { kind: 'saved', goal: '担当者ごとに絞り込んで顧客デモする' },
+          { kind: 'saved', goal: '詳細画面まで見せる' },
+        ],
+        送った: [
+          { path: ページ12, 版付き: true },
+          { path: ページ13, 版付き: false },
+        ],
+        スプリント画面: ['担当者ごとに絞り込んで顧客デモする', '詳細画面まで見せる'],
+      });
+    } finally {
+      await devops.close();
+      az.restore();
+    }
   });
 });
