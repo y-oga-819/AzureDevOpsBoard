@@ -11,7 +11,7 @@ import type { TaskFields } from '../../src/ports/types.js';
 import { FakeAz } from '../support/fake-az.js';
 import type { FakeBoardOptions } from '../support/fake-devops-board.js';
 import { startFakeDevOps } from '../support/fake-devops.js';
-import { PROJECT, TEAM_A, connectionSeed, signedIn } from '../support/connection-seed.js';
+import { PROJECT, TEAM_A, TEAM_READ_ONLY, connectionSeed, signedIn } from '../support/connection-seed.js';
 
 /**
  * DevOps 版だけの振る舞い(計画 sprint-board の「DevOps 版の読み取り」の表のうち、契約テストと既存のテストで守られていないもの)。
@@ -549,5 +549,130 @@ describe('DevOps 版は説明・完了条件・メモを DevOps の HTML のま�
     const ds = await setup({ workItemTypes: { 1: 'Bug' } });
     const 読んでいた = Task.fromDto({ ...task(1, 121), rev: 1, changedAt: '2026-11-27T01:00:00.000Z' });
     expect((await ds.tasks.save(読んでいた.rename('題名'))).kind).toBe('notFound');
+  });
+});
+
+describe('DevOps 版は作業項目の種類・状態・並び順をチームのバックログ設定から読む', () => {
+  const 状態の更新 = (patches: { id: number; ops: { path: string; value?: unknown }[] }[]) =>
+    patches.map((p) => ({ id: p.id, state: p.ops.find((op) => op.path === '/fields/System.State')?.value ?? null }));
+
+  it('DEVOPS-DATA-SOURCE-60 状態を変える保存は、そのチームのプロセスの状態の名前を送る(Scrum のタスクの進行中は In Progress、Agile のタスクの進行中は Active、Agile の PBI の完了は Closed)', async () => {
+    // why: 本番(Agile)と試用環境(Scrum)で、状態の名前を固定せずに、そのプロセスの状態の一覧から選んで書くため(ADR-0020)
+    const 送った = async (process: 'scrum' | 'agile') => {
+      const { ds, devops } = await setupWithFake({ process });
+      await ds.tasks.save(must(await ds.tasks.get(1)).changeState('inProgress'));
+      await ds.pbis.save(must(await ds.pbis.get(121)).applyComputed({ state: 'done', iterationPath: S12 }));
+      return 状態の更新(devops.workItemPatches());
+    };
+    expect({ Scrum: await 送った('scrum'), Agile: await 送った('agile') }).toEqual({
+      Scrum: [
+        { id: 1, state: 'In Progress' },
+        { id: 121, state: 'Done' },
+      ],
+      Agile: [
+        { id: 1, state: 'Active' },
+        { id: 121, state: 'Closed' },
+      ],
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-61 プロセスの設定は接続設定ごとに 1 回だけ読み、接続設定を変えると読み直す', async () => {
+    // why: プロセスの設定はほとんど変わらないので、30 秒ごとの取り込みのたびに読んで DevOps の混み具合の制限に近づかないため(計画 devops-process-config の D3)
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: data() } });
+    const az = new FakeAz();
+    az.set('ok', [signedIn]);
+    cleanups.push(
+      () => devops.close(),
+      () => az.restore(),
+    );
+    const settings = createMemorySettingsStore(settingsOf());
+    const ds = createAdoDataSource({ settings, organizationBaseUrl: devops.organizationBaseUrl });
+    const 設定を読んだ回数 = () => devops.requests().filter((p) => p.endsWith('/backlogconfiguration')).length;
+    await Promise.all([ds.query.listBacklog(), ds.query.listSprintWorkItems(S12)]);
+    await ds.query.getTask(1);
+    const 同じ接続設定 = 設定を読んだ回数();
+    await settings.save({ ...settingsOf(), pollIntervalSeconds: 60 });
+    await ds.query.getTask(1);
+    const 間隔だけ変えた = 設定を読んだ回数();
+    await settings.save(settingsOf(TEAM_READ_ONLY));
+    await ds.query.listBacklog();
+    expect({ 同じ接続設定, 間隔だけ変えた, チームを変えた: 設定を読んだ回数() }).toEqual({
+      同じ接続設定: 1,
+      間隔だけ変えた: 1,
+      チームを変えた: 2,
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-62 プロセスの設定を読めなければ、作業項目を問い合わせずに、届かないときと同じ失敗(unavailable)にし、スプリントの一覧は読め、次の要求で設定を読み直す', async () => {
+    // why: 状態の一覧を返さない DevOps(確かめていない前提)で、何も出ない画面を正常に見せず、直ったら起動し直さずに読めるようにするため(計画 devops-process-config の D2、D3)
+    const { ds, devops } = await setupWithFake();
+    devops.respond('_apis/wit/workitemtypes', { status: 200, body: JSON.stringify({ count: 1, value: [{ name: 'Task' }] }) });
+    const 失敗 = await failureOf(ds.query.listBacklog());
+    const WIQL = devops.requests().some((p) => p.endsWith('/wiql'));
+    const スプリント = (await ds.query.listSprints()).sprints.map((s) => s.name);
+    devops.clearResponses();
+    const 直った後 = (await ds.query.listBacklog()).pbis.map((p) => p.id);
+    expect({ 失敗, WIQL, スプリント, 直った後 }).toEqual({
+      失敗: 'unavailable',
+      WIQL: false,
+      スプリント: ['スプリント 12'],
+      直った後: [121],
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-63 PBI を未着手に書き戻すとき、今の状態が新規と同じ分類なら状態を送らない', async () => {
+    // why: 未着手と新規は DevOps では同じ分類(Proposed)なので、人が付けた New や Approved をアプリが書き換えないため(ADR-0020)
+    const { ds, devops } = await setupWithFake({ data: data({ pbis: [{ ...pbi(121), state: 'new' }] }) });
+    const 読んだ = must(await ds.pbis.get(121));
+    const result = await ds.pbis.save(読んだ.applyComputed({ state: 'approved', iterationPath: 'スクラムアプリ' }));
+    expect({ 読んだ状態: 読んだ.fields.state, 送った: 状態の更新(devops.workItemPatches()), kind: result.kind }).toEqual({
+      読んだ状態: 'new',
+      送った: [{ id: 121, state: null }],
+      kind: 'saved',
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-64 人が Resolved にした Story は進行中として読み、進行中を書き戻しても状態を送らない', async () => {
+    // why: 人が DevOps で付けた Resolved を、アプリが Active に戻さないため(ADR-0020)
+    const { ds, devops } = await setupWithFake({ process: 'agile', stateNames: { 121: 'Resolved' } });
+    const 読んだ = must(await ds.pbis.get(121));
+    await ds.pbis.save(読んだ.applyComputed({ state: 'committed', iterationPath: S12 }).rename('題名を変えた'));
+    expect({ 読んだ状態: 読んだ.fields.state, 送った: 状態の更新(devops.workItemPatches()) }).toEqual({
+      読んだ状態: 'committed',
+      送った: [{ id: 121, state: null }],
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-65 書きたい分類の状態が無い種類のタスクの状態を変えると、DevOps に送らずに、届かないときと同じ失敗(unavailable)にする', async () => {
+    // why: 取り下げの無い種類で、別の分類の状態を書いて間違った状態にしないため(ADR-0020 の「結果」)
+    const { ds, devops } = await setupWithFake({ process: 'agile' });
+    devops.respond('_apis/wit/workitemtypes', {
+      status: 200,
+      body: JSON.stringify({
+        count: 2,
+        value: [
+          {
+            name: 'User Story',
+            states: [
+              { name: 'New', category: 'Proposed' },
+              { name: 'Active', category: 'InProgress' },
+              { name: 'Closed', category: 'Completed' },
+              { name: 'Removed', category: 'Removed' },
+            ],
+          },
+          // 取り下げの状態が無いタスク
+          {
+            name: 'Task',
+            states: [
+              { name: 'New', category: 'Proposed' },
+              { name: 'Active', category: 'InProgress' },
+              { name: 'Closed', category: 'Completed' },
+            ],
+          },
+        ],
+      }),
+    });
+    const result = await failureOf(ds.tasks.save(must(await ds.tasks.get(1)).remove()));
+    expect({ result, 送った: devops.workItemPatches().length }).toEqual({ result: 'unavailable', 送った: 0 });
   });
 });

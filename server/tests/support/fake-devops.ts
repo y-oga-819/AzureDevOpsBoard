@@ -37,6 +37,8 @@ export interface FakeDevOps {
   organizationBaseUrl: (organization: string) => string;
   /** パスに pathIncludes を含む要求に、決めた応答を返す(失敗を起こすため) */
   respond(pathIncludes: string, response: FakeResponse): void;
+  /** respond で決めた応答を全部取り消す */
+  clearResponses(): void;
   /** 実際に作られた作業項目の数 */
   createdWorkItems(): number;
   /** 受け取った要求のパス(届いた順) */
@@ -216,6 +218,7 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
   return {
     organizationBaseUrl: (organization) => `http://127.0.0.1:${port}/${encodeURIComponent(organization)}`,
     respond: (pathIncludes, response) => overrides.push({ pathIncludes, response }),
+    clearResponses: () => overrides.splice(0),
     createdWorkItems: () => created,
     requests: () => [...received],
     workItemPatches: () => board?.patches() ?? [],
