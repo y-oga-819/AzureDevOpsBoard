@@ -3,7 +3,10 @@ import type { ConnectionSettings } from '../../src/domain/connection/settings.js
 import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
 import { DataSourceError } from '../../src/ports/data-source.js';
 import { createMemorySettingsStore } from '../../src/ports/mock/mock-connection.js';
+import type { ConnectionSeed } from '../../src/ports/connection.js';
 import type { DataSourceSeed } from '../../src/ports/seed.js';
+import { Task } from '../../src/domain/work-item/task.js';
+import { must } from '../support/must.js';
 import type { TaskFields } from '../../src/ports/types.js';
 import { FakeAz } from '../support/fake-az.js';
 import type { FakeBoardOptions } from '../support/fake-devops-board.js';
@@ -61,10 +64,18 @@ const data = (change: Partial<DataSourceSeed> = {}): DataSourceSeed => ({
 
 async function setup(
   board: Partial<FakeBoardOptions> & { data?: DataSourceSeed } = {},
-  options: { settings?: ConnectionSettings | null; pageSize?: number } = {},
+  options: { settings?: ConnectionSettings | null; pageSize?: number; connection?: ConnectionSeed } = {},
+) {
+  return (await setupWithFake(board, options)).ds;
+}
+
+/** DevOps 版と、偽の DevOps サーバー(受け取った更新を見るため)を作る */
+async function setupWithFake(
+  board: Partial<FakeBoardOptions> & { data?: DataSourceSeed } = {},
+  options: { settings?: ConnectionSettings | null; pageSize?: number; connection?: ConnectionSeed } = {},
 ) {
   const devops = await startFakeDevOps({
-    seed: connectionSeed(),
+    seed: options.connection ?? connectionSeed(),
     ...(options.pageSize === undefined ? {} : { pageSize: options.pageSize }),
     board: { teamId: TEAM_A.id, data: data(), ...board },
   });
@@ -75,7 +86,7 @@ async function setup(
     () => az.restore(),
   );
   const settings = createMemorySettingsStore(options.settings === undefined ? settingsOf() : options.settings);
-  return createAdoDataSource({ settings, organizationBaseUrl: devops.organizationBaseUrl });
+  return { ds: createAdoDataSource({ settings, organizationBaseUrl: devops.organizationBaseUrl }), devops };
 }
 
 const failureOf = async (promise: Promise<unknown>) => {
@@ -401,5 +412,155 @@ describe('DevOps 版は変わった作業項目を読む', () => {
       changed: { tasks: [], pbis: [] },
       WIQL: false,
     });
+  });
+});
+
+describe('DevOps 版はタスクと PBI の変えた項目だけを rev 付きで保存する', () => {
+  it('DEVOPS-DATA-SOURCE-33 保存は、読んだ rev の確かめと、変えた項目だけを DevOps に送る', async () => {
+    // why: 自分が変えていない項目を送ると、DevOps の画面や AI の変更を上書きするため(ADR-0009)
+    const { ds, devops } = await setupWithFake();
+    await ds.tasks.save(
+      must(await ds.tasks.get(1))
+        .changeState('inProgress')
+        .rename('新しい題名'),
+    );
+    await ds.pbis.save(must(await ds.pbis.get(121)).applyComputed({ state: 'done', iterationPath: S12 }));
+    expect(devops.workItemPatches()).toEqual([
+      {
+        id: 1,
+        ops: [
+          { op: 'test', path: '/rev', value: 1 },
+          { op: 'add', path: '/fields/System.Title', value: '新しい題名' },
+          { op: 'add', path: '/fields/System.State', value: 'In Progress' },
+        ],
+      },
+      {
+        id: 121,
+        ops: [
+          { op: 'test', path: '/rev', value: 1 },
+          { op: 'add', path: '/fields/System.State', value: 'Done' },
+        ],
+      },
+    ]);
+  });
+
+  it.each([{ status: 400 }, { status: 409 }, { status: 412 }])(
+    'DEVOPS-DATA-SOURCE-34 rev が合わないときの応答が 400・409・412 のどれでも、競合として最新の値を返す',
+    async ({ status }) => {
+      // why: rev が合わないときの本物の状態コードは確かめられていないので、どれでも読み直した rev で競合を決めるため(計画 devops-work-item-save の D1)
+      const ds = await setup({ revMismatchStatus: status });
+      const 先 = must(await ds.tasks.get(1));
+      const 後 = must(await ds.tasks.get(1));
+      await ds.tasks.save(先.rename('先に変えた題名'));
+      const result = await ds.tasks.save(後.changeState('done'));
+      expect(
+        result.kind === 'conflict' ? { kind: result.kind, title: result.latest.fields.title, rev: result.latest.rev } : result.kind,
+      ).toEqual({
+        kind: 'conflict',
+        title: '先に変えた題名',
+        rev: 2,
+      });
+    },
+  );
+
+  it('DEVOPS-DATA-SOURCE-35 rev が合っているのに DevOps が保存を受け付けなければ、届かないときと同じ失敗(unavailable)にする', async () => {
+    // why: 継承したプロセスの規則などで断られたのを、競合と取り違えて当て直しを繰り返さないため(計画 devops-work-item-save の Q4)
+    const { ds, devops } = await setupWithFake();
+    devops.respond('_apis/wit/workitems/1', {
+      status: 400,
+      body: JSON.stringify({ message: 'TF401320: Rule Error for field Remaining Work' }),
+    });
+    expect(await failureOf(ds.tasks.save(must(await ds.tasks.get(1)).rename('題名')))).toBe('unavailable');
+  });
+
+  it('DEVOPS-DATA-SOURCE-36 担当を自分にするときは自分のサインインの名前を、外すときは空の文字を書き、自分以外の人を担当にする保存は DevOps に送らずに失敗する', async () => {
+    // why: 表示名では同じ名前の別人が担当になりうるので、サインインの名前で書く。担当は自分にするか外すかだけ(ADR-0011、計画 devops-work-item-save の D3)
+    const dev2 = { id: 'dev2', displayName: 'dev2' };
+    const { ds, devops } = await setupWithFake({ data: data({ members: [dev1, dev2] }) });
+    const me = await ds.query.whoAmI();
+    await ds.tasks.save(must(await ds.tasks.get(1)).assignToMe(me));
+    await ds.tasks.save(must(await ds.tasks.get(1)).unassign());
+    const 他の人 = await ds.tasks.save(must(await ds.tasks.get(1)).assignToMe(dev2)).then(
+      () => '保存した',
+      () => '失敗した',
+    );
+    const assigned = devops.workItemPatches().map((p) => p.ops.find((op) => op.path === '/fields/System.AssignedTo')?.value);
+    expect({ assigned, 他の人 }).toEqual({ assigned: ['dev1@contoso.com', ''], 他の人: '失敗した' });
+  });
+
+  it.each([
+    { 場合: '400 の TF237111', status: 400 },
+    { 場合: '403', status: 403 },
+  ])('DEVOPS-DATA-SOURCE-37 書き込みの権限が無ければ、400 の TF237111 でも 403 でも、権限が無いとして失敗する', async ({ status }) => {
+    // why: PIM の writer が切れた人に、競合や「届きません」ではなく権限が無いことを知らせるため(#25)
+    const connection = connectionSeed({ permissions: [{ teamId: TEAM_A.id, read: true, write: status !== 400 }] });
+    const { ds, devops } = await setupWithFake({}, { connection });
+    if (status === 403)
+      devops.respond('_apis/wit/workitems/1', { status: 403, body: JSON.stringify({ message: 'TF401019: access denied' }) });
+    expect(await failureOf(ds.tasks.save(must(await ds.tasks.get(1)).rename('題名')))).toBe('forbidden');
+  });
+});
+
+describe('DevOps 版は説明・完了条件・メモを文字にして読み書きする', () => {
+  it('DEVOPS-DATA-SOURCE-38 説明・完了条件・メモの HTML は、文字に直して返す', async () => {
+    // why: DevOps の画面で書いた説明やメモを、タグを見せずに文字で出すため(ADR-0018)
+    const ds = await setup({
+      data: data({
+        tasks: [task(1, 121, { description: '<div>メモ 1</div><div>メモ &amp; 2</div>' })],
+        pbis: [{ ...pbi(121), description: '<div>説明</div>', acceptanceCriteria: '<ul><li>条件 1</li><li>条件 2</li></ul>' }],
+      }),
+    });
+    const found = must(await ds.query.getTask(1));
+    const backlog = await ds.query.listBacklog();
+    expect({
+      メモ: found.task.description,
+      説明: found.parent?.description,
+      完了条件: backlog.pbis[0]?.acceptanceCriteria,
+      書く側: must(await ds.pbis.get(121)).fields.acceptanceCriteria,
+    }).toEqual({ メモ: 'メモ 1\nメモ & 2', 説明: '説明', 完了条件: '- 条件 1\n- 条件 2', 書く側: '- 条件 1\n- 条件 2' });
+  });
+
+  it('DEVOPS-DATA-SOURCE-39 改行のあるメモは、行ごとの HTML にし、特殊な文字を文字参照にして書く', async () => {
+    // why: アプリで書いた改行を DevOps の画面でも改行に見せ、利用者の入力を HTML として解釈させないため(ADR-0018)
+    const { ds, devops } = await setupWithFake();
+    await ds.tasks.save(must(await ds.tasks.get(1)).editMemo('a & <b>\nc'));
+    expect(devops.workItemPatches()[0]?.ops[1]).toEqual({
+      op: 'add',
+      path: '/fields/System.Description',
+      value: '<div>a &amp; &lt;b&gt;</div><div>c</div>',
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-40 親を付け替える保存は、DevOps に送らずに準備中として失敗する', async () => {
+    // why: 親子のリンクの付け替えはまだ作っていないので、移したように見えて DevOps では移っていない状態を作らないため(#83)
+    const { ds, devops } = await setupWithFake({ data: data({ tasks: [task(1, 121), task(2, null)] }) });
+    const result = await failureOf(ds.tasks.save(must(await ds.tasks.get(2)).attachTo(121)));
+    expect({ result, 送った: devops.workItemPatches().length }).toEqual({ result: 'notImplemented', 送った: 0 });
+  });
+
+  it('DEVOPS-DATA-SOURCE-41 Markdown の形式の説明は変換せずに返し、それを変えた保存は DevOps に送らずに準備中として失敗する', async () => {
+    // why: Markdown の項目に HTML を書くとタグが文字のまま入るかもしれないので、書き方を確かめるまで保存しないため(ADR-0018)
+    const { ds, devops } = await setupWithFake({
+      data: data({ tasks: [task(1, 121, { description: '**太字** と <div>' })] }),
+      markdownFields: { 1: ['System.Description'] },
+    });
+    const 読んだ = must(await ds.tasks.get(1));
+    const 題名だけ = await ds.tasks.save(読んだ.rename('題名'));
+    const メモ = await failureOf(ds.tasks.save(must(await ds.tasks.get(1)).editMemo('書き換え')));
+    expect({ メモ: 読んだ.fields.description, 題名だけ: 題名だけ.kind, メモの保存: メモ, 送った: devops.workItemPatches().length }).toEqual(
+      {
+        メモ: '**太字** と <div>',
+        題名だけ: 'saved',
+        メモの保存: 'notImplemented',
+        送った: 1,
+      },
+    );
+  });
+
+  it('DEVOPS-DATA-SOURCE-42 保存しようとした作業項目の種類がタスクでなくなっていたら、見つからないを返す', async () => {
+    // why: DevOps の画面で種類を変えられた作業項目を、タスクとして書き換えないため(計画 devops-work-item-save の「保存の結果」の表)
+    const ds = await setup({ workItemTypes: { 1: 'Bug' } });
+    const 読んでいた = Task.fromDto({ ...task(1, 121), rev: 1, changedAt: '2026-11-27T01:00:00.000Z' });
+    expect((await ds.tasks.save(読んでいた.rename('題名'))).kind).toBe('notFound');
   });
 });

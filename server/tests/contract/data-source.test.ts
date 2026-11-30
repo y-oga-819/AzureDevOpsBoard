@@ -35,7 +35,7 @@ const devOps: { name: string; create: CreateDataSource } = {
     // モック版と同じく、作った時刻を全部の作業項目の変わった時刻にする
     const at = now().toISOString();
     const changedAt = Object.fromEntries([...seed.tasks, ...seed.pbis].map((item) => [item.id, at]));
-    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: seed, changedAt } });
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: seed, changedAt, now } });
     const az = new FakeAz();
     az.set('ok', [signedIn]);
     cleanups.push(
@@ -323,7 +323,7 @@ for (const { create } of readers) {
   });
 }
 
-for (const { create } of allMethods) {
+for (const { create } of readers) {
   describe('ポートの読み取り', () => {
     it('PORT-CONTRACT-25 保存したタスクを読むと、最後に変えた人として自分を返す', async () => {
       // why: タスク詳細の「外部で更新」で、誰が変えたかを出し、自分の変更では知らせないようにするため(計画 external-change-notice)
@@ -343,21 +343,6 @@ for (const { create } of allMethods) {
       const T1より後 = await ds.query.listChangedSince(T1);
       const T2より後 = await ds.query.listChangedSince(T2);
       expect({ T1より後: ids(T1より後.tasks), T2より後: ids(T2より後.tasks) }).toEqual({ T1より後: [301], T2より後: [] });
-    });
-
-    it('PORT-CONTRACT-24 保存した作業項目と作った作業項目は、保存の結果と同じ rev で、変わった作業項目に出る', async () => {
-      // why: 取り込みで自分の変更を見分けるのに、保存の結果の rev と、変わった作業項目に出る rev が同じであることを使うため(計画 external-changes-sync の D2)
-      let now = T1;
-      const ds = await create(seed, () => now);
-      now = T2;
-      const saved = await ds.tasks.save(must(await ds.tasks.get(301)).changeState('inProgress'));
-      const created = await ds.tasks.create({ title: '新しいタスク', parentId: null, iterationPath: 'スクラムアプリ' });
-      const changed = await ds.query.listChangedSince(T1);
-      const revOf = (id: number) => changed.tasks.find((t) => t.id === id)?.rev;
-      expect({ 保存: revOf(301), 作成: revOf(created.id) }).toEqual({
-        保存: saved.kind === 'saved' ? saved.value.rev : null,
-        作成: created.rev,
-      });
     });
   });
 
@@ -398,6 +383,111 @@ for (const { create } of allMethods) {
       expect((await ds.tasks.save(無い.rename('題名'))).kind).toBe('notFound');
     });
 
+    it('PORT-CONTRACT-34 PBI を読んだ rev で保存すると、変えた項目だけが変わり、古い rev で保存すると競合と最新の値を返す', async () => {
+      // why: PBI の詳細の保存と、タスクから計算した状態の書き戻しで、DevOps の画面や AI の変更を黙って上書きしないため(ADR-0009)
+      const ds = await create(seed, () => T1);
+      const 読んだ = must(await ds.pbis.get(205));
+      const 古い = must(await ds.pbis.get(205));
+      const saved = await ds.pbis.save(読んだ.rename('新しい題名').remove());
+      const conflict = await ds.pbis.save(古い.editDescription('古い説明'));
+      const 最新 = must(await ds.pbis.get(205));
+      expect({
+        saved: saved.kind,
+        増えた: 最新.rev > 読んだ.rev,
+        fields: 最新.fields,
+        conflict: conflict.kind === 'conflict' ? conflict.latest.fields.title : conflict.kind,
+      }).toEqual({
+        saved: 'saved',
+        増えた: true,
+        fields: { title: '新しい題名', state: 'removed', iterationPath: 'P', description: '', acceptanceCriteria: '' },
+        conflict: '新しい題名',
+      });
+    });
+
+    it('PORT-CONTRACT-35 担当を自分にして保存すると自分が担当になり、外して保存すると担当がいなくなる', async () => {
+      // why: デイリースクラムで「自分がやる」「手放す」を DevOps の担当に残すため。担当は自分にするか外すかだけ(ADR-0011)
+      const ds = await create(seed, () => T1);
+      const me = await ds.query.whoAmI();
+      const 自分に = await ds.tasks.save(must(await ds.tasks.get(301)).assignToMe(me));
+      const 自分が担当 = must(await ds.tasks.get(301)).fields.assignedTo?.id;
+      const 外す = await ds.tasks.save(must(await ds.tasks.get(301)).unassign());
+      expect({ 自分に: 自分に.kind, 自分が担当, 外す: 外す.kind, 外した後: must(await ds.tasks.get(301)).fields.assignedTo }).toEqual({
+        自分に: 'saved',
+        自分が担当: me.id,
+        外す: 'saved',
+        外した後: null,
+      });
+    });
+
+    it('PORT-CONTRACT-36 タスクのタイトル・状態・スプリント・改行のあるメモと、取り下げを保存すると、読み直したときに同じ値を返す', async () => {
+      // why: 保存した値を読み直して同じに見えないと、次の保存の 3 者比較で自分の変更を他の人の変更と取り違えるため(計画 devops-work-item-save の D2)
+      const ds = await create(seed, () => T1);
+      const メモ = '1行目\n\n<3行目> & "4行目"\n  字下げ';
+      const 変えた = must(await ds.tasks.get(301))
+        .rename('新しい題名')
+        .changeState('inProgress')
+        .moveToIteration('P\\S1')
+        .editMemo(メモ);
+      await ds.tasks.save(変えた);
+      await ds.tasks.save(must(await ds.tasks.get(304)).remove());
+      const t301 = must(await ds.tasks.get(301)).fields;
+      expect({
+        title: t301.title,
+        state: t301.state,
+        iterationPath: t301.iterationPath,
+        description: t301.description,
+        取り下げ: must(await ds.tasks.get(304)).fields.state,
+      }).toEqual({ title: '新しい題名', state: 'inProgress', iterationPath: 'P\\S1', description: メモ, 取り下げ: 'removed' });
+    });
+
+    it('PORT-CONTRACT-37 保存したタスクは、保存の結果と同じ rev で、変わった作業項目に出る', async () => {
+      // why: 取り込みで自分の変更を見分けるのに、保存の結果の rev と、変わった作業項目に出る rev が同じであることを使うため(計画 external-changes-sync の D2)
+      let now = T1;
+      const ds = await create(seed, () => now);
+      now = T2;
+      const saved = await ds.tasks.save(must(await ds.tasks.get(301)).changeState('inProgress'));
+      const changed = await ds.query.listChangedSince(T1);
+      expect(changed.tasks.find((t) => t.id === 301)?.rev).toBe(saved.kind === 'saved' ? saved.value.rev : null);
+    });
+
+    it('PORT-CONTRACT-38 PBI の改行のある説明と完了条件、状態とスプリントを保存すると、読み直したときに同じ値を返す', async () => {
+      // why: PBI の詳細で書いた説明と完了条件を、読み直しても同じ文字で見せ、3 者比較で取り違えないため(ADR-0018)
+      const ds = await create(seed, () => T1);
+      const 変えた = must(await ds.pbis.get(204))
+        .editDescription('説明の1行目\n説明の2行目')
+        .editAcceptanceCriteria('- 条件 1\n- 条件 2 & <注意>')
+        .applyComputed({ state: 'approved', iterationPath: 'P\\S2' });
+      await ds.pbis.save(変えた);
+      expect(must(await ds.pbis.get(204)).fields).toEqual({
+        title: 'PBI 204',
+        state: 'approved',
+        iterationPath: 'P\\S2',
+        description: '説明の1行目\n説明の2行目',
+        acceptanceCriteria: '- 条件 1\n- 条件 2 & <注意>',
+      });
+    });
+  });
+}
+
+for (const { create } of allMethods) {
+  describe('ポートの読み取り', () => {
+    it('PORT-CONTRACT-24 保存した作業項目と作った作業項目は、保存の結果と同じ rev で、変わった作業項目に出る', async () => {
+      // why: 取り込みで自分の変更を見分けるのに、保存の結果の rev と、変わった作業項目に出る rev が同じであることを使うため(計画 external-changes-sync の D2)
+      let now = T1;
+      const ds = await create(seed, () => now);
+      now = T2;
+      const saved = await ds.tasks.save(must(await ds.tasks.get(301)).changeState('inProgress'));
+      const created = await ds.tasks.create({ title: '新しいタスク', parentId: null, iterationPath: 'スクラムアプリ' });
+      const changed = await ds.query.listChangedSince(T1);
+      const revOf = (id: number) => changed.tasks.find((t) => t.id === id)?.rev;
+      expect({ 保存: revOf(301), 作成: revOf(created.id) }).toEqual({
+        保存: saved.kind === 'saved' ? saved.value.rev : null,
+        作成: created.rev,
+      });
+    });
+  });
+
+  describe('ポートの書き込み', () => {
     it('PORT-CONTRACT-10 まとめて保存すると 1 件ずつ結果を返し、競合しなかった分は反映される', async () => {
       // why: $batch は 1 つのトランザクションにならないので、失敗した分だけ画面を戻すため(ADR-0009)
       const ds = await create(seed, () => T1);
