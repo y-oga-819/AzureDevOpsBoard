@@ -42,22 +42,23 @@ export function sampleSeed(today: string): DataSourceSeed {
     teamDaysOff: [],
     // Epic → Feature → PBI の階層(ADR-0020)。線表の画面イメージ(#103)を参考にした 1 組。配列の順番がバックログの順番(計画 epic-feature-read)
     epics: [
-      { id: 100, title: '案件管理アプリ', state: 'inProgress' },
       { id: 90, title: '申請フォーム', state: 'done' },
+      { id: 100, title: '案件管理アプリ', state: 'inProgress' },
       // 別のチームの Epic。依存の先の Feature(#305)の親として読む
-      { id: 300, title: '共通基盤', state: 'inProgress' },
+      { id: 300, title: '共通基盤', state: 'inProgress', inTeamScope: false },
     ],
     features: [
       { id: 110, title: 'ログイン', state: 'inProgress', epicId: 100, predecessorIds: [] },
       { id: 114, title: '案件データの取り込み', state: 'new', epicId: 100, predecessorIds: [] },
-      { id: 111, title: '案件一覧', state: 'inProgress', epicId: 100, predecessorIds: [110, 114] },
+      // Story(#122)は進行中だが、Feature の状態は人が付けるので新規のまま
+      { id: 111, title: '案件一覧', state: 'new', epicId: 100, predecessorIds: [110, 114] },
       { id: 113, title: '監査', state: 'new', epicId: 100, predecessorIds: [110, 305] },
       { id: 112, title: '案件詳細', state: 'new', epicId: 100, predecessorIds: [111] },
       { id: 108, title: '通知', state: 'new', epicId: 100, predecessorIds: [111] },
       { id: 106, title: '帳票の出力', state: 'removed', epicId: 100, predecessorIds: [] },
       { id: 109, title: '開発環境', state: 'done', epicId: 100, predecessorIds: [] },
       { id: 91, title: '申請の入力', state: 'done', epicId: 90, predecessorIds: [] },
-      { id: 305, title: '監査ログの保存先を用意する', state: 'new', epicId: 300, predecessorIds: [] },
+      { id: 305, title: '監査ログの保存先を用意する', state: 'new', epicId: 300, predecessorIds: [], inTeamScope: false },
     ],
     // 配列の順番がバックログの順番。#123 は Feature の無い PBI
     pbis: [
