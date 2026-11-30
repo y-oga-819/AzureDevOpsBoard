@@ -31,8 +31,11 @@ const mock: { name: string; create: CreateDataSource } = {
 };
 const devOps: { name: string; create: CreateDataSource } = {
   name: 'DevOps 版',
-  create: async (seed) => {
-    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: seed } });
+  create: async (seed, now) => {
+    // モック版と同じく、作った時刻を全部の作業項目の変わった時刻にする
+    const at = now().toISOString();
+    const changedAt = Object.fromEntries([...seed.tasks, ...seed.pbis].map((item) => [item.id, at]));
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: seed, changedAt } });
     const az = new FakeAz();
     az.set('ok', [signedIn]);
     cleanups.push(
@@ -206,6 +209,26 @@ for (const { create } of readers) {
         backlog: [402, 401, 403],
         children: [402, 401, 403],
       });
+    });
+
+    it('PORT-CONTRACT-32 変わった作業項目は、変わった時刻ちょうどを指定すると返さず、その 1 ミリ秒前を指定するとタスクと PBI を返す', async () => {
+      // why: 取り込みは起点の 1 ミリ秒前より後を問い合わせ、起点の時刻ちょうどの変更を取りこぼさないことに頼るため(計画 external-changes-sync の D4、devops-changed-since の D2)
+      const 一件ずつ = { ...seed, pbis: [pbi(201, 'committed', 'P\\S2')], tasks: [task(301, 201, 'P\\S2')] };
+      const ds = await create(一件ずつ, () => T1);
+      const ちょうど = await ds.query.listChangedSince(T1);
+      const 前 = await ds.query.listChangedSince(new Date(T1.getTime() - 1));
+      expect({
+        ちょうど: { tasks: ids(ちょうど.tasks), pbis: ids(ちょうど.pbis) },
+        前: { tasks: ids(前.tasks), pbis: ids(前.pbis) },
+      }).toEqual({ ちょうど: { tasks: [], pbis: [] }, 前: { tasks: [301], pbis: [201] } });
+    });
+
+    it('PORT-CONTRACT-33 取り下げたタスクも、変わった作業項目に返す', async () => {
+      // why: 他の人がタスクを取り下げたら、画面から消すために読み直す必要があるため(計画 devops-changed-since の D4)
+      const 取り下げ = { ...seed, pbis: [], tasks: [{ ...task(307, null, 'P'), state: 'removed' as const }] };
+      const ds = await create(取り下げ, () => T1);
+      const changed = await ds.query.listChangedSince(new Date(T1.getTime() - 1));
+      expect(changed.tasks.map((t) => [t.id, t.state])).toEqual([[307, 'removed']]);
     });
   });
 
