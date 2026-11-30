@@ -4,7 +4,7 @@ import { WikiPage } from '../../domain/wiki/wiki-page.js';
 import { Pbi } from '../../domain/work-item/pbi.js';
 import { Task } from '../../domain/work-item/task.js';
 import type { SettingsStore } from '../connection.js';
-import { DataSourceError, type DataSource } from '../data-source.js';
+import { DataSourceError, type DataSource, type SaveResult } from '../data-source.js';
 import type { PbiDto, PbiState, Person, SprintDto, TaskDto, TaskState, TeamCalendarDto, Weekday, WikiPageDto } from '../types.js';
 import { API_VERSION, PAGE_SIZE, createAdoClient, describeCall } from './ado-client.js';
 
@@ -21,6 +21,17 @@ export interface AdoDataSourceOptions {
 const BATCH_SIZE = 200;
 const TASK_STATES: Record<string, TaskState> = { 'To Do': 'todo', 'In Progress': 'inProgress', Done: 'done', Removed: 'removed' };
 const PBI_STATES: Record<string, PbiState> = { New: 'new', Approved: 'approved', Committed: 'committed', Done: 'done', Removed: 'removed' };
+/** 状態を書くときの DevOps の名前 */
+const TASK_STATE_NAMES: Record<TaskState, string> = { todo: 'To Do', inProgress: 'In Progress', done: 'Done', removed: 'Removed' };
+const PBI_STATE_NAMES: Record<PbiState, string> = {
+  new: 'New',
+  approved: 'Approved',
+  committed: 'Committed',
+  done: 'Done',
+  removed: 'Removed',
+};
+const DESCRIPTION = 'System.Description';
+const ACCEPTANCE_CRITERIA = 'Microsoft.VSTS.Common.AcceptanceCriteria';
 const TASK_TYPE = 'Task';
 const PBI_TYPE = 'Product Backlog Item';
 const WEEKDAYS: readonly Weekday[] = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -38,6 +49,10 @@ const PARENT_FIELDS = [
 type Fields = Record<string, unknown>;
 type Relation = { rel?: unknown; url?: unknown };
 type WorkItem = { id: number; rev: number; fields: Fields; relations?: Relation[] };
+/** 作業項目の更新の JSON Patch の 1 つの操作 */
+type PatchOp = { op: 'add'; path: string; value: string };
+/** 作業項目の更新の結果。集約にする前の形 */
+type WriteResult = { kind: 'saved'; item: WorkItem } | { kind: 'conflict'; item: WorkItem } | { kind: 'notFound' };
 
 /**
  * DevOps 版(ADR-0008)。スプリント画面に要る読み取り(計画 sprint-board の「DevOps 版の読み取り」)、バックログ画面の読み取り(計画 devops-backlog-read)、
@@ -163,20 +178,74 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
   const readTask = async (s: ConnectionSettings, id: number) => one(s, id, TASK_TYPE, { $expand: 'Relations' });
   const readPbi = async (s: ConnectionSettings, id: number) => one(s, id, PBI_TYPE, { fields: PARENT_FIELDS });
 
+  /** 自分と、自分のサインインの名前(担当に書く値。計画 devops-work-item-save の D3) */
+  const signedInUser = async (s: ConnectionSettings) => {
+    // connectionData はプレビューの版でしか受け付けない(7.1 だと 400。試用環境で確かめた)
+    const { authenticatedUser } = await get<{ authenticatedUser?: Fields }>(s, `_apis/connectionData?api-version=${API_VERSION}-preview`);
+    const id = authenticatedUser?.id;
+    const name = authenticatedUser?.providerDisplayName;
+    if (typeof id !== 'string') throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません');
+    const account = ((authenticatedUser?.properties ?? {}) as Fields).Account;
+    const accountValue = typeof account === 'object' && account !== null ? (account as Fields).$value : undefined;
+    return {
+      person: { id, displayName: typeof name === 'string' ? name : '' },
+      account: typeof accountValue === 'string' && accountValue !== '' ? accountValue : null,
+    };
+  };
+
+  /**
+   * 作業項目の変えた項目だけを、読んだ rev の確かめを先頭に付けて送る(ADR-0009、計画 devops-work-item-save)。
+   * rev が合わないかは、状態コードでなく読み直した rev で決める(D1)。結果は PATCH の応答から作る(D4)
+   */
+  const writeWorkItem = async (
+    s: ConnectionSettings,
+    type: string,
+    id: number,
+    rev: number,
+    ops: readonly PatchOp[],
+  ): Promise<WriteResult> => {
+    const reread = async (): Promise<WriteResult> => {
+      const latest = await one(s, id, type, { $expand: 'Relations' });
+      if (latest === null) return { kind: 'notFound' };
+      return latest.rev === rev ? { kind: 'saved', item: latest } : { kind: 'conflict', item: latest };
+    };
+    if (!Number.isSafeInteger(id) || id <= 0) return { kind: 'notFound' };
+    if (ops.length === 0) return reread();
+    const path = withVersion(projectApi(s, `wit/workitems/${id}?$expand=Relations`));
+    const res = await call(s.organization, path, {
+      method: 'PATCH',
+      contentType: 'application/json-patch+json',
+      body: JSON.stringify([{ op: 'test', path: '/rev', value: rev }, ...ops]),
+    });
+    if (res.ok) {
+      const item = asWorkItem(await json<unknown>(res));
+      if (item === null)
+        throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません', undefined, describeCall(res.status, path));
+      return { kind: 'saved', item };
+    }
+    // 本文は権限の失敗を見分けるためだけに読み、ログや例外には入れない(docs/design/security.md)
+    const body = await res.text().catch(() => '');
+    if (res.status === 400 && /TF237111|PermissionException/.test(body)) {
+      throw new DataSourceError('forbidden', 'Azure DevOps の権限がありません', undefined, describeCall(res.status, path));
+    }
+    const result = await reread();
+    if (result.kind === 'saved') {
+      // rev は合っているのに断られた(規則に合わない値など)。競合ではないので当て直さない(計画の Q4)
+      throw new DataSourceError('unavailable', 'Azure DevOps が保存を受け付けませんでした', undefined, describeCall(res.status, path));
+    }
+    return result;
+  };
+
+  const toSaveResult = <T>(result: WriteResult, make: (item: WorkItem) => T): SaveResult<T> =>
+    result.kind === 'notFound'
+      ? result
+      : result.kind === 'saved'
+        ? { kind: 'saved', value: make(result.item) }
+        : { kind: 'conflict', latest: make(result.item) };
+
   return {
     query: {
-      whoAmI: async () => {
-        const s = await target();
-        // connectionData はプレビューの版でしか受け付けない(7.1 だと 400。試用環境で確かめた)
-        const { authenticatedUser } = await get<{ authenticatedUser?: Fields }>(
-          s,
-          `_apis/connectionData?api-version=${API_VERSION}-preview`,
-        );
-        const id = authenticatedUser?.id;
-        const name = authenticatedUser?.providerDisplayName;
-        if (typeof id !== 'string') throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません');
-        return { id, displayName: typeof name === 'string' ? name : '' };
-      },
+      whoAmI: async () => (await signedInUser(await target())).person,
 
       listTeamMembers: async () => {
         const s = await target();
@@ -331,7 +400,34 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         const item = await readTask(await target(), id);
         return item === null ? null : Task.fromDto(taskOf(item));
       },
-      save: notYet,
+      save: async (task) => {
+        const changed = task.changedFields();
+        // 親の付け替えは作成と一緒に作る。依存とタグを変える操作は無い(計画の D5)
+        if (changed.parentId !== undefined || changed.predecessorIds !== undefined || changed.tags !== undefined) {
+          throw new DataSourceError('notImplemented', 'タスクの親の付け替えは、DevOps 版ではまだ使えません');
+        }
+        const s = await target();
+        const ops: PatchOp[] = [];
+        if (changed.title !== undefined) ops.push({ op: 'add', path: '/fields/System.Title', value: changed.title });
+        if (changed.state !== undefined) ops.push({ op: 'add', path: '/fields/System.State', value: TASK_STATE_NAMES[changed.state] });
+        if (changed.assignedTo !== undefined) {
+          const person = changed.assignedTo;
+          let value = '';
+          if (person !== null) {
+            // 担当は自分にするか外すかだけ(ADR-0011)。他の人の ID が来たら送らない
+            const me = await signedInUser(s);
+            if (person.id !== me.person.id) throw new Error('担当にできるのは自分だけです');
+            if (me.account === null) throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません');
+            value = me.account;
+          }
+          ops.push({ op: 'add', path: '/fields/System.AssignedTo', value });
+        }
+        if (changed.iterationPath !== undefined)
+          ops.push({ op: 'add', path: '/fields/System.IterationPath', value: changed.iterationPath });
+        // 説明は HTML のまま書く(ADR-0018)
+        if (changed.description !== undefined) ops.push({ op: 'add', path: `/fields/${DESCRIPTION}`, value: changed.description });
+        return toSaveResult(await writeWorkItem(s, TASK_TYPE, task.id, task.rev, ops), (item) => Task.fromDto(taskOf(item)));
+      },
       saveAll: notYet,
       create: notYet,
     },
@@ -340,7 +436,21 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         const item = await readPbi(await target(), id);
         return item === null ? null : Pbi.fromDto(pbiOf(item));
       },
-      save: notYet,
+      save: async (pbi) => {
+        const changed = pbi.changedFields();
+        const s = await target();
+        const ops: PatchOp[] = [];
+        if (changed.title !== undefined) ops.push({ op: 'add', path: '/fields/System.Title', value: changed.title });
+        if (changed.state !== undefined) ops.push({ op: 'add', path: '/fields/System.State', value: PBI_STATE_NAMES[changed.state] });
+        if (changed.iterationPath !== undefined)
+          ops.push({ op: 'add', path: '/fields/System.IterationPath', value: changed.iterationPath });
+        // 説明と完了条件は HTML のまま書く(ADR-0018)
+        if (changed.description !== undefined) ops.push({ op: 'add', path: `/fields/${DESCRIPTION}`, value: changed.description });
+        if (changed.acceptanceCriteria !== undefined) {
+          ops.push({ op: 'add', path: `/fields/${ACCEPTANCE_CRITERIA}`, value: changed.acceptanceCriteria });
+        }
+        return toSaveResult(await writeWorkItem(s, PBI_TYPE, pbi.id, pbi.rev, ops), (item) => Pbi.fromDto(pbiOf(item)));
+      },
       create: notYet,
       move: notYet,
     },
@@ -427,7 +537,7 @@ function taskOf(item: WorkItem): TaskDto {
     state: TASK_STATES[text(f['System.State'])] ?? 'todo',
     assignedTo: personOf(f['System.AssignedTo']),
     iterationPath: text(f['System.IterationPath']),
-    description: text(f['System.Description']),
+    description: text(f[DESCRIPTION]),
     parentId: linkedIds(item, PARENT_LINK)[0] ?? null,
     predecessorIds: linkedIds(item, 'System.LinkTypes.Dependency-Reverse'),
     tags: text(f['System.Tags'])
@@ -446,7 +556,7 @@ function pbiOf(item: WorkItem): PbiDto {
     title: text(f['System.Title']),
     state: PBI_STATES[text(f['System.State'])] ?? 'new',
     iterationPath: text(f['System.IterationPath']),
-    description: text(f['System.Description']),
-    acceptanceCriteria: text(f['Microsoft.VSTS.Common.AcceptanceCriteria']),
+    description: text(f[DESCRIPTION]),
+    acceptanceCriteria: text(f[ACCEPTANCE_CRITERIA]),
   };
 }
