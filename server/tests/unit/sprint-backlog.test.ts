@@ -25,6 +25,7 @@ const タスク = (id: number, parentId: number | null, state: TaskState = 'todo
 const PBI = (id: number): PbiDto => ({
   id,
   rev: 1,
+  featureId: null,
   changedAt: '2026-11-27T00:00:00.000Z',
   title: `PBI ${id}`,
   state: 'committed',

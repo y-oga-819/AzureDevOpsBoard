@@ -54,3 +54,21 @@ describe('モック版は取り下げたタスクを読み取りに返さない'
     });
   });
 });
+
+describe('モック版のサンプルデータの Epic と Feature', () => {
+  it('MOCK-DATA-6 サンプルデータの PBI の親の Feature、Feature の親の Epic と依存の先は、どれもサンプルデータの中にある', () => {
+    // why: 番号の書き間違いで親や依存の先が無いと、線表の画面をモック版で作るときに、画面の不具合とデータの誤りを見分けられないため(計画 epic-feature-read)
+    // サンプルデータ全体の参照を確かめるテストなので、期待値を書き写さず、参照の欠けを集めて空であることを見る(書き写すとサンプルデータと二重になるため)
+    const seed = sampleSeed('2026-11-27');
+    const featureIds = new Set((seed.features ?? []).map((f) => f.id));
+    const epicIds = new Set((seed.epics ?? []).map((e) => e.id));
+    const 無い = [
+      ...seed.pbis.flatMap((p) => (p.featureId == null || featureIds.has(p.featureId) ? [] : [`PBI ${p.id} の親 ${p.featureId}`])),
+      ...(seed.features ?? []).flatMap((f) => [
+        ...(f.epicId === null || epicIds.has(f.epicId) ? [] : [`Feature ${f.id} の親 ${f.epicId}`]),
+        ...f.predecessorIds.filter((id) => !featureIds.has(id)).map((id) => `Feature ${f.id} の依存の先 ${id}`),
+      ]),
+    ];
+    expect({ 無い, Featureがある: featureIds.size > 0 }).toEqual({ 無い: [], Featureがある: true });
+  });
+});
