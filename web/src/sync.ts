@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import { ApiFailure, type Failure } from './api/connection';
 import { fetchSync } from './api/sync';
+import { TIMELINE_QUERY } from './api/timeline';
 import { failureMessage } from './pages/load-failure';
 import { BACKLOG_QUERY } from './pages/BacklogPage';
 import { SPRINT_BOARD_QUERY } from './pages/SprintPage';
@@ -129,15 +130,20 @@ export class SyncController {
     }
   }
 
-  /** スプリント画面、バックログ画面、開いているタスク詳細を読み直す。読み直せなかったら false(画面の中身は前のまま残る) */
+  /**
+   * スプリント画面、バックログ画面、線表、開いているタスク詳細を読み直す。読み直せなかったら false(画面の中身は前のまま残る)。
+   * DevOps 版でまだ使えない画面(準備中)は、読み直せなくても失敗に数えない(計画 feature-timeline の D15)
+   */
   private async reload(): Promise<boolean> {
-    const keys = [SPRINT_BOARD_QUERY, BACKLOG_QUERY, TASK_DETAIL_QUERY];
+    const keys = [SPRINT_BOARD_QUERY, BACKLOG_QUERY, TIMELINE_QUERY, TASK_DETAIL_QUERY];
     await Promise.all(keys.map((queryKey) => this.queryClient.invalidateQueries({ queryKey })));
     return !keys.some((queryKey) =>
       this.queryClient
         .getQueryCache()
         .findAll({ queryKey, type: 'active' })
-        .some((q) => q.state.status === 'error'),
+        .some(
+          (q) => q.state.status === 'error' && !(q.state.error instanceof ApiFailure && q.state.error.failure.kind === 'notImplemented'),
+        ),
     );
   }
 

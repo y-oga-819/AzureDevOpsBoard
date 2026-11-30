@@ -55,7 +55,7 @@ export interface BacklogInput {
 }
 
 /** バッジの文字。名前の末尾の数字、末尾が数字でなければ名前の全部(計画 backlog-list の Q4) */
-const badgeLabel = (name: string) => /(\d+)\s*$/.exec(name)?.[1] ?? name;
+export const badgeLabel = (name: string) => /(\d+)\s*$/.exec(name)?.[1] ?? name;
 
 /** パスの最後の部分(チームのスプリントでない Iteration の表示) */
 const lastSegment = (path: string) => path.split('\\').at(-1) ?? path;
