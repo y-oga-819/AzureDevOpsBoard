@@ -70,5 +70,6 @@ export const sprintBoard = (change: Partial<Extract<SprintBoard, { kind: 'found'
   previous: { id: 's11' },
   next: { id: 's13' },
   isCurrent: true,
+  planNext: { id: 's13', name: 'スプリント 13' },
   ...change,
 });

@@ -301,6 +301,7 @@ describe('PBI を追加する', () => {
       sprints: [],
       tasks: [],
       newTaskSprint: null,
+      toPlan: { tasks: 0, decompose: true },
       description: '',
       acceptanceCriteria: '',
     });

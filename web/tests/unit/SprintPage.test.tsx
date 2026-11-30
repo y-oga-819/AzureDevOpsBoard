@@ -243,7 +243,7 @@ describe('スプリント画面の空の状態', () => {
   /** 今日を含むスプリントが無いときの応答。今日は 2026-11-30(月) */
   const 空 = (reason: NoCurrentSprintReason): Route => ({
     status: 200,
-    body: { kind: 'noCurrentSprint', today: '2026-11-30', reason, previous: null, next: null } satisfies SprintBoard,
+    body: { kind: 'noCurrentSprint', today: '2026-11-30', reason, previous: null, next: null, planNext: null } satisfies SprintBoard,
   });
   const S1 = { name: 'スプリント 1', startDate: '2026-12-01', finishDate: '2026-12-14' };
   const S13 = { name: 'スプリント 13', startDate: '2026-12-15', finishDate: '2026-12-28' };
@@ -379,6 +379,7 @@ describe('スプリント画面で前後のスプリントへ移る', () => {
       reason: { kind: 'between', next: { name: 'スプリント 12', startDate: '2026-11-26', finishDate: '2026-12-09' } },
       previous: { id: 's11' },
       next: { id: 's12' },
+      planNext: { id: 's12', name: 'スプリント 12' },
     };
     開く('/', 指定ごと({ current: 合間, s11: スプリント11 }));
     await screen.findByRole('region', { name: '今日を含むスプリントはありません' });

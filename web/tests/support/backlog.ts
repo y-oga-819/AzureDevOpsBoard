@@ -36,6 +36,8 @@ const row = (
   totalCount: tasks.length,
   sprints,
   tasks,
+  // 計画のペインへ落としたときに入るもの(サーバーが決める): 未完了でスプリント未設定のタスクの件数と、タスクが無ければタスク分解を作る
+  toPlan: { tasks: tasks.filter((x) => x.state !== 'done' && x.sprint === null).length, decompose: tasks.length === 0 },
 });
 
 export const backlogRows = (): BacklogRow[] => [
