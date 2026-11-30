@@ -579,7 +579,7 @@ for (const { create } of allMethods) {
 
 /**
  * Epic → Feature → PBI の階層(ADR-0020)。PBI の親の Feature の番号と、Epic と Feature の一覧。
- * DevOps 版は #99 で作るので、今はモック版だけに流す(計画 epic-feature-read)。
+ * DevOps 版は、inTeamScope が false の Epic と Feature を別のチームのエリアに置き、残りをチームのエリアに置く(計画 devops-epic-feature-read の D6)。
  * 並び順を確かめるため、Epic と Feature は番号の順にしない。
  */
 const 階層: DataSourceSeed = {
@@ -602,7 +602,7 @@ const 階層: DataSourceSeed = {
   ],
 };
 
-for (const { create } of allMethods) {
+for (const { create } of readers) {
   describe('Epic と Feature の読み取り', () => {
     it('PORT-CONTRACT-50 PBI を返す読み取りはどれも、親の Feature の番号を返し、親の無い PBI には null を返す', async () => {
       // why: 線表で Story を Feature ごとに並べ、Epic で Story を絞り込むには、どの画面の読み取りでも PBI の親の Feature が分かる必要があるため(ADR-0020)
