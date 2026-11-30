@@ -5,7 +5,9 @@ import type { PbiState, Person, TaskState } from '../../src/ports/types.js';
  * 偽の DevOps サーバーの、チームの Boards と Wiki の読み取り(テスト用。計画 sprint-board)。
  * DevOps 版が頼る形だけを真似る。本物と違うと分かったら、ここを直してからテストを直す。
  * - スプリントの日付は、日付の 0 時の UTC(`2026-11-25T00:00:00Z`)で返す(推測。計画の「確かめられていないこと」)
- * - WIQL は、DevOps 版が使う条件(作業項目の種類、Iteration Path、状態、エリアパス)だけを解釈する。知らない条件は 400 を返す
+ * - WIQL は、DevOps 版が使う条件(作業項目の種類、Iteration Path、状態、エリアパス、変更時刻)だけを解釈する。知らない条件は 400 を返す
+ *   変更時刻の条件は、`timePrecision=true` が無ければ 400(時刻付きの値を日付の精度で比べられないため)。あっても秒までしか比べない(悪いほうの推測。計画 devops-changed-since の D2)
+ *   作業項目の種類は `IN ('…', '…')` も受け付ける
  *   エリアパスの条件どうしは「または」、ほかの条件は「かつ」として扱う。結果は seed の配列の順(= 優先順)
  * - 作業項目のまとめての取得は 200 件まで。リンク($expand)とフィールドの指定を一緒に送ると 400(推測)
  *   読めない ID があると、`errorPolicy: Omit` なら その位置を null にして返し、指定しなければ全体を 404 にする(推測。計画の D7)
@@ -35,7 +37,12 @@ export interface FakeBoardOptions {
   workItemTypes?: Record<number, string>;
   /** 作業項目ごとの、最後に変えた人(System.ChangedBy) */
   changedBy?: Record<number, Person>;
+  /** 作業項目ごとの変更時刻(System.ChangedDate)。書いていない作業項目は DEFAULT_CHANGED_AT */
+  changedAt?: Record<number, string>;
 }
+
+/** 変更時刻の指定の無い作業項目の変更時刻 */
+export const DEFAULT_CHANGED_AT = '2026-11-27T01:00:00.000Z';
 
 type Handled = { status: number; body?: unknown; headers?: Record<string, string> } | null;
 
@@ -59,12 +66,14 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
   const items = () => {
     const defaultArea = `${projectName}\\${teamName}`;
     const areaOf = (id: number) => options.areaPaths?.[id] ?? defaultArea;
+    const changedAtOf = (id: number) => options.changedAt?.[id] ?? DEFAULT_CHANGED_AT;
     const tasks = data.tasks.map((t, index) => ({
       id: t.id,
       type: options.workItemTypes?.[t.id] ?? 'Task',
       state: removed.has(t.id) ? 'Removed' : TASK_STATES[t.state],
       iterationPath: t.iterationPath,
       areaPath: areaOf(t.id),
+      changedAt: changedAtOf(t.id),
       priority: (index + 1) * 10,
       fields: {
         'System.Title': t.title,
@@ -85,6 +94,7 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
       state: PBI_STATES[p.state],
       iterationPath: p.iterationPath,
       areaPath: areaOf(p.id),
+      changedAt: changedAtOf(p.id),
       priority: (index + 1) * 10,
       fields: {
         'System.Title': p.title,
@@ -101,24 +111,44 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
   const teamAreas = () => options.teamAreas ?? [{ value: `${projectName}\\${teamName}`, includeChildren: true }];
 
   /** DevOps 版が使う条件だけを解釈する。知らない条件があれば null */
-  const runWiql = (query: string): number[] | null => {
-    const condition = /\[([\w.]+)\]\s*(=|<>|UNDER)\s*'((?:[^']|'')*)'/gi;
-    const conditions = [...query.matchAll(condition)].map((m) => ({
-      field: m[1] ?? '',
-      op: (m[2] ?? '').toUpperCase(),
-      value: (m[3] ?? '').replace(/''/g, "'"),
-    }));
+  const runWiql = (query: string, timePrecision: boolean): number[] | null => {
+    const condition = /\[([\w.]+)\]\s*(=|<>|>=|>|UNDER)\s*'((?:[^']|'')*)'/gi;
+    const inList = /\[([\w.]+)\]\s*IN\s*\(((?:\s*'(?:[^']|'')*'\s*,?)+)\)/gi;
+    const unquote = (value: string) => value.replace(/''/g, "'");
+    const conditions = [
+      ...[...query.matchAll(condition)].map((m) => ({
+        field: m[1] ?? '',
+        op: (m[2] ?? '').toUpperCase(),
+        values: [unquote(m[3] ?? '')],
+      })),
+      ...[...query.matchAll(inList)].map((m) => ({
+        field: m[1] ?? '',
+        op: 'IN',
+        values: [...(m[2] ?? '').matchAll(/'((?:[^']|'')*)'/g)].map((v) => unquote(v[1] ?? '')),
+      })),
+    ];
     const leftover = query
+      .replace(inList, '')
       .replace(condition, '')
       .replace(/\[System\.TeamProject\]\s*=\s*@project/gi, '')
       .replace(/SELECT\s+\[System\.Id\]\s+FROM\s+WorkItems\s+WHERE/i, '')
       .replace(/ORDER\s+BY\s+\[[\w.]+\](\s+(ASC|DESC))?(\s*,\s*\[[\w.]+\](\s+(ASC|DESC))?)*/i, '')
       .replace(/\b(AND|OR)\b|[()]/gi, '')
       .trim();
-    const known = new Set(['System.WorkItemType', 'System.IterationPath', 'System.State', 'System.AreaPath']);
+    const known = new Set(['System.WorkItemType', 'System.IterationPath', 'System.State', 'System.AreaPath', 'System.ChangedDate']);
     if (leftover !== '' || conditions.some((c) => !known.has(c.field))) return null;
-    const matches = (value: string, c: { op: string; value: string }) =>
-      c.op === '=' ? value === c.value : c.op === '<>' ? value !== c.value : value === c.value || value.startsWith(`${c.value}\\`);
+    if (conditions.some((c) => c.field === 'System.ChangedDate') && !timePrecision) return null;
+    /** 秒までの時刻(ミリ秒を切り捨てる) */
+    const seconds = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+    const matches = (value: string, c: { op: string; values: string[] }) => {
+      const [first = ''] = c.values;
+      if (c.op === 'IN') return c.values.includes(value);
+      if (c.op === '=') return value === first;
+      if (c.op === '<>') return value !== first;
+      if (c.op === '>=') return seconds(value) >= seconds(first);
+      if (c.op === '>') return seconds(value) > seconds(first);
+      return value === first || value.startsWith(`${first}\\`);
+    };
     const areaConditions = conditions.filter((c) => c.field === 'System.AreaPath');
     const others = conditions.filter((c) => c.field !== 'System.AreaPath');
     const valueOf = (item: ReturnType<typeof items>[number], field: string) =>
@@ -128,7 +158,9 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
           ? item.iterationPath
           : field === 'System.State'
             ? item.state
-            : item.areaPath;
+            : field === 'System.ChangedDate'
+              ? item.changedAt
+              : item.areaPath;
     return items()
       .filter((item) => others.every((c) => matches(valueOf(item, c.field), c)))
       .filter((item) => areaConditions.length === 0 || areaConditions.some((c) => matches(item.areaPath, c)))
@@ -174,7 +206,7 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
       }
       if (teamPath === '_apis/wit/wiql' && method === 'POST') {
         const { query } = JSON.parse(await body()) as { query: string };
-        const ids = runWiql(query);
+        const ids = runWiql(query, url.searchParams.get('timePrecision') === 'true');
         if (ids === null) return { status: 400, body: { message: 'fake: unsupported WIQL' } };
         const top = Number(url.searchParams.get('$top') ?? String(ids.length));
         return { status: 200, body: { workItems: ids.slice(0, top).map((id) => ({ id })) } };
@@ -206,7 +238,7 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
             'System.State': item.state,
             'System.IterationPath': item.iterationPath,
             'System.AreaPath': item.areaPath,
-            'System.ChangedDate': '2026-11-27T01:00:00.000Z',
+            'System.ChangedDate': item.changedAt,
             ...(noPriority.has(item.id) ? {} : { 'Microsoft.VSTS.Common.BacklogPriority': item.priority }),
             ...(changedBy === undefined ? {} : { 'System.ChangedBy': identity(changedBy) }),
             ...item.fields,

@@ -1,15 +1,18 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { ConnectionSettings } from '../../src/domain/connection/settings.js';
 import { createApp } from '../../src/http/app.js';
+import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
 import { DataSourceError, type DataSource } from '../../src/ports/data-source.js';
 import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed } from '../../src/ports/mock/sample-seed.js';
+import { FakeAz } from '../support/fake-az.js';
+import { startFakeDevOps } from '../support/fake-devops.js';
 import { must } from '../support/must.js';
-import { PROJECT, TEAM_A, connectionSeed } from '../support/connection-seed.js';
+import { PROJECT, TEAM_A, connectionSeed, signedIn } from '../support/connection-seed.js';
 
 const PORT = 4870;
 const TOKEN = 'test-session-token';
@@ -18,6 +21,11 @@ const staticRoot = mkdtempSync(join(tmpdir(), 'board-web-'));
 writeFileSync(join(staticRoot, 'index.html'), '<!doctype html><title>バックログ</title>');
 const headers = { host: `127.0.0.1:${PORT}`, cookie: `board_session=${TOKEN}`, 'content-type': 'application/json' };
 const チームAの設定: ConnectionSettings = { organization: 'my-org', project: PROJECT, team: TEAM_A, pollIntervalSeconds: 60 };
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
 
 /**
  * 時計を進められるモック版とアプリ。モック版の保存の変更時刻と、アプリの「今」は同じ時計を使う。
@@ -164,5 +172,43 @@ describe('外の変更を取り込む API', () => {
       },
     }));
     expect(await 取り込む()).toEqual({ status: 429, body: { error: 'throttled', retryAfterSeconds: 90 } });
+  });
+
+  it('EXTERNAL-CHANGES-API-9 DevOps 版でも、起点より後に DevOps で変えられたタスクと PBI を数える', async () => {
+    // why: 取り込みはモック版で作ったので、DevOps 版に切り替えても DevOps の画面や AI で変えた分が数えられることを、API の応答で確かめるため(計画 devops-changed-since)
+    const devops = await startFakeDevOps({
+      seed: connectionSeed(),
+      board: {
+        teamId: TEAM_A.id,
+        data: sampleSeed(TODAY),
+        // ほかの作業項目は 2026-11-27T01:00:00.000Z に変わったことになっている
+        changedAt: { 115: '2026-11-27T01:09:50.123Z', 121: '2026-11-27T01:09:55.000Z' },
+      },
+    });
+    const az = new FakeAz();
+    az.set('ok', [signedIn]);
+    cleanups.push(
+      () => devops.close(),
+      () => az.restore(),
+    );
+    const app = createApp({
+      port: PORT,
+      sessionToken: TOKEN,
+      staticRoot,
+      dataSource: 'ado',
+      data: createAdoDataSource({ settings: createMemorySettingsStore(チームAの設定), organizationBaseUrl: devops.organizationBaseUrl }),
+      connection: createMockConnection(connectionSeed()),
+      settings: createMemorySettingsStore(チームAの設定),
+      today: () => TODAY,
+      now: () => new Date('2026-11-27T01:10:00.000Z'),
+      log: () => {},
+    });
+    const 取り込む = async (cursor?: string) => {
+      const res = await app.request(cursor === undefined ? '/api/sync' : `/api/sync?cursor=${encodeURIComponent(cursor)}`, { headers });
+      return (await res.json()) as { kind: string; cursor: string; changedCount: number | null };
+    };
+    const 開いたとき = await 取り込む();
+    const 次の回 = await 取り込む(開いたとき.cursor);
+    expect({ 開いたとき: 開いたとき.changedCount, 次の回: 次の回.changedCount }).toEqual({ 開いたとき: 2, 次の回: 0 });
   });
 });

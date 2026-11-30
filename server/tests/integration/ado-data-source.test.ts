@@ -358,3 +358,48 @@ describe('DevOps 版はタスク 1 件を読む', () => {
     expect({ 親: found?.parent, 親の番号: found?.task.parentId }).toEqual({ 親: null, 親の番号: 1 });
   });
 });
+
+describe('DevOps 版は変わった作業項目を読む', () => {
+  it('DEVOPS-DATA-SOURCE-30 DevOps が時刻を秒までしか比べなくても、指定した時刻よりミリ秒だけ後に変わった作業項目を取りこぼさず、同じ秒の前のものは返さない', async () => {
+    // why: WIQL がミリ秒まで比べるか確かめられていないので、どちらでも取りこぼさないようにするため(計画 devops-changed-since の D2)
+    const ds = await setup({
+      data: data({ pbis: [pbi(121)], tasks: [task(1, 121), task(2, 121), task(3, 121)] }),
+      changedAt: {
+        121: '2026-11-30T07:00:00.000Z',
+        1: '2026-11-30T07:00:00.100Z',
+        2: '2026-11-30T07:00:00.200Z',
+        3: '2026-11-30T07:00:01.000Z',
+      },
+    });
+    const changed = await ds.query.listChangedSince(new Date('2026-11-30T07:00:00.100Z'));
+    expect({ tasks: changed.tasks.map((t) => t.id).sort(), pbis: changed.pbis.map((p) => p.id) }).toEqual({ tasks: [2, 3], pbis: [] });
+  });
+
+  it('DEVOPS-DATA-SOURCE-31 変わった作業項目は、チームのエリアのタスクと PBI だけを返す', async () => {
+    // why: 別のチームの変更やバグの変更で「取り込みました」を出して読み直さないため(計画 devops-changed-since の D1、D3)
+    const ds = await setup({
+      data: data({ pbis: [pbi(121), pbi(122)], tasks: [task(1, 121), task(2, 121), task(3, 121)] }),
+      areaPaths: { 122: 'スクラムアプリ\\チームB', 2: 'スクラムアプリ\\チームB' },
+      workItemTypes: { 3: 'Bug' },
+    });
+    const changed = await ds.query.listChangedSince(new Date('2026-11-01T00:00:00.000Z'));
+    expect({ tasks: changed.tasks.map((t) => t.id), pbis: changed.pbis.map((p) => p.id) }).toEqual({ tasks: [1], pbis: [121] });
+  });
+
+  it('DEVOPS-DATA-SOURCE-32 チームのエリアが無ければ、作業項目を問い合わせずに空を返す', async () => {
+    // why: チームの範囲が決まらないまま、プロジェクト全体の変更を読まないため(スプリント画面とバックログ画面と同じ線引き)
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: data(), teamAreas: [] } });
+    const az = new FakeAz();
+    az.set('ok', [signedIn]);
+    cleanups.push(
+      () => devops.close(),
+      () => az.restore(),
+    );
+    const ds = createAdoDataSource({ settings: createMemorySettingsStore(settingsOf()), organizationBaseUrl: devops.organizationBaseUrl });
+    const changed = await ds.query.listChangedSince(new Date('2026-11-01T00:00:00.000Z'));
+    expect({ changed, WIQL: devops.requests().some((p) => p.endsWith('/wiql')) }).toEqual({
+      changed: { tasks: [], pbis: [] },
+      WIQL: false,
+    });
+  });
+});
