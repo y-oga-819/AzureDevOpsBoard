@@ -501,34 +501,45 @@ describe('DevOps 版はタスクと PBI の変えた項目だけを rev 付き�
   });
 });
 
-describe('DevOps 版は説明・完了条件・メモを文字にして読み書きする', () => {
-  it('DEVOPS-DATA-SOURCE-38 説明・完了条件・メモの HTML は、文字に直して返す', async () => {
-    // why: DevOps の画面で書いた説明やメモを、タグを見せずに文字で出すため(ADR-0018)
+describe('DevOps 版は説明・完了条件・メモを DevOps の HTML のまま読み書きする', () => {
+  it('DEVOPS-DATA-SOURCE-38 説明・完了条件・メモは、DevOps の HTML を変えずに返す', async () => {
+    // why: 書式(太字やリストなど)を消さないよう、アプリは HTML を直さずに扱うため(ADR-0018)
     const ds = await setup({
       data: data({
         tasks: [task(1, 121, { description: '<div>メモ 1</div><div>メモ &amp; 2</div>' })],
-        pbis: [{ ...pbi(121), description: '<div>説明</div>', acceptanceCriteria: '<ul><li>条件 1</li><li>条件 2</li></ul>' }],
+        pbis: [{ ...pbi(121), description: '<div>説明</div>', acceptanceCriteria: '<ul><li>条件 1</li></ul>' }],
       }),
     });
     const found = must(await ds.query.getTask(1));
-    const backlog = await ds.query.listBacklog();
     expect({
       メモ: found.task.description,
       説明: found.parent?.description,
-      完了条件: backlog.pbis[0]?.acceptanceCriteria,
+      完了条件: (await ds.query.listBacklog()).pbis[0]?.acceptanceCriteria,
       書く側: must(await ds.pbis.get(121)).fields.acceptanceCriteria,
-    }).toEqual({ メモ: 'メモ 1\nメモ & 2', 説明: '説明', 完了条件: '- 条件 1\n- 条件 2', 書く側: '- 条件 1\n- 条件 2' });
+    }).toEqual({
+      メモ: '<div>メモ 1</div><div>メモ &amp; 2</div>',
+      説明: '<div>説明</div>',
+      完了条件: '<ul><li>条件 1</li></ul>',
+      書く側: '<ul><li>条件 1</li></ul>',
+    });
   });
 
-  it('DEVOPS-DATA-SOURCE-39 改行のあるメモは、行ごとの HTML にし、特殊な文字を文字参照にして書く', async () => {
-    // why: アプリで書いた改行を DevOps の画面でも改行に見せ、利用者の入力を HTML として解釈させないため(ADR-0018)
+  it('DEVOPS-DATA-SOURCE-39 説明・完了条件・メモは、画面から受け取った値を変えずに書く', async () => {
+    // why: 利用者が書いた HTML を、アプリが書き換えずにそのまま DevOps に残すため(ADR-0018)
     const { ds, devops } = await setupWithFake();
-    await ds.tasks.save(must(await ds.tasks.get(1)).editMemo('a & <b>\nc'));
-    expect(devops.workItemPatches()[0]?.ops[1]).toEqual({
-      op: 'add',
-      path: '/fields/System.Description',
-      value: '<div>a &amp; &lt;b&gt;</div><div>c</div>',
-    });
+    await ds.tasks.save(must(await ds.tasks.get(1)).editMemo('<div>a &amp; <b>b</b></div>\nc'));
+    await ds.pbis.save(
+      must(await ds.pbis.get(121))
+        .editDescription('<div>説明</div>')
+        .editAcceptanceCriteria('<ul><li>条件</li></ul>'),
+    );
+    expect(devops.workItemPatches().map((p) => p.ops.slice(1))).toEqual([
+      [{ op: 'add', path: '/fields/System.Description', value: '<div>a &amp; <b>b</b></div>\nc' }],
+      [
+        { op: 'add', path: '/fields/System.Description', value: '<div>説明</div>' },
+        { op: 'add', path: '/fields/Microsoft.VSTS.Common.AcceptanceCriteria', value: '<ul><li>条件</li></ul>' },
+      ],
+    ]);
   });
 
   it('DEVOPS-DATA-SOURCE-40 親を付け替える保存は、DevOps に送らずに準備中として失敗する', async () => {
@@ -536,25 +547,6 @@ describe('DevOps 版は説明・完了条件・メモを文字にして読み書
     const { ds, devops } = await setupWithFake({ data: data({ tasks: [task(1, 121), task(2, null)] }) });
     const result = await failureOf(ds.tasks.save(must(await ds.tasks.get(2)).attachTo(121)));
     expect({ result, 送った: devops.workItemPatches().length }).toEqual({ result: 'notImplemented', 送った: 0 });
-  });
-
-  it('DEVOPS-DATA-SOURCE-41 Markdown の形式の説明は変換せずに返し、それを変えた保存は DevOps に送らずに準備中として失敗する', async () => {
-    // why: Markdown の項目に HTML を書くとタグが文字のまま入るかもしれないので、書き方を確かめるまで保存しないため(ADR-0018)
-    const { ds, devops } = await setupWithFake({
-      data: data({ tasks: [task(1, 121, { description: '**太字** と <div>' })] }),
-      markdownFields: { 1: ['System.Description'] },
-    });
-    const 読んだ = must(await ds.tasks.get(1));
-    const 題名だけ = await ds.tasks.save(読んだ.rename('題名'));
-    const メモ = await failureOf(ds.tasks.save(must(await ds.tasks.get(1)).editMemo('書き換え')));
-    expect({ メモ: 読んだ.fields.description, 題名だけ: 題名だけ.kind, メモの保存: メモ, 送った: devops.workItemPatches().length }).toEqual(
-      {
-        メモ: '**太字** と <div>',
-        題名だけ: 'saved',
-        メモの保存: 'notImplemented',
-        送った: 1,
-      },
-    );
   });
 
   it('DEVOPS-DATA-SOURCE-42 保存しようとした作業項目の種類がタスクでなくなっていたら、見つからないを返す', async () => {

@@ -420,7 +420,7 @@ for (const { create } of readers) {
     });
 
     it('PORT-CONTRACT-36 タスクのタイトル・状態・スプリント・改行のあるメモと、取り下げを保存すると、読み直したときに同じ値を返す', async () => {
-      // why: 保存した値を読み直して同じに見えないと、次の保存の 3 者比較で自分の変更を他の人の変更と取り違えるため(計画 devops-work-item-save の D2)
+      // why: 保存した値を読み直して同じに見えないと、次の保存の 3 者比較で自分の変更を他の人の変更と取り違えるため(ADR-0009)
       const ds = await create(seed, () => T1);
       const メモ = '1行目\n\n<3行目> & "4行目"\n  字下げ';
       const 変えた = must(await ds.tasks.get(301))
@@ -451,7 +451,7 @@ for (const { create } of readers) {
     });
 
     it('PORT-CONTRACT-38 PBI の改行のある説明と完了条件、状態とスプリントを保存すると、読み直したときに同じ値を返す', async () => {
-      // why: PBI の詳細で書いた説明と完了条件を、読み直しても同じ文字で見せ、3 者比較で取り違えないため(ADR-0018)
+      // why: PBI の詳細で書いた説明と完了条件を、読み直しても同じ値で見せ、3 者比較で取り違えないため(ADR-0009)
       const ds = await create(seed, () => T1);
       const 変えた = must(await ds.pbis.get(204))
         .editDescription('説明の1行目\n説明の2行目')

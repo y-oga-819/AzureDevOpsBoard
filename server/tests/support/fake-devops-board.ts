@@ -47,8 +47,6 @@ export interface FakeBoardOptions {
   now?: () => Date;
   /** 更新の `test /rev` が合わないときの状態コード。既定は 412 */
   revMismatchStatus?: number;
-  /** 作業項目ごとの、Markdown の形式で保存されている項目(応答の multilineFieldsFormat。形は推測) */
-  markdownFields?: Record<number, readonly string[]>;
 }
 
 /** 偽のサーバーが受け取った作業項目の更新(JSON Patch) */
@@ -205,7 +203,6 @@ export function createFakeBoard(
   /** まとめての取得の 1 件と、更新の応答の形 */
   const workItemJson = (item: Item, request: { $expand?: string; fields?: string[] }) => {
     const by = changedBy.get(item.id);
-    const markdown = options.markdownFields?.[item.id];
     const fields: Record<string, unknown> = {
       'System.WorkItemType': item.type,
       'System.State': item.state,
@@ -224,7 +221,6 @@ export function createFakeBoard(
       rev: revs.get(item.id) ?? 1,
       fields: picked,
       ...(request.$expand?.toLowerCase() === 'relations' ? { relations: item.relations } : {}),
-      ...(markdown === undefined ? {} : { multilineFieldsFormat: Object.fromEntries(markdown.map((f) => [f, 'markdown'])) }),
     };
   };
 
