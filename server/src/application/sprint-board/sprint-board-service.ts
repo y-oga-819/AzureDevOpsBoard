@@ -3,7 +3,7 @@ import { DataSourceError, type DataSource } from '../../ports/data-source.js';
 import type { Person } from '../../ports/types.js';
 import { businessDays, type BusinessDays } from '../../domain/sprint/business-days.js';
 import { sprintBacklog, type CompletedPbi, type PbiLane, type TeamLane } from '../../domain/sprint/sprint-backlog.js';
-import { adjacentSprints, selectSprint, type SprintRef } from '../../domain/sprint/sprint-navigation.js';
+import { adjacentSprints, selectSprint, sprintsAroundToday, type SprintRef } from '../../domain/sprint/sprint-navigation.js';
 import { sprintProgress, type SprintProgress } from '../../domain/sprint/sprint-progress.js';
 import { sprintSituation, type NoCurrentSprintReason } from '../../domain/sprint/sprint-situation.js';
 import { sprintGoal, sprintPagePath } from '../../domain/wiki/sprint-page.js';
@@ -28,13 +28,32 @@ export type SprintBoardView =
       next: SprintRef | null;
       /** 今日のスプリント(currentSprint が選ぶもの)か */
       isCurrent: boolean;
+      planNext: PlanNext;
     }
   /** 今日を含むスプリントが無い。today はサーバーが使った今日(計画 sprint-empty-state の D7) */
-  | { kind: 'noCurrentSprint'; today: string; reason: NoCurrentSprintReason; previous: SprintRef | null; next: SprintRef | null }
+  | {
+      kind: 'noCurrentSprint';
+      today: string;
+      reason: NoCurrentSprintReason;
+      previous: SprintRef | null;
+      next: SprintRef | null;
+      planNext: PlanNext;
+    }
   /** 指定したスプリントが一覧に無いか、正しい期間が無い(計画 sprint-navigation の D5) */
   | { kind: 'sprintNotFound' }
   /** 接続設定がまだ無い。画面は接続設定へ移る(計画の D9) */
   | { kind: 'notConfigured' };
+
+/**
+ * 次に計画するスプリント(計画 plan-entry の D1)。今日より後に始まる最初の日付のあるスプリントで、見ているスプリントによらない。
+ * 無ければ null。画面は「次のスプリントを計画」「スプリント N の計画を始める」の行き先にし、id はバックログ画面へ渡すだけ
+ */
+export type PlanNext = { id: string; name: string } | null;
+
+const planNextOf = (sprints: Parameters<typeof sprintsAroundToday>[0], today: string): PlanNext => {
+  const after = sprintsAroundToday(sprints, today).after;
+  return after === null ? null : { id: after.id, name: after.name };
+};
 
 /** スプリント画面のクエリサービス。ポートの DTO とドメインの純粋関数から、リードモデルを組み立てる */
 export function createSprintBoardService(data: DataSource, settings: SettingsStore) {
@@ -51,7 +70,7 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
           const situation = sprintSituation(sprints, today);
           if (situation.kind === 'none') {
             const around = adjacentSprints(sprints, { kind: 'today', today });
-            return { kind: 'noCurrentSprint', today, reason: situation.reason, ...around };
+            return { kind: 'noCurrentSprint', today, reason: situation.reason, ...around, planNext: planNextOf(sprints, today) };
           }
           selected = { sprint: situation.sprint, isCurrent: true };
         } else {
@@ -79,6 +98,7 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
           ...backlog,
           ...adjacentSprints(sprints, { kind: 'sprint', id: sprint.id }),
           isCurrent,
+          planNext: planNextOf(sprints, today),
         };
       } catch (err) {
         // 読んでいる途中で接続設定が消された(DevOps 版は要求のたびに接続設定を読む)
