@@ -90,7 +90,7 @@ export function createAdoClient(options: AdoClientOptions = {}) {
     }
   };
 
-  /** DevOps を呼ぶ。404 と 400 は呼び出し元が扱うので返す。続けられない失敗は DataSourceError を throw する */
+  /** DevOps を呼ぶ。404・400・409・412 は呼び出し元が扱うので返す。続けられない失敗は DataSourceError を throw する */
   const call = async (organization: string, path: string, init: CallInit = {}) => {
     const token = await getToken(await resourceTenant(organization), false);
     if (token.kind !== 'ok') throw new DataSourceError('unauthorized', 'Azure CLI のトークンを取れません');
@@ -128,7 +128,8 @@ export function createAdoClient(options: AdoClientOptions = {}) {
         describeCall(res.status, path),
       );
     }
-    if (res.ok || res.status === 404 || res.status === 400) return res;
+    // 409 と 412 は作業項目の更新で rev が合わないときに返るかもしれない(確かめていない。計画 devops-work-item-save の D1)
+    if (res.ok || res.status === 404 || res.status === 400 || res.status === 409 || res.status === 412) return res;
     await res.body?.cancel();
     throw new DataSourceError('unavailable', 'Azure DevOps が応答しません', undefined, describeCall(res.status, path));
   };

@@ -282,8 +282,8 @@ describe('PBI の API の失敗', () => {
     });
   });
 
-  it('PBI-EDIT-API-11 DevOps 版では、準備中と返す', async () => {
-    // why: DevOps 版の PBI の書き込みはまだ作っていないので、画面が「準備中」と案内できるようにするため(DevOps 版の書き込みのストーリーで、ゲート 2 で止まって作る)
+  it('PBI-EDIT-API-11 DevOps 版では、PBI の追加は準備中と返し、タイトルの保存と取り下げは DevOps に保存する', async () => {
+    // why: DevOps 版で PBI の項目の保存を作った(計画 devops-work-item-save)。PBI の作成はまだなので、画面が「準備中」と案内できるようにする(#83)
     const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
     const az = new FakeAz();
     az.set('ok', [signedIn]);
@@ -295,15 +295,17 @@ describe('PBI の API の失敗', () => {
       settings: createMemorySettingsStore(チームAの設定),
       organizationBaseUrl: devops.organizationBaseUrl,
     });
-    expect([
-      await 呼ぶ(data, 'POST', '', { title: '新しい PBI' }),
-      await 呼ぶ(data, 'PATCH', '/125/title', { base: '案件一覧をCSVで書き出す', title: 'b' }),
-      await 呼ぶ(data, 'POST', '/125/remove'),
-    ]).toEqual([
-      { status: 501, body: { error: 'notImplemented' } },
-      { status: 501, body: { error: 'notImplemented' } },
-      { status: 501, body: { error: 'notImplemented' } },
-    ]);
+    const statuses = [
+      (await 呼ぶ(data, 'POST', '', { title: '新しい PBI' })).status,
+      (await 呼ぶ(data, 'PATCH', '/125/title', { base: '案件一覧をCSVで書き出す', title: '新しい題名' })).status,
+      (await 呼ぶ(data, 'POST', '/125/remove')).status,
+    ];
+    const pbi = await data.pbis.get(125);
+    expect({ statuses, title: pbi?.fields.title, state: pbi?.fields.state }).toEqual({
+      statuses: [501, 200, 200],
+      title: '新しい題名',
+      state: 'removed',
+    });
   });
 
   it('PBI-EDIT-API-12 取り下げの保存の直前に他の更新が入ったら、読み直して取り下げる', async () => {

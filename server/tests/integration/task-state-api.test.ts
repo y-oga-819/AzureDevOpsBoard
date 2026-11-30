@@ -9,7 +9,10 @@ import { createMemorySettingsStore, createMockConnection } from '../../src/ports
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed } from '../../src/ports/mock/sample-seed.js';
 import { must } from '../support/must.js';
-import { PROJECT, TEAM_A, connectionSeed } from '../support/connection-seed.js';
+import { PROJECT, TEAM_A, connectionSeed, signedIn } from '../support/connection-seed.js';
+import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
+import { FakeAz } from '../support/fake-az.js';
+import { startFakeDevOps } from '../support/fake-devops.js';
 
 const PORT = 4870;
 const TOKEN = 'test-session-token';
@@ -389,5 +392,37 @@ describe('タスクの状態を変える API は状態だけを受け取る', ()
       assignedTo: null,
       title: 'ログイン失敗時のエラー画面',
     });
+  });
+});
+
+describe('タスクの状態を変える API は DevOps 版でも保存する', () => {
+  it('TASK-STATE-API-22 DevOps 版でも、タスクの状態を変えると DevOps に保存され、親の PBI の状態とスプリントが書き戻される', async () => {
+    // why: 状態の変更と PBI の書き戻しはモック版で作ったので、DevOps 版に切り替えても同じ流れで本物の DevOps に書くことを、API で確かめるため(計画 devops-work-item-save)
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
+    const az = new FakeAz();
+    az.set('ok', [signedIn]);
+    try {
+      const data = createAdoDataSource({
+        settings: createMemorySettingsStore(チームAの設定),
+        organizationBaseUrl: devops.organizationBaseUrl,
+      });
+      await 他の人が完了にする(data, 133);
+      const res = await 状態を変える(data, 134, { base: 'todo', state: 'done' });
+      const 送った = devops
+        .workItemPatches()
+        .map((p) => ({ id: p.id, state: p.ops.find((op) => op.path === '/fields/System.State')?.value }));
+      expect({ res: res.body, 送った, PBI: (await PBI(data, 121)).state }).toEqual({
+        res: { kind: 'saved', task: { id: 134, rev: 2, state: 'done' } },
+        送った: [
+          { id: 133, state: 'Done' },
+          { id: 134, state: 'Done' },
+          { id: 121, state: 'Done' },
+        ],
+        PBI: 'done',
+      });
+    } finally {
+      await devops.close();
+      az.restore();
+    }
   });
 });

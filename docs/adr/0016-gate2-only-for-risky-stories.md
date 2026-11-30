@@ -1,6 +1,6 @@
 # ADR-0016: 人間のゲート 2 は、その場で止まって聞く判断に当たるストーリーだけに置く
 
-- 状態: 採用(2026-11-29)
+- 状態: 一部置き換え([ADR-0019](0019-keep-gate2-scope-until-production.md)。見直しの条件の「本物の Azure DevOps に書き込み始めたとき」)
 - 関連: [ADR-0015](0015-merge-by-ai-and-ratify-later.md)(ゲート 2 を全部のストーリーに置く部分を置き換える)、[開発の進め方](../development-flow.md)、[CLAUDE.md](../../CLAUDE.md)
 
 ## 背景(なぜ決める必要があるか)
