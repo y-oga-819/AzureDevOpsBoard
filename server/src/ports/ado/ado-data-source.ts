@@ -41,7 +41,7 @@ type WorkItem = { id: number; rev: number; fields: Fields; relations?: Relation[
 
 /**
  * DevOps 版(ADR-0008)。スプリント画面に要る読み取り(計画 sprint-board の「DevOps 版の読み取り」)、バックログ画面の読み取り(計画 devops-backlog-read)、
- * タスク詳細とタスク・PBI 1 件の読み取り(計画 devops-task-read)を作った。
+ * タスク詳細とタスク・PBI 1 件の読み取り(計画 devops-task-read)、変わった作業項目の読み取り(計画 devops-changed-since)を作った。
  * 作ったメソッドは、契約テスト(tests/contract/)の readers に流す。残りは各ストーリーで足す。
  * - 接続設定は要求のたびに読む。無いか読めなければ notConfigured、プロジェクトかチームが 404 なら targetNotFound を throw する(計画の D9)
  * - URL のパスに入れる値は GUID の形のときだけにし、WIQL の文字列の「'」は重ねる(docs/design/security.md)
@@ -112,14 +112,15 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
     );
   };
 
-  /** プロジェクトの作業項目を、条件の「かつ」で探し、ID を優先順に返す */
-  const wiqlIds = async (s: ConnectionSettings, conditions: readonly string[]) => {
+  /** プロジェクトの作業項目を、条件の「かつ」で探し、ID を優先順に返す。時刻を比べる条件があれば timePrecision を付ける */
+  const wiqlIds = async (s: ConnectionSettings, conditions: readonly string[], options: { timePrecision?: boolean } = {}) => {
     const query = [
       'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project',
       ...conditions.map((c) => `AND ${c}`),
       'ORDER BY [Microsoft.VSTS.Common.BacklogPriority] ASC, [System.Id] ASC',
     ].join(' ');
-    const result = await get<{ workItems?: unknown }>(s, withVersion(teamApi(s, 'wit/wiql')), {
+    const path = teamApi(s, options.timePrecision === true ? 'wit/wiql?timePrecision=true' : 'wit/wiql');
+    const result = await get<{ workItems?: unknown }>(s, withVersion(path), {
       method: 'POST',
       contentType: 'application/json',
       body: JSON.stringify({ query }),
@@ -297,7 +298,32 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         const parent = task.parentId === null ? null : await readPbi(s, task.parentId);
         return { task, parent: parent === null ? null : pbiOf(parent), changedBy: personOf(item.fields['System.ChangedBy']) };
       },
-      listChangedSince: notYet,
+      listChangedSince: async (since) => {
+        // 時刻は受け取った Date から作り直し、利用者の文字列を WIQL に入れない(docs/design/security.md)
+        const from = since.getTime();
+        if (!Number.isFinite(from)) throw new RangeError('listChangedSince: 時刻が正しくありません');
+        const s = await target();
+        const areaConditions = await teamAreaConditions(s);
+        if (areaConditions.length === 0) return { tasks: [], pbis: [] };
+        // WIQL が秒までしか比べなくても取りこぼさないよう、秒に切り捨てた時刻以後を問い合わせ、ミリ秒まではここで比べる(計画 devops-changed-since の D2)
+        const wholeSecond = new Date(Math.floor(from / 1000) * 1000).toISOString();
+        const ids = await wiqlIds(
+          s,
+          [
+            `[System.WorkItemType] IN (${wiqlString(TASK_TYPE)}, ${wiqlString(PBI_TYPE)})`,
+            `[System.ChangedDate] >= ${wiqlString(wholeSecond)}`,
+            `(${areaConditions.join(' OR ')})`,
+          ],
+          { timePrecision: true },
+        );
+        // 取り下げたタスクも返す(画面から消すために読み直す。計画 devops-changed-since の D4)
+        const changed = (await batch(s, ids, { $expand: 'Relations' })).filter((item) => {
+          const at = Date.parse(text(item.fields['System.ChangedDate']));
+          return Number.isFinite(at) && at > from;
+        });
+        const typed = (type: string) => changed.filter((item) => item.fields['System.WorkItemType'] === type);
+        return { tasks: typed(TASK_TYPE).map(taskOf), pbis: typed(PBI_TYPE).map(pbiOf) };
+      },
       getWikiPage: wikiPage,
     },
     tasks: {
