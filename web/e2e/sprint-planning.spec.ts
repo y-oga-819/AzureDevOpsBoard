@@ -1,6 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 
 test.describe('スプリント計画', () => {
+  // 計画のペインは縦に長い。Playwright のドラッグは画面の外の落とし先まで自動でスクロールしないので、
+  // 他の spec(E2E-PLAN-ENTRY-1)が次のスプリントにカードを足して落とす場所が下にずれても、画面の中に収まる高さにする
+  test.use({ viewport: { width: 1280, height: 1400 } });
+
   test('E2E-PLAN-1 モック版で PBI を計画のペインへドラッグすると、開き直してもそのスプリントのカードに出て、チェックを外すと 1.5 秒後に保存されて開き直しても外れている', async ({
     page,
   }) => {
