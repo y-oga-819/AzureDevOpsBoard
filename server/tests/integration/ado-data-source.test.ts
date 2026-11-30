@@ -444,24 +444,19 @@ describe('DevOps 版はタスクと PBI の変えた項目だけを rev 付き�
     ]);
   });
 
-  it.each([{ status: 400 }, { status: 409 }, { status: 412 }])(
-    'DEVOPS-DATA-SOURCE-34 rev が合わないときの応答が 400・409・412 のどれでも、競合として最新の値を返す',
-    async ({ status }) => {
-      // why: rev が合わないときの本物の状態コードは確かめられていないので、どれでも読み直した rev で競合を決めるため(計画 devops-work-item-save の D1)
+  it('DEVOPS-DATA-SOURCE-34 rev が合わないときの応答が 400・409・412 のどれでも、競合として最新の値を返す', async () => {
+    // why: rev が合わないときの本物の状態コードは確かめられていないので、どれでも読み直した rev で競合を決めるため(計画 devops-work-item-save の D1)
+    const 結果 = async (status: number) => {
       const ds = await setup({ revMismatchStatus: status });
       const 先 = must(await ds.tasks.get(1));
       const 後 = must(await ds.tasks.get(1));
       await ds.tasks.save(先.rename('先に変えた題名'));
       const result = await ds.tasks.save(後.changeState('done'));
-      expect(
-        result.kind === 'conflict' ? { kind: result.kind, title: result.latest.fields.title, rev: result.latest.rev } : result.kind,
-      ).toEqual({
-        kind: 'conflict',
-        title: '先に変えた題名',
-        rev: 2,
-      });
-    },
-  );
+      return result.kind === 'conflict' ? { kind: result.kind, title: result.latest.fields.title, rev: result.latest.rev } : result.kind;
+    };
+    const 競合 = { kind: 'conflict', title: '先に変えた題名', rev: 2 };
+    expect({ 400: await 結果(400), 409: await 結果(409), 412: await 結果(412) }).toEqual({ 400: 競合, 409: 競合, 412: 競合 });
+  });
 
   it('DEVOPS-DATA-SOURCE-35 rev が合っているのに DevOps が保存を受け付けなければ、届かないときと同じ失敗(unavailable)にする', async () => {
     // why: 継承したプロセスの規則などで断られたのを、競合と取り違えて当て直しを繰り返さないため(計画 devops-work-item-save の Q4)
@@ -488,16 +483,16 @@ describe('DevOps 版はタスクと PBI の変えた項目だけを rev 付き�
     expect({ assigned, 他の人 }).toEqual({ assigned: ['dev1@contoso.com', ''], 他の人: '失敗した' });
   });
 
-  it.each([
-    { 場合: '400 の TF237111', status: 400 },
-    { 場合: '403', status: 403 },
-  ])('DEVOPS-DATA-SOURCE-37 書き込みの権限が無ければ、400 の TF237111 でも 403 でも、権限が無いとして失敗する', async ({ status }) => {
+  it('DEVOPS-DATA-SOURCE-37 書き込みの権限が無ければ、400 の TF237111 でも 403 でも、権限が無いとして失敗する', async () => {
     // why: PIM の writer が切れた人に、競合や「届きません」ではなく権限が無いことを知らせるため(#25)
-    const connection = connectionSeed({ permissions: [{ teamId: TEAM_A.id, read: true, write: status !== 400 }] });
-    const { ds, devops } = await setupWithFake({}, { connection });
-    if (status === 403)
-      devops.respond('_apis/wit/workitems/1', { status: 403, body: JSON.stringify({ message: 'TF401019: access denied' }) });
-    expect(await failureOf(ds.tasks.save(must(await ds.tasks.get(1)).rename('題名')))).toBe('forbidden');
+    const 結果 = async (status: 400 | 403) => {
+      const connection = connectionSeed({ permissions: [{ teamId: TEAM_A.id, read: true, write: status !== 400 }] });
+      const { ds, devops } = await setupWithFake({}, { connection });
+      if (status === 403)
+        devops.respond('_apis/wit/workitems/1', { status: 403, body: JSON.stringify({ message: 'TF401019: access denied' }) });
+      return failureOf(ds.tasks.save(must(await ds.tasks.get(1)).rename('題名')));
+    };
+    expect({ 'TF237111 の 400': await 結果(400), 403: await 結果(403) }).toEqual({ 'TF237111 の 400': 'forbidden', 403: 'forbidden' });
   });
 });
 
