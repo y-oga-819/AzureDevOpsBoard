@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { ConnectionSeed } from '../../src/ports/connection.js';
 import type { DataSourceSeed } from '../../src/ports/seed.js';
 import { fakeToken } from './fake-az.js';
-import { createFakeBoard, type FakeBoardOptions, type FakeWorkItemPatch } from './fake-devops-board.js';
+import { createFakeBoard, type FakeBoardOptions, type FakeWikiWrite, type FakeWorkItemPatch } from './fake-devops-board.js';
 
 /**
  * Azure DevOps の REST を真似る偽のサーバー(テスト用。ADR-0008)。テストの中で 127.0.0.1 に立てる。
@@ -37,6 +37,8 @@ export interface FakeDevOps {
   requests(): string[];
   /** 受け取った作業項目の更新(届いた順) */
   workItemPatches(): FakeWorkItemPatch[];
+  /** 受け取った Wiki のページの PUT(届いた順) */
+  wikiWrites(): FakeWikiWrite[];
   close(): Promise<void>;
 }
 
@@ -152,6 +154,7 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
         req.method ?? 'GET',
         () => readBody(req),
         req.headers['content-type'] ?? '',
+        req.headers['if-match'] ?? null,
       );
       if (handled !== null) return send(res, handled.status, handled.body, handled.headers);
     }
@@ -207,6 +210,7 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
     createdWorkItems: () => created,
     requests: () => [...received],
     workItemPatches: () => board?.patches() ?? [],
+    wikiWrites: () => board?.wikiWrites() ?? [],
     close: () =>
       new Promise<void>((ok) => {
         server.closeAllConnections();
