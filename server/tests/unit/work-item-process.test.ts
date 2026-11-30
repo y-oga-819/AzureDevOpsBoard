@@ -1,0 +1,254 @@
+import { describe, expect, it } from 'vitest';
+import {
+  closedStateNames,
+  pbiStateOf,
+  readProcess,
+  stateToWrite,
+  taskStateOf,
+  type WorkItemProcess,
+} from '../../src/ports/ado/work-item-process.js';
+import type { PbiState, TaskState } from '../../src/ports/types.js';
+
+/** DevOps の応答の形(チームのバックログ設定と、作業項目の種類の一覧) */
+const 種類 = (name: string) => ({ name, url: `https://fake/_apis/wit/workItemTypes/${name}` });
+const バックログ設定 = (要求: string[], タスク: string[], 並び順: unknown = 'Microsoft.VSTS.Common.StackRank') => ({
+  requirementBacklog: { workItemTypes: 要求.map(種類), defaultWorkItemType: 種類(要求[0] ?? '') },
+  taskBacklog: { workItemTypes: タスク.map(種類), defaultWorkItemType: 種類(タスク[0] ?? '') },
+  portfolioBacklogs: [{ workItemTypes: [種類('Feature')] }, { workItemTypes: [種類('Epic')] }],
+  bugWorkItems: { workItemTypes: [種類('Bug')] },
+  backlogFields: { typeFields: 並び順 === undefined ? {} : { Order: 並び順 } },
+});
+const 状態の一覧 = (states: [string, string][]) => states.map(([name, category]) => ({ name, color: '000000', category }));
+const Agileの種類 = {
+  value: [
+    {
+      name: 'User Story',
+      states: 状態の一覧([
+        ['New', 'Proposed'],
+        ['Active', 'InProgress'],
+        ['Resolved', 'Resolved'],
+        ['Closed', 'Completed'],
+        ['Removed', 'Removed'],
+      ]),
+    },
+    // 継承プロセスで状態を足し、取り下げの無い種類
+    {
+      name: 'Ticket',
+      states: 状態の一覧([
+        ['Open', 'Proposed'],
+        ['Working', 'InProgress'],
+        ['Shipped', 'Completed'],
+      ]),
+    },
+    {
+      name: 'Task',
+      states: 状態の一覧([
+        ['New', 'Proposed'],
+        ['Active', 'InProgress'],
+        ['Closed', 'Completed'],
+        ['Removed', 'Removed'],
+      ]),
+    },
+    {
+      name: 'Bug',
+      states: 状態の一覧([
+        ['New', 'Proposed'],
+        ['Active', 'InProgress'],
+        ['Resolved', 'Resolved'],
+        ['Closed', 'Completed'],
+      ]),
+    },
+  ],
+};
+const Scrumの種類 = {
+  value: [
+    {
+      name: 'Product Backlog Item',
+      states: 状態の一覧([
+        ['New', 'Proposed'],
+        ['Approved', 'Proposed'],
+        ['Committed', 'InProgress'],
+        ['Done', 'Completed'],
+        ['Removed', 'Removed'],
+      ]),
+    },
+    {
+      name: 'Task',
+      states: 状態の一覧([
+        ['To Do', 'Proposed'],
+        ['In Progress', 'InProgress'],
+        ['Done', 'Completed'],
+        ['Removed', 'Removed'],
+      ]),
+    },
+  ],
+};
+
+const 読めた = (process: WorkItemProcess | null): WorkItemProcess => {
+  if (process === null) throw new Error('設定を読めなかった');
+  return process;
+};
+const Agile = 読めた(readProcess(バックログ設定(['User Story', 'Ticket', 'Bug'], ['Task', 'Bug']), Agileの種類));
+const Scrum = 読めた(readProcess(バックログ設定(['Product Backlog Item'], ['Task'], 'Microsoft.VSTS.Common.BacklogPriority'), Scrumの種類));
+
+describe('プロセスの設定の読み方', () => {
+  it('WORK-ITEM-PROCESS-1 バックログ設定と種類の一覧から、PBI とタスクとして扱う種類、並び順のフィールド、種類ごとの状態を読み、Bug の分類の種類は除く', () => {
+    // why: 本番(Agile、継承プロセスかもしれない)と試用環境(Scrum)の両方で、名前を固定せずに読み書きするため(ADR-0020)。Bug を PBI やタスクとして扱うかは決めていないので、今までどおり扱わない
+    expect({
+      pbiTypes: Agile.pbiTypes,
+      taskTypes: Agile.taskTypes,
+      orderField: Agile.orderField,
+      storyStates: Agile.states.get('User Story')?.map((s) => s.name),
+    }).toEqual({
+      pbiTypes: ['User Story', 'Ticket'],
+      taskTypes: ['Task'],
+      orderField: 'Microsoft.VSTS.Common.StackRank',
+      storyStates: ['New', 'Active', 'Resolved', 'Closed', 'Removed'],
+    });
+  });
+
+  it.each([
+    { id: 'PBI として扱う種類が無い', 設定: バックログ設定(['Bug'], ['Task']), 種類の一覧: Agileの種類 },
+    { id: 'タスクとして扱う種類が無い', 設定: バックログ設定(['User Story'], []), 種類の一覧: Agileの種類 },
+    { id: '並び順のフィールドが無い', 設定: バックログ設定(['User Story'], ['Task'], undefined), 種類の一覧: Agileの種類 },
+    {
+      id: '並び順のフィールドがフィールド名の形でない',
+      設定: バックログ設定(['User Story'], ['Task'], "X] , [Y'"),
+      種類の一覧: Agileの種類,
+    },
+    {
+      id: '扱う種類の状態の一覧が無い',
+      設定: バックログ設定(['User Story'], ['Task']),
+      種類の一覧: { value: [{ name: 'User Story' }, { name: 'Task' }] },
+    },
+    { id: '応答の形が違う', 設定: null, 種類の一覧: Agileの種類 },
+  ])(
+    'WORK-ITEM-PROCESS-2 PBI かタスクとして扱う種類が無いか、並び順のフィールドが無いかフィールド名の形でないか、状態の一覧が無ければ、設定を読めないとする: $id',
+    ({ 設定, 種類の一覧 }) => {
+      // why: 並び順のフィールドは WIQL に入れるので形を確かめ、読めない設定で問い合わせて何も出ない画面にしないため(docs/design/security.md)
+      expect(readProcess(設定, 種類の一覧)).toBeNull();
+    },
+  );
+});
+
+describe('状態の名前と分類の対応', () => {
+  const タスクの名前: Record<TaskState, string> = { todo: '未着手', inProgress: '進行中', done: '完了', removed: '取り下げ' };
+  const PBIの名前: Record<PbiState, string> = { new: '新規', approved: '未着手', committed: '進行中', done: '完了', removed: '取り下げ' };
+
+  it.each([
+    { id: 'Agile の New', process: Agile, 種類: 'User Story', 状態の名前: 'New', タスク: '未着手', PBI: '新規' },
+    { id: 'Scrum の Approved', process: Scrum, 種類: 'Product Backlog Item', 状態の名前: 'Approved', タスク: '未着手', PBI: '新規' },
+    { id: 'Agile の Active', process: Agile, 種類: 'User Story', 状態の名前: 'Active', タスク: '進行中', PBI: '進行中' },
+    { id: 'Agile の Resolved', process: Agile, 種類: 'User Story', 状態の名前: 'Resolved', タスク: '進行中', PBI: '進行中' },
+    { id: 'Agile の Closed', process: Agile, 種類: 'User Story', 状態の名前: 'Closed', タスク: '完了', PBI: '完了' },
+    { id: 'Agile の Removed', process: Agile, 種類: 'User Story', 状態の名前: 'Removed', タスク: '取り下げ', PBI: '取り下げ' },
+    { id: '継承プロセスで足した Working', process: Agile, 種類: 'Ticket', 状態の名前: 'Working', タスク: '進行中', PBI: '進行中' },
+    { id: '一覧に無い名前', process: Agile, 種類: 'User Story', 状態の名前: 'Unknown', タスク: '未着手', PBI: '新規' },
+    { id: '一覧に無い種類', process: Agile, 種類: 'Issue', 状態の名前: 'Closed', タスク: '未着手', PBI: '新規' },
+  ])(
+    'WORK-ITEM-PROCESS-3 状態の名前は、その種類の状態の分類で、タスクと PBI の状態として読み、一覧に無い名前は未着手か新規として読む: $id',
+    ({ process, 種類: type, 状態の名前, タスク, PBI }) => {
+      // why: 名前でなく分類で対応させ、人が付けた Resolved も進行中として扱うため(ADR-0020)。PBI の新規と未着手は子タスクから計算するので、読むときは区別しない
+      expect({
+        タスク: タスクの名前[taskStateOf(process, type, 状態の名前)],
+        PBI: PBIの名前[pbiStateOf(process, type, 状態の名前)],
+      }).toEqual({ タスク, PBI });
+    },
+  );
+
+  it.each([
+    {
+      id: 'PBI の新規から未着手(同じ Proposed)',
+      process: Scrum,
+      種類: 'Product Backlog Item',
+      変更: { level: 'pbi', from: 'new', to: 'approved' },
+      書く: null,
+    },
+    {
+      id: 'PBI の未着手から新規(同じ Proposed)',
+      process: Agile,
+      種類: 'User Story',
+      変更: { level: 'pbi', from: 'approved', to: 'new' },
+      書く: null,
+    },
+    {
+      id: 'Scrum の PBI の新規から進行中',
+      process: Scrum,
+      種類: 'Product Backlog Item',
+      変更: { level: 'pbi', from: 'new', to: 'committed' },
+      書く: 'Committed',
+    },
+    {
+      id: 'Scrum の PBI の完了から未着手(Proposed の最初)',
+      process: Scrum,
+      種類: 'Product Backlog Item',
+      変更: { level: 'pbi', from: 'done', to: 'approved' },
+      書く: 'New',
+    },
+    {
+      id: 'Agile の PBI の進行中から完了',
+      process: Agile,
+      種類: 'User Story',
+      変更: { level: 'pbi', from: 'committed', to: 'done' },
+      書く: 'Closed',
+    },
+    {
+      id: 'Agile の PBI の取り下げ',
+      process: Agile,
+      種類: 'User Story',
+      変更: { level: 'pbi', from: 'new', to: 'removed' },
+      書く: 'Removed',
+    },
+    {
+      id: 'Scrum のタスクの未着手から進行中',
+      process: Scrum,
+      種類: 'Task',
+      変更: { level: 'task', from: 'todo', to: 'inProgress' },
+      書く: 'In Progress',
+    },
+    {
+      id: 'Agile のタスクの進行中から完了',
+      process: Agile,
+      種類: 'Task',
+      変更: { level: 'task', from: 'inProgress', to: 'done' },
+      書く: 'Closed',
+    },
+    { id: 'Agile のタスクの完了から未着手', process: Agile, 種類: 'Task', 変更: { level: 'task', from: 'done', to: 'todo' }, 書く: 'New' },
+  ] as const)(
+    'WORK-ITEM-PROCESS-4 状態を変える保存で、今と同じ分類なら状態を書かず、違えばその種類の状態の一覧で、その分類の最初の状態を書く: $id',
+    ({ process, 種類: type, 変更, 書く }) => {
+      // why: 人が DevOps で付けた同じ分類の状態(Scrum の New と Approved)をアプリが書き換えず、プロセスごとの名前を固定せずに書くため(ADR-0020)
+      const result = stateToWrite(process, type, 変更);
+      expect(result.kind === 'write' ? result.name : result.kind === 'skip' ? null : result.kind).toBe(書く);
+    },
+  );
+
+  it('WORK-ITEM-PROCESS-5 書きたい分類の状態が無い種類なら、書けないとする', () => {
+    // why: 分類に状態の無い種類で、別の分類の状態を書いて間違った状態にしないため(ADR-0020 の「結果」)
+    expect(stateToWrite(Agile, 'Ticket', { level: 'pbi', from: 'committed', to: 'removed' })).toEqual({ kind: 'missing' });
+  });
+
+  it('WORK-ITEM-PROCESS-6 完了か取り下げを除く状態の名前は、そのレベルのすべての種類で完了か取り下げに入る名前だけを返す', () => {
+    // why: 同じ名前が種類ごとに違う分類に入るとき、WIQL で除くと別の種類の進行中のものまで消えるため。除けなかった分は読んだ後に分類で除く
+    const 混ざった = 読めた(
+      readProcess(バックログ設定(['User Story', 'Ticket'], ['Task']), {
+        value: [
+          ...Agileの種類.value.filter((t) => t.name !== 'Ticket'),
+          // Ticket では Closed が進行中
+          {
+            name: 'Ticket',
+            states: 状態の一覧([
+              ['Open', 'Proposed'],
+              ['Closed', 'InProgress'],
+              ['Shipped', 'Completed'],
+            ]),
+          },
+        ],
+      }),
+    );
+    expect({
+      Agile: closedStateNames(Agile, Agile.taskTypes),
+      混ざった: closedStateNames(混ざった, 混ざった.pbiTypes),
+    }).toEqual({ Agile: ['Closed', 'Removed'], 混ざった: ['Removed'] });
+  });
+});
