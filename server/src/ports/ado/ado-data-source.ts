@@ -393,6 +393,8 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         const typed = (type: string) => changed.filter((item) => item.fields['System.WorkItemType'] === type);
         return { tasks: typed(TASK_TYPE).map(taskOf), pbis: typed(PBI_TYPE).map(pbiOf) };
       },
+      // #99 で作る
+      listEpicsAndFeatures: notYet,
       getWikiPage: wikiPage,
     },
     tasks: {
@@ -558,5 +560,7 @@ function pbiOf(item: WorkItem): PbiDto {
     iterationPath: text(f['System.IterationPath']),
     description: text(f[DESCRIPTION]),
     acceptanceCriteria: text(f[ACCEPTANCE_CRITERIA]),
+    // 親の Feature は #99 で読む
+    featureId: null,
   };
 }

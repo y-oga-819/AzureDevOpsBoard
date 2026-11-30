@@ -10,6 +10,8 @@ export class Pbi {
     readonly id: number,
     readonly rev: number,
     readonly changedAt: string,
+    /** 親の Feature の番号。読み取り専用の値で、項目(fields)に入れず、保存では変えない(ADR-0020) */
+    readonly featureId: number | null,
     readonly original: Readonly<PbiFields>,
     readonly fields: Readonly<PbiFields>,
   ) {}
@@ -22,7 +24,7 @@ export class Pbi {
       description: dto.description,
       acceptanceCriteria: dto.acceptanceCriteria,
     };
-    return new Pbi(dto.id, dto.rev, dto.changedAt, fields, fields);
+    return new Pbi(dto.id, dto.rev, dto.changedAt, dto.featureId, fields, fields);
   }
 
   changedFields(): Partial<PbiFields> {
@@ -52,10 +54,10 @@ export class Pbi {
   }
 
   toDto(): PbiDto {
-    return { id: this.id, rev: this.rev, changedAt: this.changedAt, ...this.fields };
+    return { id: this.id, rev: this.rev, changedAt: this.changedAt, featureId: this.featureId, ...this.fields };
   }
 
   private with(change: Partial<PbiFields>): Pbi {
-    return new Pbi(this.id, this.rev, this.changedAt, this.original, { ...this.fields, ...change });
+    return new Pbi(this.id, this.rev, this.changedAt, this.featureId, this.original, { ...this.fields, ...change });
   }
 }

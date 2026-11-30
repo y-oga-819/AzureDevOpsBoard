@@ -1,7 +1,7 @@
 import type { Pbi } from '../domain/work-item/pbi.js';
 import type { Task } from '../domain/work-item/task.js';
 import type { WikiPage } from '../domain/wiki/wiki-page.js';
-import type { PbiDto, Person, SprintDto, TaskDto, TeamCalendarDto, WikiPageDto } from './types.js';
+import type { EpicDto, FeatureDto, PbiDto, Person, SprintDto, TaskDto, TeamCalendarDto, WikiPageDto } from './types.js';
 
 /**
  * Azure DevOps とのやり取りのポート(ADR-0008、ADR-0011)。DevOps 版とモック版が実装する。
@@ -44,6 +44,12 @@ export interface BoardQuery {
   getTask(id: number): Promise<{ task: TaskDto; parent: PbiDto | null; changedBy: Person | null } | null>;
   /** 指定した時刻より後に変わった作業項目(同じ時刻は含めない) */
   listChangedSince(since: Date): Promise<{ tasks: TaskDto[]; pbis: PbiDto[] }>;
+  /**
+   * Epic と Feature を、それぞれバックログの順に。取り下げたものは返さない(ADR-0020、計画 epic-feature-read)。
+   * Feature は、チームの PBI(完了も含む)の親、チームのエリアの Feature、それらの依存の先の Feature(1 段だけ。別の Epic でも)。
+   * Epic は、それらの Feature の親と、チームのエリアの Epic。親の Feature と Epic は、チームのエリアの外にあっても読む。
+   */
+  listEpicsAndFeatures(): Promise<{ epics: EpicDto[]; features: FeatureDto[] }>;
   /** プロジェクト Wiki のページ。無ければ null。読むだけの画面はこれを使い、書く画面は WikiPageRepository を使う(計画 sprint-board の D8) */
   getWikiPage(path: string): Promise<WikiPageDto | null>;
 }
