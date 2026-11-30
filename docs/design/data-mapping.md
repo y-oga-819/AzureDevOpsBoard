@@ -21,12 +21,13 @@ PBI とタスクは、Boards の標準のフィールド・タグ・リンクだ
 | アプリの概念 | Azure DevOps での持ち方 |
 | --- | --- |
 | スプリント | チームの Iteration(`name`・`startDate`・`finishDate`) |
-| PBI | Product Backlog Item。タイトル=`System.Title`、説明=`System.Description`、完了条件=`Microsoft.VSTS.Common.AcceptanceCriteria` |
-| PBI の並び順 | `Microsoft.VSTS.Common.BacklogPriority`。数値は直接書かず、並べ替えの API で変える |
-| PBI の状態 | タスクから計算して `System.State` に書き戻す。新規=New、未着手=Approved、進行中=Committed、完了=Done、取り下げ=Removed(取り下げだけは手動) |
+| PBI | チームのバックログ設定で要求のレベルに当たる種類(Scrum は Product Backlog Item、Agile は User Story)。タイトル=`System.Title`、説明=`System.Description`、完了条件=`Microsoft.VSTS.Common.AcceptanceCriteria`([ADR-0020](../adr/0020-work-item-types-from-backlog-configuration.md)) |
+| PBI の並び順 | チームのバックログ設定が並び順に使うと示すフィールド(Scrum は `Microsoft.VSTS.Common.BacklogPriority`、Agile は `Microsoft.VSTS.Common.StackRank`)。数値は直接書かず、並べ替えの API で変える |
+| PBI の状態 | タスクから計算して `System.State` に書き戻す。名前ではなく状態の分類で対応させる。新規・未着手=Proposed、進行中=InProgress(Resolved も進行中として読む)、完了=Completed、取り下げ=Removed(取り下げだけは手動)。今の状態が同じ分類なら書かず、違えばその分類の最初の状態を書く |
 | PBI のスプリント | 「タスクが入っている一番新しいスプリント」を `System.IterationPath` に書き戻す |
-| タスク | Task。`System.Title`・`System.State`(To Do/In Progress/Done)・`System.AssignedTo`・`System.IterationPath`・`System.Description`(メモ) |
-| 親子 | `System.LinkTypes.Hierarchy-Reverse`(タスク → 親 PBI) |
+| タスク | チームのバックログ設定でタスクのレベルに当たる種類(Task)。`System.Title`・`System.State`(未着手=Proposed、進行中=InProgress、完了=Completed の分類で対応させる。Scrum は To Do/In Progress/Done、Agile は New/Active/Closed)・`System.AssignedTo`・`System.IterationPath`・`System.Description`(メモ) |
+| 親子 | `System.LinkTypes.Hierarchy-Reverse`(タスク → 親 PBI、PBI → 親 Feature、Feature → 親 Epic) |
+| Feature・Epic | 読み取り専用の値(集約にしない)。チームのエリアの外にあっても、PBI の親として読む。Epic はアプリの開発ごとの単位(プロジェクトに当たる)で、チームは Epic を順に担当する。接続の設定で Epic を選ぶと、バックログ画面と計画をその Epic の下の PBI に絞る(スプリント画面は絞らない) |
 | 依存 | `System.LinkTypes.Dependency-Reverse`(Predecessor) |
 | チームタスク | 親なしの Task |
 | タスク置き場 | 親なしの Task で、Iteration がルート |
