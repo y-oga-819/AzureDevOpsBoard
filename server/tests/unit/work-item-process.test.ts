@@ -5,6 +5,8 @@ import {
   readProcess,
   stateToWrite,
   taskStateOf,
+  type StateChange,
+  type StateWrite,
   type WorkItemProcess,
 } from '../../src/ports/ado/work-item-process.js';
 import type { PbiState, TaskState } from '../../src/ports/types.js';
@@ -16,7 +18,7 @@ const バックログ設定 = (要求: string[], タスク: string[], 並び順:
   taskBacklog: { workItemTypes: タスク.map(種類), defaultWorkItemType: 種類(タスク[0] ?? '') },
   portfolioBacklogs: [{ workItemTypes: [種類('Feature')] }, { workItemTypes: [種類('Epic')] }],
   bugWorkItems: { workItemTypes: [種類('Bug')] },
-  backlogFields: { typeFields: 並び順 === undefined ? {} : { Order: 並び順 } },
+  backlogFields: { typeFields: 並び順 === null ? {} : { Order: 並び順 } },
 });
 const 状態の一覧 = (states: [string, string][]) => states.map(([name, category]) => ({ name, color: '000000', category }));
 const Agileの種類 = {
@@ -107,121 +109,128 @@ describe('プロセスの設定の読み方', () => {
     });
   });
 
-  it.each([
-    { id: 'PBI として扱う種類が無い', 設定: バックログ設定(['Bug'], ['Task']), 種類の一覧: Agileの種類 },
-    { id: 'タスクとして扱う種類が無い', 設定: バックログ設定(['User Story'], []), 種類の一覧: Agileの種類 },
-    { id: '並び順のフィールドが無い', 設定: バックログ設定(['User Story'], ['Task'], undefined), 種類の一覧: Agileの種類 },
-    {
-      id: '並び順のフィールドがフィールド名の形でない',
-      設定: バックログ設定(['User Story'], ['Task'], "X] , [Y'"),
-      種類の一覧: Agileの種類,
-    },
-    {
-      id: '扱う種類の状態の一覧が無い',
-      設定: バックログ設定(['User Story'], ['Task']),
-      種類の一覧: { value: [{ name: 'User Story' }, { name: 'Task' }] },
-    },
-    { id: '応答の形が違う', 設定: null, 種類の一覧: Agileの種類 },
-  ])(
-    'WORK-ITEM-PROCESS-2 PBI かタスクとして扱う種類が無いか、並び順のフィールドが無いかフィールド名の形でないか、状態の一覧が無ければ、設定を読めないとする: $id',
-    ({ 設定, 種類の一覧 }) => {
-      // why: 並び順のフィールドは WIQL に入れるので形を確かめ、読めない設定で問い合わせて何も出ない画面にしないため(docs/design/security.md)
-      expect(readProcess(設定, 種類の一覧)).toBeNull();
-    },
-  );
+  it('WORK-ITEM-PROCESS-2 PBI かタスクとして扱う種類が無いか、並び順のフィールドが無いかフィールド名の形でないか、状態の一覧が無ければ、設定を読めないとする', () => {
+    // why: 並び順のフィールドは WIQL に入れるので形を確かめ、読めない設定で問い合わせて何も出ない画面にしないため(docs/design/security.md)
+    const 表 = [
+      { id: 'PBI として扱う種類が無い', 設定: バックログ設定(['Bug'], ['Task']), 種類の一覧: Agileの種類 },
+      { id: 'タスクとして扱う種類が無い', 設定: バックログ設定(['User Story'], []), 種類の一覧: Agileの種類 },
+      { id: '並び順のフィールドが無い', 設定: バックログ設定(['User Story'], ['Task'], null), 種類の一覧: Agileの種類 },
+      {
+        id: '並び順のフィールドがフィールド名の形でない',
+        設定: バックログ設定(['User Story'], ['Task'], "X] , [Y'"),
+        種類の一覧: Agileの種類,
+      },
+      {
+        id: '扱う種類の状態の一覧が無い',
+        設定: バックログ設定(['User Story'], ['Task']),
+        種類の一覧: { value: [{ name: 'User Story' }, { name: 'Task' }] },
+      },
+      { id: '応答の形が違う', 設定: null, 種類の一覧: Agileの種類 },
+    ];
+    expect(表.map(({ id, 設定, 種類の一覧 }) => ({ id, 読めた: readProcess(設定, 種類の一覧) !== null }))).toEqual(
+      表.map(({ id }) => ({ id, 読めた: false })),
+    );
+  });
 });
 
 describe('状態の名前と分類の対応', () => {
   const タスクの名前: Record<TaskState, string> = { todo: '未着手', inProgress: '進行中', done: '完了', removed: '取り下げ' };
   const PBIの名前: Record<PbiState, string> = { new: '新規', approved: '未着手', committed: '進行中', done: '完了', removed: '取り下げ' };
 
-  it.each([
-    { id: 'Agile の New', process: Agile, 種類: 'User Story', 状態の名前: 'New', タスク: '未着手', PBI: '新規' },
-    { id: 'Scrum の Approved', process: Scrum, 種類: 'Product Backlog Item', 状態の名前: 'Approved', タスク: '未着手', PBI: '新規' },
-    { id: 'Agile の Active', process: Agile, 種類: 'User Story', 状態の名前: 'Active', タスク: '進行中', PBI: '進行中' },
-    { id: 'Agile の Resolved', process: Agile, 種類: 'User Story', 状態の名前: 'Resolved', タスク: '進行中', PBI: '進行中' },
-    { id: 'Agile の Closed', process: Agile, 種類: 'User Story', 状態の名前: 'Closed', タスク: '完了', PBI: '完了' },
-    { id: 'Agile の Removed', process: Agile, 種類: 'User Story', 状態の名前: 'Removed', タスク: '取り下げ', PBI: '取り下げ' },
-    { id: '継承プロセスで足した Working', process: Agile, 種類: 'Ticket', 状態の名前: 'Working', タスク: '進行中', PBI: '進行中' },
-    { id: '一覧に無い名前', process: Agile, 種類: 'User Story', 状態の名前: 'Unknown', タスク: '未着手', PBI: '新規' },
-    { id: '一覧に無い種類', process: Agile, 種類: 'Issue', 状態の名前: 'Closed', タスク: '未着手', PBI: '新規' },
-  ])(
-    'WORK-ITEM-PROCESS-3 状態の名前は、その種類の状態の分類で、タスクと PBI の状態として読み、一覧に無い名前は未着手か新規として読む: $id',
-    ({ process, 種類: type, 状態の名前, タスク, PBI }) => {
-      // why: 名前でなく分類で対応させ、人が付けた Resolved も進行中として扱うため(ADR-0020)。PBI の新規と未着手は子タスクから計算するので、読むときは区別しない
-      expect({
+  it('WORK-ITEM-PROCESS-3 状態の名前は、その種類の状態の分類で、タスクと PBI の状態として読み、一覧に無い名前は未着手か新規として読む', () => {
+    // why: 名前でなく分類で対応させ、人が付けた Resolved も進行中として扱うため(ADR-0020)。PBI の新規と未着手は子タスクから計算するので、読むときは区別しない
+    const 表 = [
+      { id: 'Agile の New', process: Agile, 種類: 'User Story', 状態の名前: 'New', タスク: '未着手', PBI: '新規' },
+      { id: 'Scrum の Approved', process: Scrum, 種類: 'Product Backlog Item', 状態の名前: 'Approved', タスク: '未着手', PBI: '新規' },
+      { id: 'Agile の Active', process: Agile, 種類: 'User Story', 状態の名前: 'Active', タスク: '進行中', PBI: '進行中' },
+      { id: 'Agile の Resolved', process: Agile, 種類: 'User Story', 状態の名前: 'Resolved', タスク: '進行中', PBI: '進行中' },
+      { id: 'Agile の Closed', process: Agile, 種類: 'User Story', 状態の名前: 'Closed', タスク: '完了', PBI: '完了' },
+      { id: 'Agile の Removed', process: Agile, 種類: 'User Story', 状態の名前: 'Removed', タスク: '取り下げ', PBI: '取り下げ' },
+      { id: '継承プロセスで足した Working', process: Agile, 種類: 'Ticket', 状態の名前: 'Working', タスク: '進行中', PBI: '進行中' },
+      { id: '一覧に無い名前', process: Agile, 種類: 'User Story', 状態の名前: 'Unknown', タスク: '未着手', PBI: '新規' },
+      { id: '一覧に無い種類', process: Agile, 種類: 'Issue', 状態の名前: 'Closed', タスク: '未着手', PBI: '新規' },
+    ];
+    expect(
+      表.map(({ id, process, 種類: type, 状態の名前 }) => ({
+        id,
         タスク: タスクの名前[taskStateOf(process, type, 状態の名前)],
         PBI: PBIの名前[pbiStateOf(process, type, 状態の名前)],
-      }).toEqual({ タスク, PBI });
-    },
-  );
+      })),
+    ).toEqual(表.map(({ id, タスク, PBI }) => ({ id, タスク, PBI })));
+  });
 
-  it.each([
-    {
-      id: 'PBI の新規から未着手(同じ Proposed)',
-      process: Scrum,
-      種類: 'Product Backlog Item',
-      変更: { level: 'pbi', from: 'new', to: 'approved' },
-      書く: null,
-    },
-    {
-      id: 'PBI の未着手から新規(同じ Proposed)',
-      process: Agile,
-      種類: 'User Story',
-      変更: { level: 'pbi', from: 'approved', to: 'new' },
-      書く: null,
-    },
-    {
-      id: 'Scrum の PBI の新規から進行中',
-      process: Scrum,
-      種類: 'Product Backlog Item',
-      変更: { level: 'pbi', from: 'new', to: 'committed' },
-      書く: 'Committed',
-    },
-    {
-      id: 'Scrum の PBI の完了から未着手(Proposed の最初)',
-      process: Scrum,
-      種類: 'Product Backlog Item',
-      変更: { level: 'pbi', from: 'done', to: 'approved' },
-      書く: 'New',
-    },
-    {
-      id: 'Agile の PBI の進行中から完了',
-      process: Agile,
-      種類: 'User Story',
-      変更: { level: 'pbi', from: 'committed', to: 'done' },
-      書く: 'Closed',
-    },
-    {
-      id: 'Agile の PBI の取り下げ',
-      process: Agile,
-      種類: 'User Story',
-      変更: { level: 'pbi', from: 'new', to: 'removed' },
-      書く: 'Removed',
-    },
-    {
-      id: 'Scrum のタスクの未着手から進行中',
-      process: Scrum,
-      種類: 'Task',
-      変更: { level: 'task', from: 'todo', to: 'inProgress' },
-      書く: 'In Progress',
-    },
-    {
-      id: 'Agile のタスクの進行中から完了',
-      process: Agile,
-      種類: 'Task',
-      変更: { level: 'task', from: 'inProgress', to: 'done' },
-      書く: 'Closed',
-    },
-    { id: 'Agile のタスクの完了から未着手', process: Agile, 種類: 'Task', 変更: { level: 'task', from: 'done', to: 'todo' }, 書く: 'New' },
-  ] as const)(
-    'WORK-ITEM-PROCESS-4 状態を変える保存で、今と同じ分類なら状態を書かず、違えばその種類の状態の一覧で、その分類の最初の状態を書く: $id',
-    ({ process, 種類: type, 変更, 書く }) => {
-      // why: 人が DevOps で付けた同じ分類の状態(Scrum の New と Approved)をアプリが書き換えず、プロセスごとの名前を固定せずに書くため(ADR-0020)
-      const result = stateToWrite(process, type, 変更);
-      expect(result.kind === 'write' ? result.name : result.kind === 'skip' ? null : result.kind).toBe(書く);
-    },
-  );
+  it('WORK-ITEM-PROCESS-4 状態を変える保存で、今と同じ分類なら状態を書かず、違えばその種類の状態の一覧で、その分類の最初の状態を書く', () => {
+    // why: 人が DevOps で付けた同じ分類の状態(Scrum の New と Approved)をアプリが書き換えず、プロセスごとの名前を固定せずに書くため(ADR-0020)
+    const 表: { id: string; process: WorkItemProcess; 種類: string; 変更: StateChange; 書く: string | null }[] = [
+      {
+        id: 'PBI の新規から未着手(同じ Proposed)',
+        process: Scrum,
+        種類: 'Product Backlog Item',
+        変更: { level: 'pbi', from: 'new', to: 'approved' },
+        書く: null,
+      },
+      {
+        id: 'PBI の未着手から新規(同じ Proposed)',
+        process: Agile,
+        種類: 'User Story',
+        変更: { level: 'pbi', from: 'approved', to: 'new' },
+        書く: null,
+      },
+      {
+        id: 'Scrum の PBI の新規から進行中',
+        process: Scrum,
+        種類: 'Product Backlog Item',
+        変更: { level: 'pbi', from: 'new', to: 'committed' },
+        書く: 'Committed',
+      },
+      {
+        id: 'Scrum の PBI の完了から未着手(Proposed の最初)',
+        process: Scrum,
+        種類: 'Product Backlog Item',
+        変更: { level: 'pbi', from: 'done', to: 'approved' },
+        書く: 'New',
+      },
+      {
+        id: 'Agile の PBI の進行中から完了',
+        process: Agile,
+        種類: 'User Story',
+        変更: { level: 'pbi', from: 'committed', to: 'done' },
+        書く: 'Closed',
+      },
+      {
+        id: 'Agile の PBI の取り下げ',
+        process: Agile,
+        種類: 'User Story',
+        変更: { level: 'pbi', from: 'new', to: 'removed' },
+        書く: 'Removed',
+      },
+      {
+        id: 'Scrum のタスクの未着手から進行中',
+        process: Scrum,
+        種類: 'Task',
+        変更: { level: 'task', from: 'todo', to: 'inProgress' },
+        書く: 'In Progress',
+      },
+      {
+        id: 'Agile のタスクの進行中から完了',
+        process: Agile,
+        種類: 'Task',
+        変更: { level: 'task', from: 'inProgress', to: 'done' },
+        書く: 'Closed',
+      },
+      {
+        id: 'Agile のタスクの完了から未着手',
+        process: Agile,
+        種類: 'Task',
+        変更: { level: 'task', from: 'done', to: 'todo' },
+        書く: 'New',
+      },
+    ];
+    const 書く名前 = (result: StateWrite) => (result.kind === 'write' ? result.name : result.kind === 'skip' ? null : result.kind);
+    expect(表.map(({ id, process, 種類: type, 変更 }) => ({ id, 書く: 書く名前(stateToWrite(process, type, 変更)) }))).toEqual(
+      表.map(({ id, 書く }) => ({ id, 書く })),
+    );
+  });
 
   it('WORK-ITEM-PROCESS-5 書きたい分類の状態が無い種類なら、書けないとする', () => {
     // why: 分類に状態の無い種類で、別の分類の状態を書いて間違った状態にしないため(ADR-0020 の「結果」)
@@ -249,6 +258,6 @@ describe('状態の名前と分類の対応', () => {
     expect({
       Agile: closedStateNames(Agile, Agile.taskTypes),
       混ざった: closedStateNames(混ざった, 混ざった.pbiTypes),
-    }).toEqual({ Agile: ['Closed', 'Removed'], 混ざった: ['Removed'] });
+    }).toEqual({ Agile: ['Closed', 'Removed'], 混ざった: ['Removed', 'Shipped'] });
   });
 });
