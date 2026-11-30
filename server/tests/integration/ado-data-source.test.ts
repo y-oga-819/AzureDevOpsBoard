@@ -201,6 +201,66 @@ describe('DevOps 版はチームの範囲の作業項目を読む', () => {
   });
 });
 
+describe('DevOps 版はバックログをチームの範囲で読む', () => {
+  it('DEVOPS-DATA-SOURCE-23 バックログの PBI はチームのエリアのものだけを返し、その子タスクはエリアに関係なく返す', async () => {
+    // why: 別のチームの PBI を混ぜず、チームの PBI の状態は別のエリアに置かれたタスクも含めて計算するため(計画 devops-backlog-read の D1、D2)
+    const ds = await setup({
+      data: data({ pbis: [pbi(121), pbi(122), pbi(123)], tasks: [task(1, 121), task(2, 121), task(3, 122)] }),
+      areaPaths: { 122: 'スクラムアプリ\\チームB', 123: `${AREA}\\基盤`, 2: 'スクラムアプリ\\チームB' },
+    });
+    const { pbis, tasks } = await ds.query.listBacklog();
+    expect({ pbis: pbis.map((p) => p.id), tasks: ids(tasks) }).toEqual({ pbis: [121, 123], tasks: [1, 2] });
+  });
+
+  it('DEVOPS-DATA-SOURCE-24 チームタスクは、チームのエリアのタスクだけを返す', async () => {
+    // why: 同じプロジェクトの別のチームの、親の無いタスクを、チームタスクに混ぜないため(スプリント画面と同じ線引き)
+    const ds = await setup({
+      data: data({ tasks: [task(1, 121), task(2, null), task(3, null)] }),
+      areaPaths: { 3: 'スクラムアプリ\\チームB' },
+    });
+    expect(ids((await ds.query.listBacklog()).teamTasks)).toEqual([2]);
+  });
+
+  it('DEVOPS-DATA-SOURCE-25 バックログの PBI と子タスクが 200 件を超えても、全部返す', async () => {
+    // why: 作業項目のまとめての取得は 1 回 200 件までなので、分けて取らないと PBI やタスクが黙って欠けるため
+    const pbis = Array.from({ length: 201 }, (_, i) => pbi(3000 + i));
+    const tasks = pbis.map((p, i) => task(5000 + i, p.id));
+    const ds = await setup({ data: data({ pbis, tasks }) });
+    const backlog = await ds.query.listBacklog();
+    expect({ pbis: backlog.pbis.length, tasks: backlog.tasks.length }).toEqual({ pbis: 201, tasks: 201 });
+  });
+
+  it('DEVOPS-DATA-SOURCE-26 PBI の子のうち、タスクでない作業項目は子タスクに含めない', async () => {
+    // why: ポートはタスクとして返すので、バグなどを混ぜると状態の対応が合わず、PBI の状態の計算がずれるため(計画 devops-backlog-read の D3)
+    const ds = await setup({ data: data({ tasks: [task(1, 121), task(2, 121)] }), workItemTypes: { 2: 'Bug' } });
+    expect({ backlog: ids((await ds.query.listBacklog()).tasks), children: ids(await ds.query.listChildTasks(121)) }).toEqual({
+      backlog: [1],
+      children: [1],
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-27 子タスクの一部が読めなくても、読めた分を返す', async () => {
+    // why: 1 件のタスクが消されたり読む権限が無かったりするだけで、バックログ画面の全体を出せなくしないため(スプリント画面と同じ)
+    const ds = await setup({ data: data({ tasks: [task(1, 121), task(2, 121)] }), unreadableIds: [2] });
+    expect({ backlog: ids((await ds.query.listBacklog()).tasks), children: ids(await ds.query.listChildTasks(121)) }).toEqual({
+      backlog: [1],
+      children: [1],
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-28 無い PBI の子タスクは、空を返す', async () => {
+    // why: タスクの親の PBI が DevOps で消されていても、PBI の状態の計算を失敗させずに済ませるため
+    const ds = await setup();
+    expect(await ds.query.listChildTasks(9999)).toEqual([]);
+  });
+
+  it('DEVOPS-DATA-SOURCE-29 優先順の値の無い子タスクは、最後に並べる', async () => {
+    // why: 優先順の値はタスクボードに出たときに付くので、値の無いタスクもあり、その位置を決めておくため(計画 devops-backlog-read の D5)
+    const ds = await setup({ data: data({ tasks: [task(1, 121), task(2, 121), task(3, 121)] }), noPriorityIds: [1] });
+    expect((await ds.query.listChildTasks(121)).map((t) => t.id)).toEqual([2, 3, 1]);
+  });
+});
+
 describe('DevOps 版は Wiki と接続先が無いときを扱う', () => {
   it('DEVOPS-DATA-SOURCE-5 プロジェクトの Wiki が無ければ、ページは無いと返す', async () => {
     // why: Wiki を作っていないプロジェクトでも、ゴールの無いスプリント画面を出せるようにするため

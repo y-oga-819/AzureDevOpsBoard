@@ -153,6 +153,60 @@ for (const { create } of readers) {
         s1: { workingDays: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'], daysOff: [] },
       });
     });
+
+    it('PORT-CONTRACT-3 バックログは、完了と取り下げを除いた PBI を優先順に、子タスクと一緒に返す', async () => {
+      // why: バックログ画面は、これからやる PBI だけを優先順に並べ、展開するとタスクを出すため
+      const ds = await create(seed, () => T1);
+      const { pbis, tasks } = await ds.query.listBacklog();
+      expect({ pbis: pbis.map((p) => p.id), tasks: ids(tasks) }).toEqual({ pbis: [201, 204, 205], tasks: [301, 302, 305] });
+    });
+
+    it('PORT-CONTRACT-4 バックログは、親が無い未完了のタスクを、スプリントの有無を問わずチームタスクとして返す', async () => {
+      // why: プロダクトバックログに無い作業がスプリントにあることを、バックログ画面で見えるようにするため(2026-11-29 Yuki)
+      const ds = await create(seed, () => T1);
+      const { teamTasks } = await ds.query.listBacklog();
+      expect(ids(teamTasks)).toEqual([303, 304]);
+    });
+
+    it('PORT-CONTRACT-20 PBI の子タスクを、スプリントの内と外の両方から返す', async () => {
+      // why: PBI の状態は、スプリントの外(バックログ)に残った子タスクも見て決めるため(計画 task-state)
+      const 内と外 = { ...seed, tasks: [...seed.tasks, task(307, 201, 'P')] };
+      const ds = await create(内と外, () => T1);
+      expect({ 201: ids(await ds.query.listChildTasks(201)), 205: ids(await ds.query.listChildTasks(205)) }).toEqual({
+        201: [301, 302, 307],
+        205: [],
+      });
+    });
+
+    it('PORT-CONTRACT-30 取り下げたタスクは、バックログの子タスクにも、チームタスクにも、PBI の子タスクにも含めない', async () => {
+      // why: やらないと決めたタスクを、一覧にも PBI の状態の計算にも入れないため(計画 backlog-list)
+      const 取り下げ = {
+        ...seed,
+        tasks: [
+          ...seed.tasks,
+          { ...task(308, 201, 'P'), state: 'removed' as const },
+          { ...task(309, null, 'P'), state: 'removed' as const },
+        ],
+      };
+      const ds = await create(取り下げ, () => T1);
+      const { tasks, teamTasks } = await ds.query.listBacklog();
+      expect({ tasks: ids(tasks), teamTasks: ids(teamTasks), children: ids(await ds.query.listChildTasks(201)) }).toEqual({
+        tasks: [301, 302, 305],
+        teamTasks: [303, 304],
+        children: [301, 302],
+      });
+    });
+
+    it('PORT-CONTRACT-31 バックログの子タスクと PBI の子タスクは、タスクの順に返す', async () => {
+      // why: 開いた中のタスクを、チームがタスクボードで並べた順に出すため(計画 devops-backlog-read の D5)
+      const 順番 = { ...seed, pbis: [pbi(211, 'new', 'P')], tasks: [task(402, 211, 'P'), task(401, 211, 'P\\S2'), task(403, 211, 'P')] };
+      const ds = await create(順番, () => T1);
+      const { tasks } = await ds.query.listBacklog();
+      expect({ backlog: tasks.map((t) => t.id), children: (await ds.query.listChildTasks(211)).map((t) => t.id) }).toEqual({
+        backlog: [402, 401, 403],
+        children: [402, 401, 403],
+      });
+    });
   });
 
   describe('Wiki のページの読み取り', () => {
@@ -248,30 +302,6 @@ for (const { create } of readers) {
 
 for (const { create } of allMethods) {
   describe('ポートの読み取り', () => {
-    it('PORT-CONTRACT-3 バックログは、完了と取り下げを除いた PBI を優先順に、子タスクと一緒に返す', async () => {
-      // why: バックログ画面は、これからやる PBI だけを優先順に並べ、展開するとタスクを出すため
-      const ds = await create(seed, () => T1);
-      const { pbis, tasks } = await ds.query.listBacklog();
-      expect({ pbis: pbis.map((p) => p.id), tasks: ids(tasks) }).toEqual({ pbis: [201, 204, 205], tasks: [301, 302, 305] });
-    });
-
-    it('PORT-CONTRACT-4 バックログは、親が無い未完了のタスクを、スプリントの有無を問わずチームタスクとして返す', async () => {
-      // why: プロダクトバックログに無い作業がスプリントにあることを、バックログ画面で見えるようにするため(2026-11-29 Yuki)
-      const ds = await create(seed, () => T1);
-      const { teamTasks } = await ds.query.listBacklog();
-      expect(ids(teamTasks)).toEqual([303, 304]);
-    });
-
-    it('PORT-CONTRACT-20 PBI の子タスクを、スプリントの内と外の両方から返す', async () => {
-      // why: PBI の状態は、スプリントの外(バックログ)に残った子タスクも見て決めるため(計画 task-state)
-      const ds = await create(seed, () => T1);
-      const outside = await ds.tasks.create({ title: 'バックログに残ったタスク', parentId: 201, iterationPath: 'P' });
-      expect({ 201: ids(await ds.query.listChildTasks(201)), 205: ids(await ds.query.listChildTasks(205)) }).toEqual({
-        201: [301, 302, outside.id],
-        205: [],
-      });
-    });
-
     it('PORT-CONTRACT-25 保存したタスクを読むと、最後に変えた人として自分を返す', async () => {
       // why: タスク詳細の「外部で更新」で、誰が変えたかを出し、自分の変更では知らせないようにするため(計画 external-change-notice)
       const ds = await create(seed, () => T1);
