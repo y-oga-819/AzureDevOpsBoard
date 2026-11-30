@@ -1,6 +1,6 @@
 # ADR-0011: ポートは、作業項目 1 件ごとの集約のリポジトリと、読み取りのクエリに分ける
 
-- 状態: 採用(2026-11-28)
+- 状態: 一部置き換え([ADR-0017](0017-devops-adapter-in-separate-stories.md)。モック版と DevOps 版を同じストーリーで作る部分)
 - 関連: [ADR-0004](0004-devops-as-single-source.md)、[ADR-0005](0005-sprint-notes-in-wiki.md)、[ADR-0008](0008-data-source-port.md)、[ADR-0009](0009-patch-changed-fields-with-rev.md)、[テスト戦略](../testing-strategy.md)、[データの置き場所](../design/data-mapping.md)
 
 ## 背景(なぜ決める必要があるか)
