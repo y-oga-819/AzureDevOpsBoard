@@ -572,13 +572,16 @@ const 階層: DataSourceSeed = {
     { id: 502, title: '終わったアプリ', state: 'done' },
     { id: 501, title: '今のアプリ', state: 'inProgress' },
     { id: 503, title: '取り下げたアプリ', state: 'removed' },
+    { id: 504, title: '別のチームのアプリ', state: 'inProgress', inTeamScope: false },
   ],
   features: [
-    { id: 402, title: '後の機能', state: 'inProgress', epicId: 501, predecessorIds: [401, 404] },
+    { id: 402, title: '後の機能', state: 'inProgress', epicId: 501, predecessorIds: [401, 404, 407] },
     { id: 401, title: '先の機能', state: 'new', epicId: 501, predecessorIds: [] },
     { id: 403, title: '取り下げた機能', state: 'removed', epicId: 501, predecessorIds: [] },
     { id: 404, title: '終わった機能', state: 'done', epicId: 502, predecessorIds: [] },
     { id: 405, title: 'Epic の無い機能', state: 'new', epicId: null, predecessorIds: [] },
+    { id: 406, title: '取り下げたものを指す機能', state: 'new', epicId: 503, predecessorIds: [403] },
+    { id: 407, title: '別のチームの機能', state: 'new', epicId: 504, predecessorIds: [], inTeamScope: false },
   ],
 };
 
@@ -616,24 +619,27 @@ for (const { create } of allMethods) {
       }).toEqual({ 保存の結果: 401, 読み直し: 401, バックログ: 401 });
     });
 
-    it('PORT-CONTRACT-52 Epic と Feature をそれぞれバックログの順に返し、Feature には親の Epic の番号と依存の先の Feature の番号を添える', async () => {
-      // why: 線表は Feature を依存の順の列に並べ、同じ列の中はバックログの順にし、Epic ごとに Feature を選ぶため(#103)
+    it('PORT-CONTRACT-52 Epic と Feature をそれぞれバックログの順に返し、Feature には親の Epic の番号と依存の先の Feature の番号を添え、別のチームのものはチームの範囲の外と示す', async () => {
+      // why: 線表は Feature を依存の順の列に並べ、同じ列の中はバックログの順にし、Epic ごとに Feature を選ぶ。別のアプリの依存は題名を出すが、Epic の候補や既定には入れないため(#103、#102)
       const ds = await create(階層, () => T1);
       expect(await ds.query.listEpicsAndFeatures()).toEqual({
         epics: [
-          { id: 502, title: '終わったアプリ', state: 'done' },
-          { id: 501, title: '今のアプリ', state: 'inProgress' },
+          { id: 502, title: '終わったアプリ', state: 'done', inTeamScope: true },
+          { id: 501, title: '今のアプリ', state: 'inProgress', inTeamScope: true },
+          { id: 504, title: '別のチームのアプリ', state: 'inProgress', inTeamScope: false },
         ],
         features: [
-          { id: 402, title: '後の機能', state: 'inProgress', epicId: 501, predecessorIds: [401, 404] },
-          { id: 401, title: '先の機能', state: 'new', epicId: 501, predecessorIds: [] },
-          { id: 404, title: '終わった機能', state: 'done', epicId: 502, predecessorIds: [] },
-          { id: 405, title: 'Epic の無い機能', state: 'new', epicId: null, predecessorIds: [] },
+          { id: 402, title: '後の機能', state: 'inProgress', epicId: 501, predecessorIds: [401, 404, 407], inTeamScope: true },
+          { id: 401, title: '先の機能', state: 'new', epicId: 501, predecessorIds: [], inTeamScope: true },
+          { id: 404, title: '終わった機能', state: 'done', epicId: 502, predecessorIds: [], inTeamScope: true },
+          { id: 405, title: 'Epic の無い機能', state: 'new', epicId: null, predecessorIds: [], inTeamScope: true },
+          { id: 406, title: '取り下げたものを指す機能', state: 'new', epicId: 503, predecessorIds: [403], inTeamScope: true },
+          { id: 407, title: '別のチームの機能', state: 'new', epicId: 504, predecessorIds: [], inTeamScope: false },
         ],
       });
     });
 
-    it('PORT-CONTRACT-53 取り下げた Epic と Feature は返さず、取り下げた Feature の下の PBI は親の番号をそのまま返す', async () => {
+    it('PORT-CONTRACT-53 取り下げた Epic と Feature は返さず、それを指す PBI の親や Feature の親と依存の先は番号をそのまま返す', async () => {
       // why: 取り下げたものを線表や Epic の候補に出さないため。PBI 側の親の番号は DevOps のリンクのままにし、一覧に無い番号を「Feature なし」とするかは使う側が決める(計画 epic-feature-read)
       const ds = await create(階層, () => T1);
       const { epics, features } = await ds.query.listEpicsAndFeatures();
@@ -641,7 +647,28 @@ for (const { create } of allMethods) {
         Epic: ids(epics).includes(503),
         Feature: ids(features).includes(403),
         取り下げたFeatureの下のPBI: (await ds.pbis.get(203))?.featureId,
-      }).toEqual({ Epic: false, Feature: false, 取り下げたFeatureの下のPBI: 403 });
+        指すFeature: features.find((f) => f.id === 406),
+      }).toEqual({
+        Epic: false,
+        Feature: false,
+        取り下げたFeatureの下のPBI: 403,
+        指すFeature: expect.objectContaining({ epicId: 503, predecessorIds: [403] }),
+      });
+    });
+
+    it('PORT-CONTRACT-54 Feature の下の PBI を、完了も含めてバックログの順に返し、取り下げた PBI と他の Feature の PBI は含めない', async () => {
+      // why: 線表は Feature ごとに Story の完了と進行中の件数と一覧を出すので、バックログに出ない完了した Story も要るため(#103)
+      const ds = await create(
+        { ...階層, pbis: [...階層.pbis, { ...pbi(206, 'done', 'P\\S1'), featureId: 402 }, { ...pbi(207, 'new', 'P'), featureId: 405 }] },
+        () => T1,
+      );
+      const pbis = await ds.query.listPbisOfFeatures([401, 402, 403]);
+      expect(pbis.map((p) => [p.id, p.featureId])).toEqual([
+        [201, 401],
+        [202, 401],
+        [204, 402],
+        [206, 402],
+      ]);
     });
   });
 }
