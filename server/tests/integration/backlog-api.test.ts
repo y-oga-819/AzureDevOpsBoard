@@ -171,8 +171,8 @@ describe('バックログの API', () => {
     expect({ rev: text.includes('"rev"'), 利用者の_ID: /"dev[12]"|assignedTo/.test(text) }).toEqual({ rev: false, 利用者の_ID: false });
   });
 
-  it('BACKLOG-API-5 DevOps 版では、準備中と返す', async () => {
-    // why: DevOps 版の読み取りはまだ作っていないので、画面が「準備中」と案内できるようにするため(DevOps 版の読み書きのストーリーで作る)
+  it('BACKLOG-API-5 DevOps 版でも、同じデータならモック版と同じ一覧を返す', async () => {
+    // why: バックログ画面はモック版で作ったので、DevOps 版に切り替えても同じ画面が出ることを、画面の API の応答で確かめるため(計画 devops-backlog-read)
     const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
     const az = new FakeAz();
     az.set('ok', [signedIn]);
@@ -184,8 +184,9 @@ describe('バックログの API', () => {
       settings: createMemorySettingsStore(チームAの設定),
       organizationBaseUrl: devops.organizationBaseUrl,
     });
-    const { status, body } = await バックログを読む(data);
-    expect({ status, body }).toEqual({ status: 501, body: { error: 'notImplemented' } });
+    const devOps版 = await バックログを読む(data);
+    const モック版 = await バックログを読む(mockData());
+    expect(devOps版).toEqual({ status: 200, body: モック版.body });
   });
 });
 
