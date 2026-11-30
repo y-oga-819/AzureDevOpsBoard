@@ -395,6 +395,7 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
       },
       // #99 で作る
       listEpicsAndFeatures: notYet,
+      listPbisOfFeatures: notYet,
       getWikiPage: wikiPage,
     },
     tasks: {

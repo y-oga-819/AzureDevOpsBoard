@@ -48,8 +48,12 @@ export interface BoardQuery {
    * Epic と Feature を、それぞれバックログの順に。取り下げたものは返さない(ADR-0020、計画 epic-feature-read)。
    * Feature は、チームの PBI(完了も含む)の親、チームのエリアの Feature、それらの依存の先の Feature(1 段だけ。別の Epic でも)。
    * Epic は、それらの Feature の親と、チームのエリアの Epic。親の Feature と Epic は、チームのエリアの外にあっても読む。
+   * 依存の先として読んだだけの Feature と、その親としてだけ読んだ Epic は、inTeamScope を false にする。
+   * 変わった作業項目(listChangedSince)には Epic と Feature を含めないので、変わったかは読み直すまで分からない。
    */
   listEpicsAndFeatures(): Promise<{ epics: EpicDto[]; features: FeatureDto[] }>;
+  /** 親がその Feature のどれかである PBI を、完了も含めてバックログの順に。取り下げた PBI は含めない(線表で Feature ごとの Story の件数と一覧を出す。計画 epic-feature-read) */
+  listPbisOfFeatures(featureIds: readonly number[]): Promise<PbiDto[]>;
   /** プロジェクト Wiki のページ。無ければ null。読むだけの画面はこれを使い、書く画面は WikiPageRepository を使う(計画 sprint-board の D8) */
   getWikiPage(path: string): Promise<WikiPageDto | null>;
 }
