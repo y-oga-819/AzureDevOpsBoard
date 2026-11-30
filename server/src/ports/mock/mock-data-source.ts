@@ -22,7 +22,9 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
   /** タスクを最後に変えた人。サンプルデータには記録が無いので、保存か作成するまでは無い(計画 external-change-notice) */
   const taskEditors = new Map<number, Person>();
   const tasks = new Map<number, TaskDto>(seed.tasks.map((t) => [t.id, { ...structuredClone(t), rev: 1, changedAt: createdAt }]));
-  const pbis = new Map<number, PbiDto>(seed.pbis.map((p) => [p.id, { ...structuredClone(p), rev: 1, changedAt: createdAt }]));
+  const pbis = new Map<number, PbiDto>(
+    seed.pbis.map((p) => [p.id, { ...structuredClone(p), featureId: p.featureId ?? null, rev: 1, changedAt: createdAt }]),
+  );
   const backlogOrder = seed.pbis.map((p) => p.id);
   const wikiPages = new Map<string, { content: string; version: number }>(
     seed.wikiPages.map((w) => [w.path, { content: w.content, version: 1 }]),
@@ -88,6 +90,13 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
         const after = (item: { changedAt: string }) => new Date(item.changedAt).getTime() > since.getTime();
         return { tasks: clone([...tasks.values()].filter(after)), pbis: clone([...pbis.values()].filter(after)) };
       },
+      // Epic と Feature は読み取り専用で変わらないので、seed から毎回作る。モック版にはエリアが無いので、全部をチームの範囲とみなす(計画 epic-feature-read)
+      listEpicsAndFeatures: async () => ({
+        epics: (seed.epics ?? []).flatMap(({ state, ...e }) => (state === 'removed' ? [] : [{ ...e, state }])),
+        features: (seed.features ?? []).flatMap(({ state, ...f }) =>
+          state === 'removed' ? [] : [{ ...structuredClone(f), predecessorIds: [...f.predecessorIds], state }],
+        ),
+      }),
       getWikiPage: async (path) => {
         const page = wikiPages.get(path);
         return page === undefined ? null : { path, content: page.content, version: String(page.version) };
@@ -142,6 +151,7 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
           changedAt: now().toISOString(),
           title: input.title,
           state: 'new',
+          featureId: null,
           iterationPath: seed.rootPath,
           description: '',
           acceptanceCriteria: '',
