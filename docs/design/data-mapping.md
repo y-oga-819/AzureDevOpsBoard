@@ -27,7 +27,7 @@ PBI とタスクは、Boards の標準のフィールド・タグ・リンクだ
 | PBI のスプリント | 「タスクが入っている一番新しいスプリント」を `System.IterationPath` に書き戻す |
 | タスク | チームのバックログ設定でタスクのレベルに当たる種類(Task)。`System.Title`・`System.State`(未着手=Proposed、進行中=InProgress、完了=Completed の分類で対応させる。Scrum は To Do/In Progress/Done、Agile は New/Active/Closed)・`System.AssignedTo`・`System.IterationPath`・`System.Description`(メモ) |
 | 親子 | `System.LinkTypes.Hierarchy-Reverse`(タスク → 親 PBI、PBI → 親 Feature、Feature → 親 Epic) |
-| Feature・Epic | 読み取り専用の値(集約にしない)。チームのエリアの外にあっても、PBI の親として読む。Epic はアプリの開発ごとの単位で、1 チームが 1 つの Epic を担当するので絞り込みには使わない |
+| Feature・Epic | 読み取り専用の値(集約にしない)。チームのエリアの外にあっても、PBI の親として読む。Epic はアプリの開発ごとの単位(プロジェクトに当たる)で、チームは Epic を順に担当する。接続の設定で Epic を選ぶと、バックログ画面と計画をその Epic の下の PBI に絞る(スプリント画面は絞らない) |
 | 依存 | `System.LinkTypes.Dependency-Reverse`(Predecessor) |
 | チームタスク | 親なしの Task |
 | タスク置き場 | 親なしの Task で、Iteration がルート |
