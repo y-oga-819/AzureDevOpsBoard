@@ -10,6 +10,7 @@ import type { PbiState, TaskState } from '../../src/ports/types.js';
  * - 作業項目のまとめての取得は 200 件まで。リンク($expand)とフィールドの指定を一緒に送ると 400(推測)
  *   読めない ID があると、`errorPolicy: Omit` なら その位置を null にして返し、指定しなければ全体を 404 にする(推測。計画の D7)
  * - seed の配列の順番を、BacklogPriority の値にする(PBI もタスクも)
+ * - PBI のリンクには、子のタスクへのリンク(Hierarchy-Forward)を seed のタスクの順で入れる(推測。計画 devops-backlog-read)
  * - Wiki のページの本文は `includeContent=true` のときだけ返す
  */
 export interface FakeBoardOptions {
@@ -29,6 +30,8 @@ export interface FakeBoardOptions {
   unreadableIds?: readonly number[];
   /** 優先順の値(BacklogPriority)が無い作業項目 */
   noPriorityIds?: readonly number[];
+  /** seed のタスクのうち、種類をタスク以外(Bug など)にする作業項目 */
+  workItemTypes?: Record<number, string>;
 }
 
 type Handled = { status: number; body?: unknown; headers?: Record<string, string> } | null;
@@ -52,7 +55,7 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
     const areaOf = (id: number) => options.areaPaths?.[id] ?? defaultArea;
     const tasks = data.tasks.map((t, index) => ({
       id: t.id,
-      type: 'Task',
+      type: options.workItemTypes?.[t.id] ?? 'Task',
       state: removed.has(t.id) ? 'Removed' : TASK_STATES[t.state],
       iterationPath: t.iterationPath,
       areaPath: areaOf(t.id),
@@ -90,7 +93,9 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
         'System.Description': p.description,
         'Microsoft.VSTS.Common.AcceptanceCriteria': p.acceptanceCriteria,
       },
-      relations: [] as { rel: string; url: string }[],
+      relations: data.tasks
+        .filter((t) => t.parentId === p.id)
+        .map((t) => ({ rel: 'System.LinkTypes.Hierarchy-Forward', url: `https://fake/_apis/wit/workItems/${t.id}` })),
     }));
     return [...tasks, ...pbis];
   };
