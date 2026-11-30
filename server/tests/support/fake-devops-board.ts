@@ -11,9 +11,10 @@ import type { PbiFields, PbiState, Person, TaskFields, TaskState } from '../../s
  *   エリアパスの条件どうしは「または」、ほかの条件は「かつ」として扱う。結果は seed の配列の順(= 優先順)
  * - 作業項目のまとめての取得は 200 件まで。リンク($expand)とフィールドの指定を一緒に送ると 400(推測)
  *   読めない ID があると、`errorPolicy: Omit` なら その位置を null にして返し、指定しなければ全体を 404 にする(推測。計画の D7)
- * - プロセスは Scrum(既定)か Agile。種類・状態・並び順のフィールドの名前は、プロセスごとの表(PROCESSES)で決める(計画 devops-process-config)
+ * - プロセスは Scrum(既定)・Agile・独自のプロセス(種類・状態・並び順のフィールドの名前が全部違い、要求のレベルに種類が 2 つ)。種類・状態・並び順のフィールドの名前は、プロセスごとの表(PROCESSES)で決める(計画 devops-process-config)
  *   チームのバックログ設定(work/backlogconfiguration)と、プロジェクトの作業項目の種類の一覧(wit/workitemtypes。種類ごとの状態と分類を含む)を返す(推測。計画の「確かめられていないこと」)
- *   seed の状態は、プロセスの表で DevOps の状態の名前にする。Agile の PBI の未着手(approved)は New
+ *   seed の状態は、プロセスの表で DevOps の状態の名前にする。Agile の PBI の未着手(approved)は New。要求のレベルの種類は seed の PBI に交互に割り当てる
+ *   まとめての取得の fields に、そのプロセスに無いフィールド(Agile の BacklogPriority など)を指定すると 400(推測)
  * - seed の配列の順番を、プロセスの並び順のフィールド(Scrum は BacklogPriority、Agile は StackRank)の値にする(PBI もタスクも)。WIQL の並び順がそのフィールドでなければ 400
  * - PBI のリンクには、子のタスクへのリンク(Hierarchy-Forward)を seed のタスクの順で入れる(推測。計画 devops-backlog-read)
  * - Wiki のページの本文は `includeContent=true` のときだけ返す
@@ -70,7 +71,7 @@ type Handled = { status: number; body?: unknown; headers?: Record<string, string
 const WIKI_ID = 'f1e2d3c4-b5a6-4978-8a6b-5c4d3e2f1a0b';
 const CODE_WIKI_ID = 'c0de0000-b5a6-4978-8a6b-5c4d3e2f1a0b';
 
-export type FakeProcess = 'scrum' | 'agile';
+export type FakeProcess = 'scrum' | 'agile' | 'custom';
 type StateCategory = 'Proposed' | 'InProgress' | 'Resolved' | 'Completed' | 'Removed';
 type FakeType = { name: string; states: [string, StateCategory][] };
 
@@ -78,19 +79,23 @@ type FakeType = { name: string; states: [string, StateCategory][] };
 export const PROCESSES: Record<
   FakeProcess,
   {
-    pbiType: string;
+    /** 要求のレベルの種類と、seed の状態を置く名前。seed の PBI に順に(交互に)割り当てる */
+    pbiTypes: { name: string; states: Record<PbiState, string> }[];
     taskType: string;
     orderField: string;
-    pbiStates: Record<PbiState, string>;
     taskStates: Record<TaskState, string>;
     types: FakeType[];
   }
 > = {
   scrum: {
-    pbiType: 'Product Backlog Item',
+    pbiTypes: [
+      {
+        name: 'Product Backlog Item',
+        states: { new: 'New', approved: 'Approved', committed: 'Committed', done: 'Done', removed: 'Removed' },
+      },
+    ],
     taskType: 'Task',
     orderField: 'Microsoft.VSTS.Common.BacklogPriority',
-    pbiStates: { new: 'New', approved: 'Approved', committed: 'Committed', done: 'Done', removed: 'Removed' },
     taskStates: { todo: 'To Do', inProgress: 'In Progress', done: 'Done', removed: 'Removed' },
     types: [
       {
@@ -143,10 +148,9 @@ export const PROCESSES: Record<
     ],
   },
   agile: {
-    pbiType: 'User Story',
+    pbiTypes: [{ name: 'User Story', states: { new: 'New', approved: 'New', committed: 'Active', done: 'Closed', removed: 'Removed' } }],
     taskType: 'Task',
     orderField: 'Microsoft.VSTS.Common.StackRank',
-    pbiStates: { new: 'New', approved: 'New', committed: 'Active', done: 'Closed', removed: 'Removed' },
     taskStates: { todo: 'New', inProgress: 'Active', done: 'Closed', removed: 'Removed' },
     types: [
       {
@@ -199,6 +203,73 @@ export const PROCESSES: Record<
       },
     ],
   },
+  // 継承プロセスで種類・状態・並び順のフィールドの名前を全部変え、要求のレベルに状態の名前の違う種類を 2 つ置いたプロセス
+  custom: {
+    pbiTypes: [
+      { name: 'Story', states: { new: 'Idea', approved: 'Idea', committed: 'Building', done: 'Shipped', removed: 'Dropped' } },
+      { name: 'Ticket', states: { new: 'Open', approved: 'Open', committed: 'Working', done: 'Fixed', removed: 'Cancelled' } },
+    ],
+    taskType: 'Work',
+    orderField: 'Custom.Rank',
+    taskStates: { todo: 'Queued', inProgress: 'Doing', done: 'Finished', removed: 'Discarded' },
+    types: [
+      {
+        name: 'Story',
+        states: [
+          ['Idea', 'Proposed'],
+          ['Ready', 'Proposed'],
+          ['Building', 'InProgress'],
+          ['Reviewing', 'Resolved'],
+          ['Shipped', 'Completed'],
+          ['Dropped', 'Removed'],
+        ],
+      },
+      {
+        name: 'Ticket',
+        states: [
+          ['Open', 'Proposed'],
+          ['Working', 'InProgress'],
+          ['Fixed', 'Completed'],
+          ['Cancelled', 'Removed'],
+        ],
+      },
+      {
+        name: 'Work',
+        states: [
+          ['Queued', 'Proposed'],
+          ['Doing', 'InProgress'],
+          ['Finished', 'Completed'],
+          ['Discarded', 'Removed'],
+        ],
+      },
+      {
+        name: 'Bug',
+        states: [
+          ['Open', 'Proposed'],
+          ['Working', 'InProgress'],
+          ['Fixed', 'Completed'],
+        ],
+      },
+      {
+        name: 'Feature',
+        states: [
+          ['Idea', 'Proposed'],
+          ['Building', 'InProgress'],
+          ['Shipped', 'Completed'],
+          ['Dropped', 'Removed'],
+        ],
+      },
+      {
+        name: 'Epic',
+        states: [
+          ['Idea', 'Proposed'],
+          ['Building', 'InProgress'],
+          ['Shipped', 'Completed'],
+          ['Dropped', 'Removed'],
+        ],
+      },
+    ],
+  },
 };
 
 /** DevOps の人の項目(IdentityRef)の形 */
@@ -215,6 +286,23 @@ export function createFakeBoard(
 ) {
   const { teamId } = options;
   const process = PROCESSES[options.process ?? 'scrum'];
+  /** seed の PBI の位置から、要求のレベルの種類を決める(交互に割り当てる) */
+  const pbiTypeOf = (index: number) => process.pbiTypes[index % process.pbiTypes.length] as (typeof process.pbiTypes)[number];
+  /** このプロセスの作業項目が持つフィールド。まとめての取得で、これ以外を指定すると 400 */
+  const knownFields = new Set([
+    'System.WorkItemType',
+    'System.Title',
+    'System.State',
+    'System.IterationPath',
+    'System.AreaPath',
+    'System.Description',
+    'System.ChangedDate',
+    'System.ChangedBy',
+    'System.AssignedTo',
+    'System.Tags',
+    'Microsoft.VSTS.Common.AcceptanceCriteria',
+    process.orderField,
+  ]);
   /** 更新で変えた状態の名前。seed の状態より優先する */
   const stateNames = new Map(Object.entries(options.stateNames ?? {}).map(([id, name]) => [Number(id), name]));
   // 更新で書き換えるので写して持つ(テストごとに同じ seed を使うため)
@@ -239,7 +327,7 @@ export function createFakeBoard(
     const tasks = data.tasks.map((t, index) => ({
       id: t.id,
       type: options.workItemTypes?.[t.id] ?? process.taskType,
-      state: stateNames.get(t.id) ?? (removed.has(t.id) ? 'Removed' : process.taskStates[t.state]),
+      state: stateNames.get(t.id) ?? process.taskStates[removed.has(t.id) ? 'removed' : t.state],
       iterationPath: t.iterationPath,
       areaPath: areaOf(t.id),
       changedAt: changedAtOf(t.id),
@@ -257,23 +345,26 @@ export function createFakeBoard(
         ...t.predecessorIds.map((id) => ({ rel: 'System.LinkTypes.Dependency-Reverse', url: `https://fake/_apis/wit/workItems/${id}` })),
       ],
     }));
-    const pbis = data.pbis.map((p, index) => ({
-      id: p.id,
-      type: process.pbiType,
-      state: stateNames.get(p.id) ?? process.pbiStates[p.state],
-      iterationPath: p.iterationPath,
-      areaPath: areaOf(p.id),
-      changedAt: changedAtOf(p.id),
-      priority: (index + 1) * 10,
-      fields: {
-        'System.Title': p.title,
-        'System.Description': p.description,
-        'Microsoft.VSTS.Common.AcceptanceCriteria': p.acceptanceCriteria,
-      },
-      relations: data.tasks
-        .filter((t) => t.parentId === p.id)
-        .map((t) => ({ rel: 'System.LinkTypes.Hierarchy-Forward', url: `https://fake/_apis/wit/workItems/${t.id}` })),
-    }));
+    const pbis = data.pbis.map((p, index) => {
+      const pbiType = pbiTypeOf(index);
+      return {
+        id: p.id,
+        type: pbiType.name,
+        state: stateNames.get(p.id) ?? pbiType.states[p.state],
+        iterationPath: p.iterationPath,
+        areaPath: areaOf(p.id),
+        changedAt: changedAtOf(p.id),
+        priority: (index + 1) * 10,
+        fields: {
+          'System.Title': p.title,
+          'System.Description': p.description,
+          'Microsoft.VSTS.Common.AcceptanceCriteria': p.acceptanceCriteria,
+        },
+        relations: data.tasks
+          .filter((t) => t.parentId === p.id)
+          .map((t) => ({ rel: 'System.LinkTypes.Hierarchy-Forward', url: `https://fake/_apis/wit/workItems/${t.id}` })),
+      };
+    });
     return [...tasks, ...pbis];
   };
 
@@ -394,7 +485,7 @@ export function createFakeBoard(
       return { status: options.revMismatchStatus ?? 412, body: { message: 'fake: the rev does not match' } };
     }
     const task = data.tasks.find((t) => t.id === id && item.type === process.taskType);
-    const pbi = data.pbis.find((p) => p.id === id && item.type === process.pbiType);
+    const pbi = data.pbis.find((p) => p.id === id && process.pbiTypes.some((t) => t.name === item.type));
     const target: { title: string; iterationPath: string; description: string } | undefined = task ?? pbi;
     if (target === undefined) return { status: 400, body: { message: 'fake: unsupported work item type' } };
     const invalid = { status: 400, body: { message: 'fake: invalid patch' } };
@@ -490,6 +581,8 @@ export function createFakeBoard(
       if (path === 'wit/workitemsbatch' && method === 'POST') {
         const request = JSON.parse(await body()) as { ids: number[]; $expand?: string; fields?: string[]; errorPolicy?: string };
         if (request.ids.length > 200) return { status: 400, body: { message: 'VS403474: too many ids' } };
+        const unknown = request.fields?.find((f) => !knownFields.has(f));
+        if (unknown !== undefined) return { status: 400, body: { message: `TF51535: Cannot find field ${unknown}.` } };
         if (request.$expand !== undefined && request.fields !== undefined) {
           return { status: 400, body: { message: 'The expand parameter can not be used with the fields parameter.' } };
         }
@@ -550,8 +643,8 @@ export function backlogConfigurationJson(name: FakeProcess) {
       id: 'Microsoft.RequirementCategory',
       name: 'Stories',
       type: 'requirement',
-      workItemTypes: [typeRef(process.pbiType)],
-      defaultWorkItemType: typeRef(process.pbiType),
+      workItemTypes: process.pbiTypes.map((t) => typeRef(t.name)),
+      defaultWorkItemType: typeRef(process.pbiTypes[0]?.name ?? ''),
     },
     taskBacklog: {
       id: 'Microsoft.TaskCategory',
