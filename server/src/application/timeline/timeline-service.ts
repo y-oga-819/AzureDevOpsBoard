@@ -30,7 +30,8 @@ export function createTimelineService(data: DataSource, settings: SettingsStore)
       ]);
       const { options, selected } = chooseApp(epics, features, requested);
       const loose = looseStories(backlog.pbis, features, sprints);
-      if (selected === null) return { kind: 'found', epics: options, selected, looseStories: loose, features: [], cycles: [], dependency: 'none' };
+      if (selected === null)
+        return { kind: 'found', epics: options, selected, looseStories: loose, features: [], cycles: [], dependency: 'none' };
       const ids = featuresOf(epics, features, selected).map((f) => f.id);
       const stories = ids.length === 0 ? [] : await data.query.listPbisOfFeatures(ids);
       return {

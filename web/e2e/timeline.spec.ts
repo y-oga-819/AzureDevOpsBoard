@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('線表を開く', () => {
-  test('E2E-TIMELINE-1 メニューから線表を開くと、ボトルネックの Feature が目立ち、Story を開いて押すと前後が強調される', async ({ page }) => {
+  test('E2E-TIMELINE-1 メニューから線表を開くと、ボトルネックの Feature が目立ち、Story を開いて押すと前後が強調される', async ({
+    page,
+  }) => {
     // why: 画面から線表の API、サーバーの並べる計算、モック版のサンプルデータまでが、利用者と同じ経路でつながることを確かめるため
     await page.goto('/');
     await page.getByRole('navigation', { name: 'メインメニュー' }).getByRole('link', { name: '線表' }).click();

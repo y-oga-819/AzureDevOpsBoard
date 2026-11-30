@@ -128,11 +128,16 @@ describe('線表の画面', () => {
       .getAllByRole('group')
       .filter((g) => g.classList.contains('is-dim'))
       .map((g) => g.getAttribute('aria-label'));
-    expect({ 薄い, 押した: within(カード('#111 案件一覧')).getByRole('button', { name: '#111 案件一覧' }).getAttribute('aria-pressed') }).toEqual({
+    expect({
+      薄い,
+      押した: within(カード('#111 案件一覧')).getByRole('button', { name: '#111 案件一覧' }).getAttribute('aria-pressed'),
+    }).toEqual({
       薄い: ['#113 監査'],
       押した: 'true',
     });
-    expect(説明()).toBe('#111 案件一覧先の Feature: #110 ログイン、#114 案件データの取り込み後の Feature: #112 案件詳細、#108 通知(間接も合わせて 2 件)');
+    expect(説明()).toBe(
+      '#111 案件一覧先の Feature: #110 ログイン、#114 案件データの取り込み後の Feature: #112 案件詳細、#108 通知(間接も合わせて 2 件)',
+    );
   });
 
   it('TIMELINE-SCREEN-6 別のアプリの依存と循環の知らせを出す', async () => {
@@ -140,12 +145,16 @@ describe('線表の画面', () => {
     開く({
       status: 200,
       body: timeline({
-        features: [feature(1, 'A', { column: 2, predecessorIds: [2] }), feature(2, 'B', { column: 2, predecessorIds: [1] }), feature(113, '監査', {
-          external: [
-            { id: 305, title: '監査ログの保存先を用意する', appTitle: '共通基盤' },
-            { id: 307, title: '共通の部品', appTitle: null },
-          ],
-        })],
+        features: [
+          feature(1, 'A', { column: 2, predecessorIds: [2] }),
+          feature(2, 'B', { column: 2, predecessorIds: [1] }),
+          feature(113, '監査', {
+            external: [
+              { id: 305, title: '監査ログの保存先を用意する', appTitle: '共通基盤' },
+              { id: 307, title: '共通の部品', appTitle: null },
+            ],
+          }),
+        ],
         cycles: [[1, 2]],
         dependency: 'noBottleneck',
       }),
@@ -170,7 +179,10 @@ describe('線表の画面', () => {
     const 依存なし = 説明();
     cleanup();
     vi.unstubAllGlobals();
-    開く({ status: 200, body: timeline({ features: [feature(1, 'A'), feature(2, 'B', { column: 2, predecessorIds: [1] })], dependency: 'noBottleneck' }) });
+    開く({
+      status: 200,
+      body: timeline({ features: [feature(1, 'A'), feature(2, 'B', { column: 2, predecessorIds: [1] })], dependency: 'noBottleneck' }),
+    });
     await screen.findByRole('group', { name: '#1 A' });
 
     expect({ 依存なし, ボトルネックなし: 説明() }).toEqual({
@@ -232,12 +244,16 @@ describe('線表と外の変更の取り込み', () => {
     window.history.pushState({}, '', '/timeline');
     render(<App />);
     const ヘッダー = screen.getByRole('banner');
+    await screen.findByRole('group', { name: '#110 ログイン' });
     await within(ヘッダー).findByText(/同期済み/);
-    await waitFor(() => expect(回数).toBe(2));
+    const 開いたときの回数 = 回数;
 
     fireEvent.click(within(ヘッダー).getByRole('button', { name: '今すぐ同期' }));
 
     expect(await within(ヘッダー).findByText('DevOps 側の変更を 2 件取り込みました')).toBeTruthy();
-    expect(within(ヘッダー).queryByText('DevOps と同期できませんでした')).toBeNull();
+    expect({ 読み直した: 回数 > 開いたときの回数, 失敗: within(ヘッダー).queryByText('DevOps と同期できませんでした') }).toEqual({
+      読み直した: true,
+      失敗: null,
+    });
   });
 });

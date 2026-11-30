@@ -5,7 +5,12 @@ import type { EpicDto, FeatureDto, PbiDto, PbiState, PortfolioState, SprintDto }
 const アプリ = 100;
 const 別のアプリ = 300;
 
-const epic = (id: number, title: string, state: PortfolioState = 'inProgress', inTeamScope = true): EpicDto => ({ id, title, state, inTeamScope });
+const epic = (id: number, title: string, state: PortfolioState = 'inProgress', inTeamScope = true): EpicDto => ({
+  id,
+  title,
+  state,
+  inTeamScope,
+});
 const feature = (id: number, 先: number[] = [], 追加: Partial<FeatureDto> = {}): FeatureDto => ({
   id,
   title: `Feature ${id}`,
@@ -27,7 +32,13 @@ const story = (id: number, featureId: number | null, state: PbiState = 'new', it
   description: '',
   acceptanceCriteria: '',
 });
-const sprint = (n: number): SprintDto => ({ id: `s${n}`, name: `スプリント ${n}`, path: `P\\スプリント ${n}`, startDate: null, finishDate: null });
+const sprint = (n: number): SprintDto => ({
+  id: `s${n}`,
+  name: `スプリント ${n}`,
+  path: `P\\スプリント ${n}`,
+  startDate: null,
+  finishDate: null,
+});
 const スプリント一覧 = [sprint(11), sprint(12), sprint(13)];
 const アプリ一覧 = [epic(アプリ, '案件管理アプリ'), epic(別のアプリ, '共通基盤', 'inProgress', false)];
 
@@ -66,8 +77,18 @@ describe('線表は Feature を依存の順に列へ並べる', () => {
 
   it.each([
     { id: 'TIMELINE-4 状態が完了なら Story に未完了があっても完了', 状態: 'done' as const, Story: [story(1, 10, 'committed')], 完了: true },
-    { id: 'TIMELINE-5 状態が新規でも Story が全部完了なら完了', 状態: 'new' as const, Story: [story(1, 10, 'done'), story(2, 10, 'done')], 完了: true },
-    { id: 'TIMELINE-6 Story の一部が未完了なら未完了', 状態: 'inProgress' as const, Story: [story(1, 10, 'done'), story(2, 10, 'new')], 完了: false },
+    {
+      id: 'TIMELINE-5 状態が新規でも Story が全部完了なら完了',
+      状態: 'new' as const,
+      Story: [story(1, 10, 'done'), story(2, 10, 'done')],
+      完了: true,
+    },
+    {
+      id: 'TIMELINE-6 Story の一部が未完了なら未完了',
+      状態: 'inProgress' as const,
+      Story: [story(1, 10, 'done'), story(2, 10, 'new')],
+      完了: false,
+    },
     { id: 'TIMELINE-7 Story が 0 件で状態が完了でなければ未完了', 状態: 'new' as const, Story: [], 完了: false },
   ])('$id', ({ 状態, Story, 完了 }) => {
     // why: Feature の状態は人が付ける値で、Story が全部終わっても新規のままのことがある。それではボトルネックが消えない
@@ -210,8 +231,18 @@ describe('線表で見るアプリ(Epic)を選ぶ', () => {
 
   it.each([
     { id: 'TIMELINE-19 指定が候補にあれば完了したアプリでもそれを選ぶ', 指定: '90', アプリ: [完了したアプリ, 進行中のアプリ], 期待: 90 },
-    { id: 'TIMELINE-20 指定が無ければ未完了のアプリのうちバックログの順で最初', 指定: null, アプリ: [完了したアプリ, 進行中のアプリ, 次のアプリ], 期待: 100 },
-    { id: 'TIMELINE-21 指定が候補に無ければ未完了のアプリの最初', 指定: '300', アプリ: [完了したアプリ, 進行中のアプリ, 範囲の外のアプリ], 期待: 100 },
+    {
+      id: 'TIMELINE-20 指定が無ければ未完了のアプリのうちバックログの順で最初',
+      指定: null,
+      アプリ: [完了したアプリ, 進行中のアプリ, 次のアプリ],
+      期待: 100,
+    },
+    {
+      id: 'TIMELINE-21 指定が候補に無ければ未完了のアプリの最初',
+      指定: '300',
+      アプリ: [完了したアプリ, 進行中のアプリ, 範囲の外のアプリ],
+      期待: 100,
+    },
     { id: 'TIMELINE-22 数字でない指定は無いのと同じ', 指定: 'abc', アプリ: [完了したアプリ, 進行中のアプリ], 期待: 100 },
     { id: 'TIMELINE-23 全部完了なら候補の最初', 指定: null, アプリ: [完了したアプリ, epic(91, '受付アプリ', 'done')], 期待: 90 },
     { id: 'TIMELINE-24 候補が 0 件なら選ばない', 指定: null, アプリ: [範囲の外のアプリ], 期待: null },

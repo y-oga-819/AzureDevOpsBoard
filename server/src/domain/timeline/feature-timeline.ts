@@ -80,7 +80,8 @@ export function chooseApp(
   const epicIds = new Set(epics.map((e) => e.id));
   const options: AppOption[] = epics.filter((e) => e.inTeamScope).map((e) => ({ id: e.id, title: e.title, done: e.state === 'done' }));
   if (features.some((f) => isOrphan(f, epicIds))) options.push({ id: 'none', title: null, done: false });
-  const wanted: AppSelection | null = requested === 'none' ? 'none' : requested !== null && /^\d+$/.test(requested) ? Number(requested) : null;
+  const wanted: AppSelection | null =
+    requested === 'none' ? 'none' : requested !== null && /^\d+$/.test(requested) ? Number(requested) : null;
   const fallback = options.find((o) => o.id !== 'none' && !o.done) ?? options[0];
   const selected = options.find((o) => o.id === wanted) ?? fallback;
   return { options, selected: selected?.id ?? null };
