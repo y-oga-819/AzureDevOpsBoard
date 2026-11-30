@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { ConnectionSeed } from '../../src/ports/connection.js';
 import type { DataSourceSeed } from '../../src/ports/seed.js';
 import { fakeToken } from './fake-az.js';
-import { createFakeBoard, type FakeBoardOptions } from './fake-devops-board.js';
+import { createFakeBoard, type FakeBoardOptions, type FakeWorkItemPatch } from './fake-devops-board.js';
 
 /**
  * Azure DevOps の REST を真似る偽のサーバー(テスト用。ADR-0008)。テストの中で 127.0.0.1 に立てる。
@@ -35,6 +35,8 @@ export interface FakeDevOps {
   createdWorkItems(): number;
   /** 受け取った要求のパス(届いた順) */
   requests(): string[];
+  /** 受け取った作業項目の更新(届いた順) */
+  workItemPatches(): FakeWorkItemPatch[];
   close(): Promise<void>;
 }
 
@@ -43,8 +45,18 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
   const boardTeam = seed.organizations
     .flatMap((o) => o.projects.flatMap((p) => p.teams.map((t) => ({ project: p.name, team: t }))))
     .find((x) => x.team.id === boardOptions?.teamId);
+  /** エリアパスからチームを引き、そのチームの書き込みの権限を返す(作業項目の作成と同じ決め方) */
+  const canWrite = (areaPath: string) => {
+    const project = seed.organizations.flatMap((o) => o.projects).find((p) => p.name === boardTeam?.project);
+    const team = project?.teams.find(
+      (t) => areaPath === `${project.name}\\${t.name}` || areaPath.startsWith(`${project.name}\\${t.name}\\`),
+    );
+    return seed.permissions.find((p) => p.teamId === team?.id)?.write ?? true;
+  };
   const board =
-    boardOptions === undefined || boardTeam === undefined ? null : createFakeBoard(boardOptions, boardTeam.project, boardTeam.team.name);
+    boardOptions === undefined || boardTeam === undefined
+      ? null
+      : createFakeBoard(boardOptions, boardTeam.project, boardTeam.team.name, canWrite);
   let created = 0;
   const received: string[] = [];
   const acceptedToken = seed.signedIn === null ? null : fakeToken(seed.signedIn);
@@ -134,7 +146,13 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
     if (project === undefined) return send(res, 404, { message: 'TF200016: project not found' });
 
     if (second === '_apis' && board !== null) {
-      const handled = await board.handleProject(tail.join('/'), url, req.method ?? 'GET', () => readBody(req));
+      const handled = await board.handleProject(
+        tail.join('/'),
+        url,
+        req.method ?? 'GET',
+        () => readBody(req),
+        req.headers['content-type'] ?? '',
+      );
       if (handled !== null) return send(res, handled.status, handled.body, handled.headers);
     }
 
@@ -188,6 +206,7 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
     respond: (pathIncludes, response) => overrides.push({ pathIncludes, response }),
     createdWorkItems: () => created,
     requests: () => [...received],
+    workItemPatches: () => board?.patches() ?? [],
     close: () =>
       new Promise<void>((ok) => {
         server.closeAllConnections();

@@ -1,5 +1,5 @@
 import type { DataSourceSeed } from '../../src/ports/seed.js';
-import type { PbiState, Person, TaskState } from '../../src/ports/types.js';
+import type { PbiFields, PbiState, Person, TaskFields, TaskState } from '../../src/ports/types.js';
 
 /**
  * 偽の DevOps サーバーの、チームの Boards と Wiki の読み取り(テスト用。計画 sprint-board)。
@@ -15,6 +15,10 @@ import type { PbiState, Person, TaskState } from '../../src/ports/types.js';
  * - PBI のリンクには、子のタスクへのリンク(Hierarchy-Forward)を seed のタスクの順で入れる(推測。計画 devops-backlog-read)
  * - Wiki のページの本文は `includeContent=true` のときだけ返す
  * - 最後に変えた人(System.ChangedBy)は、担当と同じ形(id・表示名・uniqueName)で返す。指定の無い作業項目には返さない
+ * - 作業項目の更新(PATCH、計画 devops-work-item-save の D6)は、seed を写したものを書き換え、rev を 1 増やし、変わった時刻(now)と最後に変えた人(自分)を付ける
+ *   `test /rev` が合わなければ revMismatchStatus(既定は 412。本物の状態コードは確かめていない)。書けないチームのエリアの作業項目は 400 と TF237111(作成と同じ。推測)
+ *   書けるのはタイトル・状態・スプリント・担当・説明・完了条件だけ。知らない項目・状態の名前・人は 400。説明などは送られた HTML のまま持つ
+ *   担当は uniqueName(`<id>@contoso.com`)で受け付け、空の文字で外す。Content-Type が application/json-patch+json でなければ 415(推測)。応答は、まとめての取得の 1 件と同じ形
  */
 export interface FakeBoardOptions {
   /** このデータを持つチーム */
@@ -39,6 +43,18 @@ export interface FakeBoardOptions {
   changedBy?: Record<number, Person>;
   /** 作業項目ごとの変更時刻(System.ChangedDate)。書いていない作業項目は DEFAULT_CHANGED_AT */
   changedAt?: Record<number, string>;
+  /** 更新で付ける変わった時刻の時計。既定は今の時刻 */
+  now?: () => Date;
+  /** 更新の `test /rev` が合わないときの状態コード。既定は 412 */
+  revMismatchStatus?: number;
+  /** 作業項目ごとの、Markdown の形式で保存されている項目(応答の multilineFieldsFormat。形は推測) */
+  markdownFields?: Record<number, readonly string[]>;
+}
+
+/** 偽のサーバーが受け取った作業項目の更新(JSON Patch) */
+export interface FakeWorkItemPatch {
+  id: number;
+  ops: { op: string; path: string; value?: unknown }[];
 }
 
 /** 変更時刻の指定の無い作業項目の変更時刻 */
@@ -56,8 +72,24 @@ const identity = (person: Person) => ({ id: person.id, displayName: person.displ
 
 const timestamp = (date: string | null) => (date === null ? undefined : `${date}T00:00:00Z`);
 
-export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSeed }, projectName: string, teamName: string) {
-  const { data, teamId } = options;
+export function createFakeBoard(
+  options: FakeBoardOptions & { data: DataSourceSeed },
+  projectName: string,
+  teamName: string,
+  /** そのエリアパスの作業項目を書けるか(fake-devops.ts が接続の seed の権限から決める) */
+  canWrite: (areaPath: string) => boolean = () => true,
+) {
+  const { teamId } = options;
+  // 更新で書き換えるので写して持つ(テストごとに同じ seed を使うため)
+  const data = structuredClone(options.data) as Omit<DataSourceSeed, 'tasks' | 'pbis'> & {
+    tasks: (TaskFields & { id: number })[];
+    pbis: (PbiFields & { id: number })[];
+  };
+  const now = options.now ?? (() => new Date());
+  const revs = new Map<number, number>();
+  const changedAt = new Map(Object.entries(options.changedAt ?? {}).map(([id, at]) => [Number(id), at]));
+  const changedBy = new Map(Object.entries(options.changedBy ?? {}).map(([id, person]) => [Number(id), person]));
+  const patches: FakeWorkItemPatch[] = [];
   const removed = new Set(options.removedTaskIds ?? []);
   const unreadable = new Set(options.unreadableIds ?? []);
   const noPriority = new Set(options.noPriorityIds ?? []);
@@ -66,7 +98,7 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
   const items = () => {
     const defaultArea = `${projectName}\\${teamName}`;
     const areaOf = (id: number) => options.areaPaths?.[id] ?? defaultArea;
-    const changedAtOf = (id: number) => options.changedAt?.[id] ?? DEFAULT_CHANGED_AT;
+    const changedAtOf = (id: number) => changedAt.get(id) ?? DEFAULT_CHANGED_AT;
     const tasks = data.tasks.map((t, index) => ({
       id: t.id,
       type: options.workItemTypes?.[t.id] ?? 'Task',
@@ -168,10 +200,108 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
       .map((item) => item.id);
   };
 
+  type Item = ReturnType<typeof items>[number];
+
+  /** まとめての取得の 1 件と、更新の応答の形 */
+  const workItemJson = (item: Item, request: { $expand?: string; fields?: string[] }) => {
+    const by = changedBy.get(item.id);
+    const markdown = options.markdownFields?.[item.id];
+    const fields: Record<string, unknown> = {
+      'System.WorkItemType': item.type,
+      'System.State': item.state,
+      'System.IterationPath': item.iterationPath,
+      'System.AreaPath': item.areaPath,
+      'System.ChangedDate': item.changedAt,
+      ...(noPriority.has(item.id) ? {} : { 'Microsoft.VSTS.Common.BacklogPriority': item.priority }),
+      ...(by === undefined ? {} : { 'System.ChangedBy': identity(by) }),
+      ...item.fields,
+    };
+    // フィールドを指定したら、指定したフィールドだけを返す
+    const picked =
+      request.fields === undefined ? fields : Object.fromEntries(Object.entries(fields).filter(([k]) => request.fields?.includes(k)));
+    return {
+      id: item.id,
+      rev: revs.get(item.id) ?? 1,
+      fields: picked,
+      ...(request.$expand?.toLowerCase() === 'relations' ? { relations: item.relations } : {}),
+      ...(markdown === undefined ? {} : { multilineFieldsFormat: Object.fromEntries(markdown.map((f) => [f, 'markdown'])) }),
+    };
+  };
+
+  const people = () => [data.me, ...data.members];
+  const reverse = <T extends string>(map: Record<T, string>, name: unknown) =>
+    (Object.entries(map) as [T, string][]).find(([, devops]) => devops === name)?.[0];
+
+  /** 作業項目の更新(計画 devops-work-item-save の D6) */
+  const updateWorkItem = (id: number, ops: FakeWorkItemPatch['ops'], url: URL, contentType: string): Handled => {
+    patches.push({ id, ops });
+    if (contentType !== 'application/json-patch+json') return { status: 415, body: { message: 'fake: use application/json-patch+json' } };
+    const item = items().find((i) => i.id === id);
+    if (item === undefined || unreadable.has(id)) {
+      return { status: 404, body: { message: `TF401232: Work item ${id} does not exist, or you do not have permissions to read it.` } };
+    }
+    if (!canWrite(item.areaPath)) {
+      return {
+        status: 400,
+        body: {
+          message: 'TF237111: The current user does not have permissions to save work items under the specified area path.',
+          typeKey: 'WorkItemTrackingAreaPathPermissionException',
+        },
+      };
+    }
+    const rev = revs.get(id) ?? 1;
+    const test = ops.find((op) => op.op === 'test' && op.path === '/rev');
+    if (test !== undefined && test.value !== rev) {
+      return { status: options.revMismatchStatus ?? 412, body: { message: 'fake: the rev does not match' } };
+    }
+    const task = data.tasks.find((t) => t.id === id && item.type === 'Task');
+    const pbi = data.pbis.find((p) => p.id === id && item.type === 'Product Backlog Item');
+    const target: { title: string; iterationPath: string; description: string } | undefined = task ?? pbi;
+    if (target === undefined) return { status: 400, body: { message: 'fake: unsupported work item type' } };
+    const invalid = { status: 400, body: { message: 'fake: invalid patch' } };
+    for (const op of ops) {
+      if (op.op === 'test') continue;
+      const field = op.path.replace(/^\/fields\//, '');
+      const value = op.value;
+      if (op.op !== 'add' && op.op !== 'replace') return invalid;
+      if (field === 'System.Title' && typeof value === 'string') target.title = value;
+      else if (field === 'System.IterationPath' && typeof value === 'string') target.iterationPath = value;
+      else if (field === 'System.Description' && typeof value === 'string') target.description = value;
+      else if (field === 'Microsoft.VSTS.Common.AcceptanceCriteria' && typeof value === 'string' && pbi !== undefined)
+        pbi.acceptanceCriteria = value;
+      else if (field === 'System.State' && task !== undefined && reverse(TASK_STATES, value) !== undefined) {
+        task.state = reverse(TASK_STATES, value) ?? task.state;
+        removed.delete(id);
+      } else if (field === 'System.State' && pbi !== undefined && reverse(PBI_STATES, value) !== undefined) {
+        pbi.state = reverse(PBI_STATES, value) ?? pbi.state;
+      } else if (field === 'System.AssignedTo' && task !== undefined && value === '') task.assignedTo = null;
+      else if (field === 'System.AssignedTo' && task !== undefined) {
+        const person = people().find((p) => identity(p).uniqueName === value);
+        if (person === undefined) return { status: 400, body: { message: `fake: unknown identity ${String(value)}` } };
+        task.assignedTo = person;
+      } else return invalid;
+    }
+    revs.set(id, rev + 1);
+    changedAt.set(id, now().toISOString());
+    changedBy.set(id, data.me);
+    const updated = items().find((i) => i.id === id);
+    return updated === undefined
+      ? invalid
+      : { status: 200, body: workItemJson(updated, { $expand: url.searchParams.get('$expand') ?? '' }) };
+  };
+
   return {
     teamId,
 
-    authenticatedUser: () => ({ id: data.me.id, providerDisplayName: data.me.displayName }),
+    /** 受け取った作業項目の更新(届いた順) */
+    patches: () => [...patches],
+
+    authenticatedUser: () => ({
+      id: data.me.id,
+      providerDisplayName: data.me.displayName,
+      // サインインの名前(推測。計画 devops-work-item-save の D3)
+      properties: { Account: { $type: 'System.String', $value: identity(data.me).uniqueName } },
+    }),
 
     members: () => data.members.map((m) => ({ identity: { id: m.id, displayName: m.displayName, uniqueName: `${m.id}@contoso.com` } })),
 
@@ -215,7 +345,7 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
     },
 
     /** /<組織>/<プロジェクト>/_apis/... */
-    handleProject: async (path: string, url: URL, method: string, body: () => Promise<string>): Promise<Handled> => {
+    handleProject: async (path: string, url: URL, method: string, body: () => Promise<string>, contentType = ''): Promise<Handled> => {
       if (path === 'wit/workitemsbatch' && method === 'POST') {
         const request = JSON.parse(await body()) as { ids: number[]; $expand?: string; fields?: string[]; errorPolicy?: string };
         if (request.ids.length > 200) return { status: 400, body: { message: 'VS403474: too many ids' } };
@@ -232,28 +362,13 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
         const value = request.ids.map((id) => {
           const item = all.find((i) => i.id === id);
           if (item === undefined || unreadable.has(id)) return null;
-          const changedBy = options.changedBy?.[id];
-          const fields: Record<string, unknown> = {
-            'System.WorkItemType': item.type,
-            'System.State': item.state,
-            'System.IterationPath': item.iterationPath,
-            'System.AreaPath': item.areaPath,
-            'System.ChangedDate': item.changedAt,
-            ...(noPriority.has(item.id) ? {} : { 'Microsoft.VSTS.Common.BacklogPriority': item.priority }),
-            ...(changedBy === undefined ? {} : { 'System.ChangedBy': identity(changedBy) }),
-            ...item.fields,
-          };
-          // フィールドを指定したら、指定したフィールドだけを返す
-          const picked =
-            request.fields === undefined ? fields : Object.fromEntries(Object.entries(fields).filter(([k]) => request.fields?.includes(k)));
-          return {
-            id: item.id,
-            rev: 1,
-            fields: picked,
-            ...(request.$expand?.toLowerCase() === 'relations' ? { relations: item.relations } : {}),
-          };
+          return workItemJson(item, request);
         });
         return { status: 200, body: { count: value.length, value } };
+      }
+      const update = /^wit\/workitems\/(\d+)$/.exec(path);
+      if (update && method === 'PATCH') {
+        return updateWorkItem(Number(update[1]), JSON.parse(await body()) as FakeWorkItemPatch['ops'], url, contentType);
       }
       if (path === 'wiki/wikis' && method === 'GET') {
         const wikis = [
