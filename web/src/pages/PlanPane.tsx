@@ -1,8 +1,9 @@
 import { useState, type DragEvent } from 'react';
 import type { Plan, PlanCard, PlanSprint, PlanTask } from '../api/backlog';
 import { ApiFailure, type Failure } from '../api/connection';
-import { dropPbi, dropTeamTask } from '../api/plan';
+import { dropTeamTask } from '../api/plan';
 import { saveFailureMessage } from './load-failure';
+import { sendPbi, type Notice } from './plan-drop';
 import { PlanGoal } from './PlanGoal';
 import { useGoalEdits } from './goal-edits';
 import { usePlanChanges } from './plan-changes';
@@ -10,8 +11,6 @@ import { shortDate } from './SprintPage';
 
 /** 計画のペインに落とせるもの。左の一覧の PBI か、チームタスク */
 export type PlanDragging = { kind: 'pbi'; id: number } | { kind: 'teamTask'; id: number } | null;
-
-type Notice = { kind: 'done' | 'error'; message: string } | null;
 
 const TIMING_LABELS: Record<PlanSprint['timing'], string> = { current: ' ・ 実施中', next: ' ・ 次', later: '' };
 
@@ -245,30 +244,6 @@ function TaskList({
       ))}
     </ul>
   );
-}
-
-async function sendPbi(sprint: { id: string; name: string }, pbiId: number): Promise<Notice> {
-  const result = await dropPbi(sprint.id, pbiId);
-  switch (result.kind) {
-    case 'saved':
-      if (result.added === 0 && result.skipped === 0) {
-        return { kind: 'error', message: `#${pbiId} には、スプリント未設定の未完了のタスクがありません。左の一覧でタスクを足してください` };
-      }
-      return {
-        kind: result.skipped === 0 ? 'done' : 'error',
-        message:
-          `#${pbiId} のタスクを ${result.added} 件、${sprint.name} に入れました` +
-          (result.skipped === 0 ? '' : `。${result.skipped} 件は他の人が先に動かしたため入れていません`),
-      };
-    case 'decomposed':
-      return { kind: 'done', message: `#${pbiId} にはタスクが無いため、「タスク分解」を作って${sprint.name} に入れました` };
-    case 'parentNotFound':
-      return { kind: 'error', message: `#${pbiId} が見つかりません。DevOps で完了・取り下げにされたか、消された可能性があります` };
-    case 'sprintNotFound':
-      return { kind: 'error', message: 'スプリントが見つかりません。画面を開き直してください' };
-    case 'notConfigured':
-      return null;
-  }
 }
 
 async function sendTeamTask(sprint: { id: string; name: string }, taskId: number): Promise<Notice> {

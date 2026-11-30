@@ -39,6 +39,8 @@ export interface BacklogRow {
   /** 説明(なぜ・誰のため)と完了条件。右のペインの詳細に出す(計画 pbi-detail) */
   description: string;
   acceptanceCriteria: string;
+  /** 計画のペインへ落としたときに入るもの。tasks は入るタスクの件数、decompose はタスク分解を作るか(サーバーが決める。計画 plan-entry) */
+  toPlan: { tasks: number; decompose: boolean };
 }
 
 /** バックログの一覧の読み取りのキー。右のペインの PBI の詳細もここから出す(計画 pbi-detail の D1) */

@@ -6,6 +6,7 @@ import { AddTask } from './AddTask';
 import { PBI_STATE_LABELS, SprintBadges, TASK_STATE_LABELS } from './backlog-parts';
 import { ConflictPanel } from './ConflictPanel';
 import { createFailureMessage, saveFailureMessage } from './load-failure';
+import { sendPbi, type Notice } from './plan-drop';
 import { usePbiEdits, type PbiField } from './pbi-edits';
 import type { ConflictChoice } from './text-edits';
 
@@ -15,7 +16,7 @@ const FIELD_LABELS: Record<PbiField, string> = { title: 'タイトル', descript
  * 右のペインの PBI の詳細(画面イメージのバックログ画面の詳細タブ。計画 pbi-detail)。一覧の行をそのまま出す(D1)。
  * タイトル・説明・完了条件は入力欄を離れると保存し、書きかけと保存の様子は PBI を移っても消えない所(pbi-edits)に持つ(D10)。
  * 状態とスプリントはタスクから自動で決まるので、人が変えられるのは取り下げだけ。
- * 「スプリント 13 に追加」(#17)と「DevOpsで開く」(#30)は、作るストーリーまで出さない(D9)
+ * 「スプリント 13 に追加」は計画のペインで選んでいるスプリントに入れる(計画 plan-entry)。「DevOpsで開く」(#30)は、作るストーリーまで出さない(D9)
  */
 export function PbiDetail({
   pbi,
@@ -24,6 +25,7 @@ export function PbiDetail({
   onRemoved,
   onOpenTask,
   onChanged,
+  planSprint,
 }: {
   pbi: BacklogRow;
   /** 前・次の PBI に移る。先頭・末尾では null(押せない) */
@@ -34,6 +36,8 @@ export function PbiDetail({
   onOpenTask: (id: number) => void;
   /** 一覧を読み直す */
   onChanged: () => void;
+  /** 計画のペインで選んでいるスプリント。null なら「スプリント 13 に追加」を出さない */
+  planSprint: { id: string; name: string; isCurrent: boolean } | null;
 }) {
   const edits = usePbiEdits();
   const text = edits.of(pbi.id);
@@ -209,6 +213,8 @@ export function PbiDetail({
         />
       </div>
 
+      {planSprint !== null && <AddToPlan pbi={pbi} sprint={planSprint} busy={busy} onChanged={onChanged} />}
+
       <div className="save-status">
         <span className="dot" aria-hidden="true" />
         変更は自動で保存されます{busy ? ' ・ 保存しています…' : text.savedAt === null ? '' : ` ・ ${text.savedAt} 保存済み`}
@@ -296,6 +302,59 @@ export function AddPbi({
           やめる
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * 「スプリント 13 に追加(未完了タスク 2件)」(画面イメージのバックログ画面の詳細タブ。計画 plan-entry)。
+ * 計画のペインへのドロップと同じ API と知らせの文言を使う。件数とタスク分解を作るかはサーバーが返す(D6、D7)
+ */
+function AddToPlan({
+  pbi,
+  sprint,
+  busy,
+  onChanged,
+}: {
+  pbi: BacklogRow;
+  sprint: { id: string; name: string; isCurrent: boolean };
+  /** その PBI の取り下げ中・保存中。順番がずれないよう押せなくする */
+  busy: boolean;
+  onChanged: () => void;
+}) {
+  const [sending, setSending] = useState(false);
+  const [notice, setNotice] = useState<Notice>(null);
+  const { tasks, decompose } = pbi.toPlan;
+  const target = sprint.isCurrent ? `${sprint.name}(実施中)` : `${sprint.name} `;
+  const what = decompose ? 'タスク分解を作成' : tasks > 0 ? `未完了タスク ${tasks}件` : 'スプリント未設定のタスクなし';
+  const add = async () => {
+    setSending(true);
+    setNotice(null);
+    let next: Notice;
+    try {
+      next = await sendPbi(sprint, pbi.id);
+    } catch (err) {
+      next = { kind: 'error', message: saveFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }) };
+    }
+    setNotice(next);
+    setSending(false);
+    onChanged();
+  };
+  return (
+    <div className="pbi-plan-add">
+      {notice !== null && (
+        <div className={notice.kind === 'done' ? 'notice is-info' : 'notice is-error'} role={notice.kind === 'done' ? 'status' : 'alert'}>
+          {notice.message}
+        </div>
+      )}
+      <button
+        type="button"
+        className="button is-outline"
+        disabled={sending || busy || (!decompose && tasks === 0)}
+        onClick={() => void add()}
+      >
+        {`${target}に追加(${what})`}
+      </button>
     </div>
   );
 }

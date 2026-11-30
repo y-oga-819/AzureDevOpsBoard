@@ -4,6 +4,7 @@ import { Link, Navigate } from 'react-router';
 import { ApiFailure, type Failure } from '../api/connection';
 import { changeTaskState } from '../api/tasks';
 import { failureMessage } from './load-failure';
+import type { PlanEntryState } from './plan-entry';
 import { AddTask } from './AddTask';
 import { TaskDetail } from './TaskDetail';
 import { TASK_DETAIL_QUERY, useTaskEdits } from './task-edits';
@@ -11,6 +12,7 @@ import {
   fetchSprintBoard,
   type CompletedPbi,
   type NoCurrentSprintReason,
+  type PlanNext,
   type ProgressBar,
   type SprintBoard,
   type SprintRef,
@@ -46,8 +48,8 @@ export function SprintPage() {
     placeholderData: keepPreviousData,
   });
   const moving = query.isPlaceholderData;
-  const nav = (refs: { previous: SprintRef | null; next: SprintRef | null; isCurrent: boolean }) => (
-    <SprintNav {...refs} disabled={moving} onMove={setSprintId} />
+  const nav = (refs: { previous: SprintRef | null; next: SprintRef | null; isCurrent: boolean; planNext?: PlanNext }) => (
+    <SprintNav {...refs} planNext={refs.planNext ?? null} disabled={moving} onMove={setSprintId} />
   );
 
   if (query.isPending) {
@@ -78,7 +80,13 @@ export function SprintPage() {
   if (board.kind === 'notConfigured') return <Navigate to="/connect" replace />;
   if (board.kind === 'noCurrentSprint') {
     return (
-      <EmptySprint today={board.today} reason={board.reason} nav={nav({ previous: board.previous, next: board.next, isCurrent: true })} />
+      // 空の状態では、見出しの右に「次のスプリントを計画」を出さず、本文の「スプリント N の計画を始める」だけにする(計画 plan-entry の D3)
+      <EmptySprint
+        today={board.today}
+        reason={board.reason}
+        planNext={board.planNext}
+        nav={nav({ previous: board.previous, next: board.next, isCurrent: true })}
+      />
     );
   }
   if (board.kind === 'sprintNotFound') {
@@ -101,7 +109,7 @@ export function SprintPage() {
       board={board}
       view={view}
       onViewChange={setView}
-      nav={nav({ previous: board.previous, next: board.next, isCurrent: board.isCurrent })}
+      nav={nav({ previous: board.previous, next: board.next, isCurrent: board.isCurrent, planNext: board.planNext })}
     />
   );
 }
@@ -114,12 +122,15 @@ function SprintNav({
   previous,
   next,
   isCurrent,
+  planNext,
   disabled,
   onMove,
 }: {
   previous: SprintRef | null;
   next: SprintRef | null;
   isCurrent: boolean;
+  /** 「次のスプリントを計画」の行き先。null なら出さない(計画 plan-entry の D2) */
+  planNext: PlanNext;
   disabled: boolean;
   onMove: (sprintId: string | undefined) => void;
 }) {
@@ -136,7 +147,20 @@ function SprintNav({
       <button type="button" className="button" disabled={disabled || next === null} onClick={() => onMove(next?.id)}>
         次 ›
       </button>
+      {planNext !== null && <PlanLink sprint={planNext}>次のスプリントを計画</PlanLink>}
     </div>
+  );
+}
+
+/**
+ * バックログ画面へ移り、計画のペインでそのスプリントを選ぶリンク(計画 plan-entry)。
+ * スプリントの id はアドレスに出さず、画面の移動の履歴の state で渡す(D4)
+ */
+function PlanLink({ sprint, children }: { sprint: { id: string }; children: ReactNode }) {
+  return (
+    <Link className="button is-primary plan-link" to="/backlog" state={{ planSprint: sprint.id } satisfies PlanEntryState}>
+      {children}
+    </Link>
   );
 }
 
@@ -195,8 +219,21 @@ function emptyMessage(reason: NoCurrentSprintReason): { heading: string; body: R
   }
 }
 
-/** 画面イメージのスプリント画面(開始前・空の状態)。「計画を始める」と DevOps へのリンクは #17、#30 で足す(Q1) */
-function EmptySprint({ today, reason, nav }: { today: string; reason: NoCurrentSprintReason; nav: ReactNode }) {
+/**
+ * 画面イメージのスプリント画面(開始前・空の状態)。次に始まるスプリントがあれば、計画を始める文とリンクを出す(計画 plan-entry の D3)。
+ * DevOps へのリンクは #30 で足す
+ */
+function EmptySprint({
+  today,
+  reason,
+  planNext,
+  nav,
+}: {
+  today: string;
+  reason: NoCurrentSprintReason;
+  planNext: PlanNext;
+  nav: ReactNode;
+}) {
   const headingId = useId();
   const { heading, body } = emptyMessage(reason);
   return (
@@ -208,7 +245,16 @@ function EmptySprint({ today, reason, nav }: { today: string; reason: NoCurrentS
       <section className="empty-sprint" aria-labelledby={headingId}>
         <div className="sub">今日 {shortDate(today)}</div>
         <h2 id={headingId}>{heading}</h2>
-        <p>{body}</p>
+        <p>
+          {body}
+          {planNext !== null && (
+            <>
+              <br />
+              バックログからPBIを選んで、スプリントの計画を始めましょう。
+            </>
+          )}
+        </p>
+        {planNext !== null && <PlanLink sprint={planNext}>{`${planNext.name} の計画を始める`}</PlanLink>}
         <div className="note">スプリントは DevOps のチーム設定で管理しています(作成・日付の変更はチーム管理者)</div>
       </section>
     </div>

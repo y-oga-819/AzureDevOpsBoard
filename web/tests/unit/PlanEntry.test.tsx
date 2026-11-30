@@ -47,7 +47,7 @@ const 詳細を開く = async (name: string, sprint: string | null = S13_ID) => 
   fireEvent.click(within(screen.getByRole('listitem', { name })).getByRole('button', { name }));
   return screen.getByRole('tabpanel', { name: '詳細' });
 };
-const 追加ボタン = (pane: HTMLElement) => within(pane).queryByRole<HTMLButtonElement>('button', { name: /^スプリント .* に追加/ });
+const 追加ボタン = (pane: HTMLElement) => within(pane).queryByRole<HTMLButtonElement>('button', { name: /^スプリント .*に追加/ });
 
 describe('スプリント画面から計画のペインへ', () => {
   it('PLAN-ENTRY-SCREEN-1 スプリント画面に「次のスプリントを計画」のリンクを出し、押すとバックログ画面の計画のペインでそのスプリントを選んで読む', async () => {
@@ -110,7 +110,10 @@ describe('スプリント画面から計画のペインへ', () => {
     // why: 履歴の state は画面の外からも書けるので、形の違う値をサーバーに送らないため。消さないと、ペインで選び直したあとの再読み込みで入口のスプリントに戻ってしまう(計画 plan-entry の D4)
     開く('/backlog', {}, { planSprint: 13 });
     expect(await 選んでいるスプリント()).toBe(S12_ID);
-    const 数字のとき = vi.mocked(fetch).mock.calls.filter(([input]) => String(input).startsWith('/api/backlog')).map(([input]) => String(input));
+    const 数字のとき = vi
+      .mocked(fetch)
+      .mock.calls.filter(([input]) => String(input).startsWith('/api/backlog'))
+      .map(([input]) => String(input));
     cleanup();
 
     開く('/backlog', {}, { planSprint: S13_ID });
@@ -143,14 +146,18 @@ describe('PBI の詳細から計画に入れる', () => {
     });
     let pane = await 詳細を開く('#122 案件一覧を表示できる');
     const 入れるものが無い = [追加ボタン(pane)?.textContent, 追加ボタン(pane)?.disabled];
-    fireEvent.click(within(screen.getByRole('listitem', { name: '#127 ログアウトできる' })).getByRole('button', { name: '#127 ログアウトできる' }));
+    fireEvent.click(
+      within(screen.getByRole('listitem', { name: '#127 ログアウトできる' })).getByRole('button', { name: '#127 ログアウトできる' }),
+    );
     pane = screen.getByRole('tabpanel', { name: '詳細' });
     const 分解 = 追加ボタン(pane);
     const タスク分解 = [分解?.textContent, 分解?.disabled];
     fireEvent.click(分解 as HTMLButtonElement);
     const 送っている間 = 追加ボタン(pane)?.disabled;
     返す({ status: 200, body: { kind: 'decomposed' } });
-    expect(await within(pane).findByText('#127 にはタスクが無いため、「タスク分解」を作ってスプリント 13 に入れました')).toBeInTheDocument();
+    expect(
+      await within(pane).findByText('#127 にはタスクが無いため、「タスク分解」を作ってスプリント 13 に入れました'),
+    ).toBeInTheDocument();
     cleanup();
 
     開く('/backlog');

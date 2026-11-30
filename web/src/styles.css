@@ -226,6 +226,31 @@ select {
 .button.is-primary:disabled {
   opacity: 0.6;
 }
+/* 塗りつぶさない青のボタン(PBI の詳細の「スプリント 13 に追加」。計画 plan-entry) */
+.button.is-outline {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.button.is-outline:disabled {
+  border-color: var(--field-line);
+  color: var(--disabled);
+}
+/* ボタンの見た目のリンク(「次のスプリントを計画」「スプリント N の計画を始める」) */
+a.button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.sprint-nav .plan-link {
+  padding: 0 14px;
+  font-size: 13px;
+}
+.pbi-plan-add {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
 .notice {
   padding: 10px 12px;
   border-radius: 8px;
