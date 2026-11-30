@@ -9,6 +9,7 @@ import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import type { DataSourceSeed } from '../../src/ports/seed.js';
 import { PROJECT, TEAM_A, connectionSeed, signedIn } from '../support/connection-seed.js';
 import { FakeAz } from '../support/fake-az.js';
+import type { FakeProcess } from '../support/fake-devops-board.js';
 import { startFakeDevOps } from '../support/fake-devops.js';
 
 /**
@@ -29,13 +30,14 @@ const mock: { name: string; create: CreateDataSource } = {
   name: 'モック版',
   create: async (seed, now) => createMockDataSource({ seed, now }),
 };
-const devOps: { name: string; create: CreateDataSource } = {
-  name: 'DevOps 版',
+/** DevOps 版。偽の DevOps サーバーのチームのプロセスを選ぶ(計画 devops-process-config) */
+const devOps = (process: FakeProcess): { name: string; create: CreateDataSource } => ({
+  name: `DevOps 版(${process})`,
   create: async (seed, now) => {
     // モック版と同じく、作った時刻を全部の作業項目の変わった時刻にする
     const at = now().toISOString();
     const changedAt = Object.fromEntries([...seed.tasks, ...seed.pbis].map((item) => [item.id, at]));
-    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: seed, changedAt, now } });
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: seed, changedAt, now, process } });
     const az = new FakeAz();
     az.set('ok', [signedIn]);
     cleanups.push(
@@ -45,9 +47,12 @@ const devOps: { name: string; create: CreateDataSource } = {
     const settings = createMemorySettingsStore({ organization: 'my-org', project: PROJECT, team: TEAM_A, pollIntervalSeconds: 30 });
     return createAdoDataSource({ settings, organizationBaseUrl: devops.organizationBaseUrl });
   },
-};
-/** DevOps 版を作ったメソッド。モック版と DevOps 版の両方に流す */
-const readers = [mock, devOps];
+});
+/**
+ * DevOps 版を作ったメソッド。モック版と DevOps 版に流す。DevOps 版は Scrum・Agile と、種類・状態・並び順のフィールドの名前を全部変えた
+ * 独自のプロセスの 3 つに流し、名前を固定で持っていないことを確かめる(ADR-0020)
+ */
+const readers = [mock, devOps('scrum'), devOps('agile'), devOps('custom')];
 /** DevOps 版をまだ作っていないメソッド。モック版だけに流す */
 const allMethods = [mock];
 
@@ -452,15 +457,16 @@ for (const { create } of readers) {
 
     it('PORT-CONTRACT-38 PBI の改行のある説明と完了条件、状態とスプリントを保存すると、読み直したときに同じ値を返す', async () => {
       // why: PBI の詳細で書いた説明と完了条件を、読み直しても同じ値で見せ、3 者比較で取り違えないため(ADR-0009)
+      // 状態は、DevOps 版では新規と未着手を同じ分類として読む(ADR-0020)ので、読み直して区別できる進行中で確かめる
       const ds = await create(seed, () => T1);
       const 変えた = must(await ds.pbis.get(204))
         .editDescription('説明の1行目\n説明の2行目')
         .editAcceptanceCriteria('- 条件 1\n- 条件 2 & <注意>')
-        .applyComputed({ state: 'approved', iterationPath: 'P\\S2' });
+        .applyComputed({ state: 'committed', iterationPath: 'P\\S2' });
       await ds.pbis.save(変えた);
       expect(must(await ds.pbis.get(204)).fields).toEqual({
         title: 'PBI 204',
-        state: 'approved',
+        state: 'committed',
         iterationPath: 'P\\S2',
         description: '説明の1行目\n説明の2行目',
         acceptanceCriteria: '- 条件 1\n- 条件 2 & <注意>',
