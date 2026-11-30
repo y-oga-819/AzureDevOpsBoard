@@ -36,7 +36,7 @@ type Relation = { rel?: unknown; url?: unknown };
 type WorkItem = { id: number; rev: number; fields: Fields; relations?: Relation[] };
 
 /**
- * DevOps 版(ADR-0008)。スプリント画面に要る読み取りを作った(計画 sprint-board の「DevOps 版の読み取り」)。
+ * DevOps 版(ADR-0008)。スプリント画面に要る読み取り(計画 sprint-board の「DevOps 版の読み取り」)と、バックログ画面の読み取り(計画 devops-backlog-read)を作った。
  * 作ったメソッドは、契約テスト(tests/contract/)の readers に流す。残りは各ストーリーで足す。
  * - 接続設定は要求のたびに読む。無いか読めなければ notConfigured、プロジェクトかチームが 404 なら targetNotFound を throw する(計画の D9)
  * - URL のパスに入れる値は GUID の形のときだけにし、WIQL の文字列の「'」は重ねる(docs/design/security.md)
@@ -97,6 +97,29 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
       }
     }
     return ids.flatMap((id) => byId.get(id) ?? []);
+  };
+
+  /** チームの範囲の WIQL の条件。チームの設定のエリアの全部の値の「または」で使う(計画 sprint-board の D6) */
+  const teamAreaConditions = async (s: ConnectionSettings) => {
+    const areas = await get<{ values?: unknown }>(s, withVersion(teamApi(s, 'work/teamsettings/teamfieldvalues')));
+    return (Array.isArray(areas.values) ? (areas.values as Fields[]) : []).flatMap((v) =>
+      typeof v.value === 'string' ? [`[System.AreaPath] ${v.includeChildren === true ? 'UNDER' : '='} ${wiqlString(v.value)}`] : [],
+    );
+  };
+
+  /** プロジェクトの作業項目を、条件の「かつ」で探し、ID を優先順に返す */
+  const wiqlIds = async (s: ConnectionSettings, conditions: readonly string[]) => {
+    const query = [
+      'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project',
+      ...conditions.map((c) => `AND ${c}`),
+      'ORDER BY [Microsoft.VSTS.Common.BacklogPriority] ASC, [System.Id] ASC',
+    ].join(' ');
+    const result = await get<{ workItems?: unknown }>(s, withVersion(teamApi(s, 'wit/wiql')), {
+      method: 'POST',
+      contentType: 'application/json',
+      body: JSON.stringify({ query }),
+    });
+    return (Array.isArray(result.workItems) ? (result.workItems as Fields[]) : []).flatMap((w) => (typeof w.id === 'number' ? [w.id] : []));
   };
 
   const wikiPage = async (path: string): Promise<WikiPageDto | null> => {
@@ -188,28 +211,14 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
 
       listSprintWorkItems: async (iterationPath) => {
         const s = await target();
-        const areas = await get<{ values?: unknown }>(s, withVersion(teamApi(s, 'work/teamsettings/teamfieldvalues')));
-        // チームの範囲は、チームの設定のエリアの全部の値の「または」(計画の D6)
-        const areaConditions = (Array.isArray(areas.values) ? (areas.values as Fields[]) : []).flatMap((v) =>
-          typeof v.value === 'string' ? [`[System.AreaPath] ${v.includeChildren === true ? 'UNDER' : '='} ${wiqlString(v.value)}`] : [],
-        );
+        const areaConditions = await teamAreaConditions(s);
         if (areaConditions.length === 0) return { tasks: [], parents: [] };
-        const query = [
-          'SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project',
-          `AND [System.WorkItemType] = 'Task'`,
-          `AND [System.IterationPath] = ${wiqlString(iterationPath)}`,
-          `AND [System.State] <> 'Removed'`,
-          `AND (${areaConditions.join(' OR ')})`,
-          'ORDER BY [Microsoft.VSTS.Common.BacklogPriority] ASC, [System.Id] ASC',
-        ].join(' ');
-        const result = await get<{ workItems?: unknown }>(s, withVersion(teamApi(s, 'wit/wiql')), {
-          method: 'POST',
-          contentType: 'application/json',
-          body: JSON.stringify({ query }),
-        });
-        const ids = (Array.isArray(result.workItems) ? (result.workItems as Fields[]) : []).flatMap((w) =>
-          typeof w.id === 'number' ? [w.id] : [],
-        );
+        const ids = await wiqlIds(s, [
+          `[System.WorkItemType] = 'Task'`,
+          `[System.IterationPath] = ${wiqlString(iterationPath)}`,
+          `[System.State] <> 'Removed'`,
+          `(${areaConditions.join(' OR ')})`,
+        ]);
         const tasks = (await batch(s, ids, { $expand: 'Relations' })).map(taskOf);
 
         // 親の PBI はリンクが要らないのでフィールドを指定して取り、優先順で並べ直す(計画の D7)
@@ -225,8 +234,40 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         return { tasks, parents };
       },
 
-      listBacklog: notYet,
-      listChildTasks: notYet,
+      listBacklog: async () => {
+        const s = await target();
+        const areaConditions = await teamAreaConditions(s);
+        if (areaConditions.length === 0) return { pbis: [], tasks: [], teamTasks: [] };
+        // PBI もチームタスクの候補も、チームのエリアで絞る(計画 devops-backlog-read の D1、D4)
+        const open = [`[System.State] <> 'Done'`, `[System.State] <> 'Removed'`, `(${areaConditions.join(' OR ')})`];
+        const [pbiIds, openTaskIds] = await Promise.all([
+          wiqlIds(s, [`[System.WorkItemType] = 'Product Backlog Item'`, ...open]),
+          wiqlIds(s, [`[System.WorkItemType] = 'Task'`, ...open]),
+        ]);
+        const pbis = await batch(s, pbiIds, { $expand: 'Relations' });
+        // 子タスクは PBI のリンクから集め、エリアでは絞らない(計画 devops-backlog-read の D2)。チームタスクの候補と 1 回にまとめて読む
+        const childIds = [...new Set(pbis.flatMap((p) => linkedIds(p, CHILD_LINK)))];
+        const read = (await batch(s, [...new Set([...childIds, ...openTaskIds])], { $expand: 'Relations' })).filter(isLiveTask);
+        const byId = new Map(read.map((item) => [item.id, item]));
+        const pick = (ids: readonly number[]) => ids.flatMap((id) => byId.get(id) ?? []);
+        return {
+          pbis: pbis.map(pbiOf),
+          tasks: byBacklogPriority(pick(childIds)).map(taskOf),
+          // 親へのリンクの無いものがチームタスク。並びは WIQL の順(優先順)
+          teamTasks: pick(openTaskIds)
+            .filter((item) => linkedIds(item, PARENT_LINK).length === 0)
+            .map(taskOf),
+        };
+      },
+
+      listChildTasks: async (pbiId) => {
+        if (!Number.isInteger(pbiId) || pbiId <= 0) return [];
+        const s = await target();
+        const [pbi] = await batch(s, [pbiId], { $expand: 'Relations' });
+        if (pbi === undefined) return [];
+        const children = await batch(s, linkedIds(pbi, CHILD_LINK), { $expand: 'Relations' });
+        return byBacklogPriority(children.filter(isLiveTask)).map(taskOf);
+      },
       getTask: notYet,
       listChangedSince: notYet,
       getWikiPage: wikiPage,
@@ -288,6 +329,23 @@ function linkedIds(item: WorkItem, rel: string): number[] {
   });
 }
 
+const PARENT_LINK = 'System.LinkTypes.Hierarchy-Reverse';
+const CHILD_LINK = 'System.LinkTypes.Hierarchy-Forward';
+
+/** 子タスクとして扱う作業項目か。種類がタスクで、取り下げていない(計画 devops-backlog-read の D3) */
+function isLiveTask(item: WorkItem): boolean {
+  return item.fields['System.WorkItemType'] === 'Task' && item.fields['System.State'] !== 'Removed';
+}
+
+/** 優先順の値の小さい順、同じなら ID の順。値の無いものは最後(計画 devops-backlog-read の D5) */
+function byBacklogPriority(items: readonly WorkItem[]): WorkItem[] {
+  const priorityOf = (item: WorkItem) => {
+    const value = item.fields['Microsoft.VSTS.Common.BacklogPriority'];
+    return typeof value === 'number' ? value : Number.POSITIVE_INFINITY;
+  };
+  return [...items].sort((a, b) => (priorityOf(a) === priorityOf(b) ? a.id - b.id : priorityOf(a) - priorityOf(b)));
+}
+
 function taskOf(item: WorkItem): TaskDto {
   const f = item.fields;
   return {
@@ -300,7 +358,7 @@ function taskOf(item: WorkItem): TaskDto {
     assignedTo: personOf(f['System.AssignedTo']),
     iterationPath: text(f['System.IterationPath']),
     description: text(f['System.Description']),
-    parentId: linkedIds(item, 'System.LinkTypes.Hierarchy-Reverse')[0] ?? null,
+    parentId: linkedIds(item, PARENT_LINK)[0] ?? null,
     predecessorIds: linkedIds(item, 'System.LinkTypes.Dependency-Reverse'),
     tags: text(f['System.Tags'])
       .split(';')
