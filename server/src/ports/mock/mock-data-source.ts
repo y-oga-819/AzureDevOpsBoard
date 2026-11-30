@@ -90,13 +90,22 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
         const after = (item: { changedAt: string }) => new Date(item.changedAt).getTime() > since.getTime();
         return { tasks: clone([...tasks.values()].filter(after)), pbis: clone([...pbis.values()].filter(after)) };
       },
-      // Epic と Feature は読み取り専用で変わらないので、seed から毎回作る。モック版にはエリアが無いので、全部をチームの範囲とみなす(計画 epic-feature-read)
+      // Epic と Feature は読み取り専用で変わらないので、seed から毎回作る。モック版にはエリアが無いので、チームの範囲かは seed の値で決める(計画 epic-feature-read)
       listEpicsAndFeatures: async () => ({
-        epics: (seed.epics ?? []).flatMap(({ state, ...e }) => (state === 'removed' ? [] : [{ ...e, state }])),
-        features: (seed.features ?? []).flatMap(({ state, ...f }) =>
-          state === 'removed' ? [] : [{ ...structuredClone(f), predecessorIds: [...f.predecessorIds], state }],
+        epics: (seed.epics ?? []).flatMap(({ state, inTeamScope = true, ...e }) =>
+          state === 'removed' ? [] : [{ ...e, state, inTeamScope }],
+        ),
+        features: (seed.features ?? []).flatMap(({ state, inTeamScope = true, ...f }) =>
+          state === 'removed' ? [] : [{ ...f, predecessorIds: [...f.predecessorIds], state, inTeamScope }],
         ),
       }),
+      listPbisOfFeatures: async (featureIds) => {
+        const wanted = new Set(featureIds);
+        const under = backlogOrder
+          .map((id) => pbis.get(id))
+          .filter((p): p is PbiDto => p !== undefined && p.state !== 'removed' && p.featureId !== null && wanted.has(p.featureId));
+        return clone(under);
+      },
       getWikiPage: async (path) => {
         const page = wikiPages.get(path);
         return page === undefined ? null : { path, content: page.content, version: String(page.version) };
