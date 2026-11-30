@@ -1,4 +1,5 @@
 import { sprintOrder } from '../sprint/sprint-navigation.js';
+import { needsDecompose, tasksToPlan } from '../sprint/sprint-plan.js';
 import { isOpenTeamTask } from '../work-item/parking.js';
 import { pbiState } from '../work-item/pbi-rollup.js';
 import type { PbiDto, PbiState, SprintDto, TaskDto, TaskState } from '../../ports/types.js';
@@ -35,6 +36,11 @@ export interface BacklogRow {
   /** 説明(なぜ・誰のため)と完了条件。右のペインの詳細に出す(計画 pbi-detail の D1) */
   description: string;
   acceptanceCriteria: string;
+  /**
+   * 計画のペインへ落としたときに入るもの(計画 plan-entry)。tasks は未完了でスプリント未設定の子タスクの件数、
+   * decompose はタスク分解を作るか。PBI の詳細の「スプリント 13 に追加(未完了タスク 2件)」に出す
+   */
+  toPlan: { tasks: number; decompose: boolean };
 }
 
 export interface BacklogInput {
@@ -91,6 +97,8 @@ export function backlogList({ pbis, tasks, sprints, rootPath, planningSprintPath
       newTaskSprint: planning !== undefined && used.has(planning.path) ? { id: planning.id, name: planning.name } : null,
       description: pbi.description,
       acceptanceCriteria: pbi.acceptanceCriteria,
+      // ドロップの処理(sprint-plan-service)と同じ決まりで数え、押したあとの結果と合わせる
+      toPlan: { tasks: tasksToPlan(children, rootPath).length, decompose: needsDecompose(children) },
     };
   });
 }

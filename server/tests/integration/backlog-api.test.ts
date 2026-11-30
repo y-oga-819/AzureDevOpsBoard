@@ -135,6 +135,7 @@ describe('バックログの API', () => {
           { id: 137, title: '並べ替えAPIの呼び出し', state: 'todo', sprint: { name: 'スプリント 12', isPlanning: true } },
         ],
         newTaskSprint: { id: S12_ID, name: 'スプリント 12' },
+        toPlan: { tasks: 0, decompose: false },
       },
     });
   });
@@ -220,6 +221,25 @@ describe('バックログの一覧からタスクを作る', () => {
       ],
       '#122': ['#122 に足したタスク', 'todo', { name: 'スプリント 12', isPlanning: true }],
       '#124': ['#124 に足したタスク', 'todo', null],
+    });
+  });
+});
+
+describe('計画のペインへの入口(バックログ)', () => {
+  it('PLAN-ENTRY-API-3 次に計画するスプリントの id でバックログを読むと、計画のペインはそのスプリントを選び、一覧の行は入るタスクの件数を返す', async () => {
+    // why: スプリント画面の入口から渡したスプリントを計画のペインで選び、PBI の詳細の「スプリント 13 に追加(未完了タスク 2件)」の件数を画面が数えずに出せるようにするため(計画 plan-entry)
+    const app = アプリ(mockData());
+    const board = (await (await app.request('/api/sprint-board', { headers })).json()) as { planNext: { id: string } };
+    const res = await app.request(`/api/backlog?sprint=${encodeURIComponent(board.planNext.id)}`, { headers });
+    const body = (await res.json()) as { plan: { selected: { name: string } }; pbis: (Row & { toPlan: unknown })[] };
+    expect({
+      選んだ: body.plan.selected.name,
+      '#124': body.pbis.find((r) => r.id === 124)?.toPlan,
+      '#127': body.pbis.find((r) => r.id === 127)?.toPlan,
+    }).toEqual({
+      選んだ: 'スプリント 13',
+      '#124': { tasks: 3, decompose: false },
+      '#127': { tasks: 0, decompose: true },
     });
   });
 });

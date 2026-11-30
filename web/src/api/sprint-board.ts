@@ -66,6 +66,9 @@ export interface SprintRef {
   id: string;
 }
 
+/** 次に計画するスプリント(今日より後に始まる最初のスプリント)。id はバックログ画面へ渡すだけで、画面には出さない(計画 plan-entry) */
+export type PlanNext = { id: string; name: string } | null;
+
 /** 空の状態の案内に使うスプリント */
 export interface SprintSummary {
   name: string;
@@ -96,9 +99,17 @@ export type SprintBoard =
       next: SprintRef | null;
       /** 今日のスプリントか。違えば「今日のスプリントへ」を出す */
       isCurrent: boolean;
+      planNext: PlanNext;
     }
   /** 今日を含むスプリントが無い。today はサーバーが使った今日(YYYY-MM-DD) */
-  | { kind: 'noCurrentSprint'; today: string; reason: NoCurrentSprintReason; previous: SprintRef | null; next: SprintRef | null }
+  | {
+      kind: 'noCurrentSprint';
+      today: string;
+      reason: NoCurrentSprintReason;
+      previous: SprintRef | null;
+      next: SprintRef | null;
+      planNext: PlanNext;
+    }
   /** 見ていたスプリントが見つからない(DevOps で消されたか、日付が外された) */
   | { kind: 'sprintNotFound' }
   | { kind: 'notConfigured' };

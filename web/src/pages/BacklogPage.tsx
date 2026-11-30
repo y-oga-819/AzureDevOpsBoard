@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type DragEvent } from 'react';
-import { Link, Navigate } from 'react-router';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { ApiFailure, type Failure } from '../api/connection';
 import { BACKLOG_QUERY, backlogQueryKey, fetchBacklog, type BacklogRow } from '../api/backlog';
 import { AddTask } from './AddTask';
@@ -10,6 +10,7 @@ import { failureMessage } from './load-failure';
 import { ParkingLot, ParkingNoticeBar, useParking, type Parking } from './ParkingLot';
 import { AddPbi, PbiDetail } from './PbiDetail';
 import { PlanPane, type PlanDragging } from './PlanPane';
+import { planSprintOf } from './plan-entry';
 import { usePbiEdits } from './pbi-edits';
 import { SPRINT_BOARD_QUERY } from './SprintPage';
 import { TaskDetail } from './TaskDetail';
@@ -34,7 +35,14 @@ type Pane =
  */
 export function BacklogPage() {
   // 計画のペインで選んだスプリント。null は既定(サーバーが決める)。画面の中だけで覚える(計画 sprint-planning-tab の D10)
-  const [sprintId, setSprintId] = useState<string | null>(null);
+  // ほかの画面の入口から来たら、渡されたスプリントを初めの値にする(計画 plan-entry)
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [sprintId, setSprintId] = useState<string | null>(() => planSprintOf(location.state));
+  useEffect(() => {
+    // 受け取った値は履歴から消す。残すと、ペインで選び直したあとの再読み込みで入口のスプリントに戻る(計画 plan-entry の D4)
+    if (location.state !== null) void navigate(location.pathname, { replace: true, state: null });
+  }, [location.state, location.pathname, navigate]);
   // スプリントを変えても、読み終わるまで前の中身を出したままにする
   const query = useQuery({ queryKey: backlogQueryKey(sprintId), queryFn: () => fetchBacklog(sprintId), placeholderData: keepPreviousData });
   const [tab, setTab] = useState<'plan' | 'detail'>('plan');
@@ -107,6 +115,12 @@ export function BacklogPage() {
   const selected = backlog.pbis[index];
   const previous = index > 0 ? backlog.pbis[index - 1] : undefined;
   const next = index >= 0 ? backlog.pbis[index + 1] : undefined;
+  // PBI の詳細の「スプリント 13 に追加」が入れる先。計画のペインで選んでいるスプリント(計画 plan-entry の D6)
+  const planSelected = backlog.plan.selected;
+  const planSprint =
+    planSelected === null
+      ? null
+      : { ...planSelected, isCurrent: backlog.plan.sprints.find((s) => s.id === planSelected.id)?.timing === 'current' };
   const select = (id: number) => {
     setPane({ kind: 'detail', id });
     setTab('detail');
@@ -284,6 +298,7 @@ export function BacklogPage() {
                 }}
                 onOpenTask={setOpenTaskId}
                 onChanged={reload}
+                planSprint={planSprint}
               />
             ) : pane.kind === 'none' && pane.message !== null ? (
               <div className="pane-empty" role="status">

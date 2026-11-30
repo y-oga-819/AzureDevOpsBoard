@@ -202,3 +202,30 @@ describe('バックログの一覧の、タスクを足す先のスプリント'
     ]);
   });
 });
+
+describe('計画のペインへの入口(一覧の行)', () => {
+  it('PLAN-ENTRY-1 一覧の行に、計画のペインへ落としたときに入るタスクの件数(未完了でスプリント未設定)と、タスク分解を作るかを持たせる', () => {
+    // why: PBI の詳細の「スプリント 13 に追加(未完了タスク 2件)」を、ドロップと同じ決まりの件数で出し、押したあとの結果と合わせるため(計画 plan-entry の D6、D7)
+    const rows = 一覧(
+      [pbi(1), pbi(2), pbi(3), pbi(4), pbi(5)],
+      [
+        task(11, 1, 'todo', ルート),
+        task(12, 1, 'todo', ルート),
+        task(13, 1, 'inProgress', ルート),
+        task(14, 1, 'done', ルート),
+        task(15, 1, 'todo', S12.path),
+        task(21, 2, 'todo', S13.path),
+        task(22, 2, 'done', ルート),
+        分解(41, 4, 'done', S11.path),
+        分解(51, 5, 'todo', ルート),
+      ],
+    );
+    expect(rows.map((r) => [r.id, r.toPlan])).toEqual([
+      [1, { tasks: 3, decompose: false }],
+      [2, { tasks: 0, decompose: false }],
+      [3, { tasks: 0, decompose: true }],
+      [4, { tasks: 0, decompose: true }],
+      [5, { tasks: 1, decompose: false }],
+    ]);
+  });
+});

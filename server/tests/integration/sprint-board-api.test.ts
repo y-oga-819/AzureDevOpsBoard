@@ -132,6 +132,7 @@ describe('スプリント画面の API', () => {
         reason: { kind: 'ended', last: { name: 'スプリント 13', startDate: '2026-12-09', finishDate: '2026-12-22' } },
         previous: { id: sprintId(13) },
         next: null,
+        planNext: null,
       },
     });
   });
@@ -227,6 +228,34 @@ describe('スプリント画面の API で前後のスプリントへ移る', ()
     expect({ 今日: (今日.body.sprint as { id: string }).id, 前: (前.body.sprint as { id: string }).id }).toEqual({
       今日: sprintId(12),
       前: sprintId(11),
+    });
+  });
+});
+
+describe('計画のペインへの入口(スプリント画面)', () => {
+  const 次に計画 = (body: Record<string, unknown>) => body.planNext;
+
+  it('PLAN-ENTRY-API-1 スプリント画面は、今日より後に始まる最初のスプリントの id と名前を次に計画するスプリントとして返し、前のスプリントを見ても同じものを返す', async () => {
+    // why: 「次のスプリントを計画」から、見ているスプリントによらず今日の次のスプリントを計画のペインで選べるようにするため。前のスプリントの次は計画できない(終わった)ことがある(計画 plan-entry の D1)
+    const [今日, 前] = await Promise.all([getSprintBoard(mockData()), getSprintBoard(mockData(), { sprint: sprintId(11) })]);
+    expect({ 今日: 次に計画(今日.body), 前: 次に計画(前.body) }).toEqual({
+      今日: { id: sprintId(13), name: 'スプリント 13' },
+      前: { id: sprintId(13), name: 'スプリント 13' },
+    });
+  });
+
+  it('PLAN-ENTRY-API-2 今日を含むスプリントが無くても、次に始まるスプリントがあればそれを返し、全部終わっていれば無いと返す', async () => {
+    // why: 空の状態の「スプリント N の計画を始める」を、次に始まるスプリントがあるときだけ出せるようにするため(計画 plan-entry の D2、D3)
+    const [始まる前, 終わった] = await Promise.all([
+      getSprintBoard(mockData(), { today: '2026-11-01' }),
+      getSprintBoard(mockData(), { today: '2027-06-01' }),
+    ]);
+    expect({
+      始まる前: [始まる前.body.kind, 次に計画(始まる前.body)],
+      終わった: [終わった.body.kind, 次に計画(終わった.body)],
+    }).toEqual({
+      始まる前: ['noCurrentSprint', { id: sprintId(11), name: 'スプリント 11' }],
+      終わった: ['noCurrentSprint', null],
     });
   });
 });
