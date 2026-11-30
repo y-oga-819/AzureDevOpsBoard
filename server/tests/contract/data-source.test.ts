@@ -467,6 +467,50 @@ for (const { create } of readers) {
       });
     });
   });
+
+  describe('Wiki のページの保存', () => {
+    it('PORT-CONTRACT-14 Wiki のページを新しく作ると版が返り、次から読める', async () => {
+      // why: 作った後の保存を、返った版で競合を確かめながら行うため
+      const ds = await create(seed, () => T1);
+      const result = await ds.wikiPages.save(WikiPage.create('/スプリント/S3', '## ゴール\n'));
+      const 読んだ = must(await ds.wikiPages.get('/スプリント/S3'));
+      expect({ kind: result.kind, 版がある: 読んだ?.version != null, content: 読んだ?.content }).toEqual({
+        kind: 'saved',
+        版がある: true,
+        content: '## ゴール\n',
+      });
+    });
+
+    it('PORT-CONTRACT-15 古い版で Wiki のページを保存すると、競合と最新の値を返し、何も変えない', async () => {
+      // why: DevOps の画面で人が書き足した文章を、黙って上書きしないため(ADR-0005)
+      const ds = await create(seed, () => T1);
+      const 先 = must(await ds.wikiPages.get('/スプリント/S2'));
+      const 後 = must(await ds.wikiPages.get('/スプリント/S2'));
+      await ds.wikiPages.save(先.replaceContent('先に書いた本文'));
+      const result = await ds.wikiPages.save(後.replaceContent('後で書いた本文'));
+      expect({
+        kind: result.kind,
+        latest: result.kind === 'conflict' ? result.latest.content : null,
+        content: must(await ds.wikiPages.get('/スプリント/S2')).content,
+      }).toEqual({ kind: 'conflict', latest: '先に書いた本文', content: '先に書いた本文' });
+    });
+
+    it('PORT-CONTRACT-16 既にある Wiki のページを新しいページとして保存すると、競合を返す', async () => {
+      // why: 2 人が同時にスプリントを初めて開いたとき、後から作った人が先のページを消さないため
+      const ds = await create(seed, () => T1);
+      const result = await ds.wikiPages.save(WikiPage.create('/スプリント/S2', '## ゴール\n'));
+      expect(result.kind).toBe('conflict');
+    });
+
+    it('PORT-CONTRACT-45 読んだ後に消された Wiki のページを保存すると、見つからないを返し、作り直さない', async () => {
+      // why: 他の人が消したページを、古い本文のまま黙って作り直さないため(ADR-0005)
+      const ds = await create(seed, () => T1);
+      // 読んだときは版 1 だったが、今は無いページ
+      const 読んでいた = WikiPage.fromDto({ path: '/スプリント/S9', content: '## ゴール\n', version: '1' });
+      const result = await ds.wikiPages.save(読んでいた.replaceContent('消された後に書いた本文'));
+      expect({ kind: result.kind, 読み直し: await ds.wikiPages.get('/スプリント/S9') }).toEqual({ kind: 'notFound', 読み直し: null });
+    });
+  });
 }
 
 for (const { create } of allMethods) {
@@ -523,39 +567,6 @@ for (const { create } of allMethods) {
       await ds.pbis.move(205, { before: 201 });
       const { pbis } = await ds.query.listBacklog();
       expect(pbis.map((p) => p.id)).toEqual([205, 201, 204]);
-    });
-
-    it('PORT-CONTRACT-14 Wiki のページを新しく作ると版が返り、次から読める', async () => {
-      // why: 作った後の保存を、返った版で競合を確かめながら行うため
-      const ds = await create(seed, () => T1);
-      const result = await ds.wikiPages.save(WikiPage.create('/スプリント/S3', '## ゴール\n'));
-      const 読んだ = must(await ds.wikiPages.get('/スプリント/S3'));
-      expect({ kind: result.kind, 版がある: 読んだ?.version != null, content: 読んだ?.content }).toEqual({
-        kind: 'saved',
-        版がある: true,
-        content: '## ゴール\n',
-      });
-    });
-
-    it('PORT-CONTRACT-15 古い版で Wiki のページを保存すると、競合と最新の値を返し、何も変えない', async () => {
-      // why: DevOps の画面で人が書き足した文章を、黙って上書きしないため(ADR-0005)
-      const ds = await create(seed, () => T1);
-      const 先 = must(await ds.wikiPages.get('/スプリント/S2'));
-      const 後 = must(await ds.wikiPages.get('/スプリント/S2'));
-      await ds.wikiPages.save(先.replaceContent('先に書いた本文'));
-      const result = await ds.wikiPages.save(後.replaceContent('後で書いた本文'));
-      expect({
-        kind: result.kind,
-        latest: result.kind === 'conflict' ? result.latest.content : null,
-        content: must(await ds.wikiPages.get('/スプリント/S2')).content,
-      }).toEqual({ kind: 'conflict', latest: '先に書いた本文', content: '先に書いた本文' });
-    });
-
-    it('PORT-CONTRACT-16 既にある Wiki のページを新しいページとして保存すると、競合を返す', async () => {
-      // why: 2 人が同時にスプリントを初めて開いたとき、後から作った人が先のページを消さないため
-      const ds = await create(seed, () => T1);
-      const result = await ds.wikiPages.save(WikiPage.create('/スプリント/S2', '## ゴール\n'));
-      expect(result.kind).toBe('conflict');
     });
   });
 }
