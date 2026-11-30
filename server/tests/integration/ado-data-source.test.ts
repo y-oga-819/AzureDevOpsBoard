@@ -327,3 +327,34 @@ describe('DevOps 版は Wiki と接続先が無いときを扱う', () => {
     }).toEqual({ 失敗した: true, 問い合わせ: [] });
   });
 });
+
+describe('DevOps 版はタスク 1 件を読む', () => {
+  it('DEVOPS-DATA-SOURCE-19 読めないタスクは無いとして null を返し、読めない親の PBI は親を null で返す', async () => {
+    // why: DevOps は、消された作業項目と読む権限の無い作業項目を同じ応答で返すので、どちらも無いとして詳細を出し分けるため(計画 devops-task-read)
+    const ds = await setup({ data: data({ pbis: [pbi(121)], tasks: [task(1, 121), task(2, null)] }), unreadableIds: [121, 2] });
+    const found = await ds.query.getTask(1);
+    expect({
+      読めないタスク: await ds.query.getTask(2),
+      書く側: await ds.tasks.get(2),
+      読めない親: found?.parent,
+      親の番号: found?.task.parentId,
+    }).toEqual({ 読めないタスク: null, 書く側: null, 読めない親: null, 親の番号: 121 });
+  });
+
+  it('DEVOPS-DATA-SOURCE-20 タスク 1 件の最後に変えた人は、DevOps の最後に変えた人を返し、記録が無ければ null を返す', async () => {
+    // why: タスク詳細の「外部で更新」で、DevOps の画面や AI で誰が変えたかを出すため(計画 external-change-notice)
+    const dev2 = { id: 'dev2', displayName: '開発 二郎' };
+    const ds = await setup({ data: data({ tasks: [task(1, 121), task(2, 121)] }), changedBy: { 1: dev2 } });
+    expect({ 記録あり: (await ds.query.getTask(1))?.changedBy, 記録なし: (await ds.query.getTask(2))?.changedBy }).toEqual({
+      記録あり: dev2,
+      記録なし: null,
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-21 タスクの親がタスクのときは、親を null で返す', async () => {
+    // why: DevOps ではタスクの下にタスクを置けるので、親をそのまま PBI として出すと、タスクの題名を PBI の題名として出すため(計画 devops-task-read)
+    const ds = await setup({ data: data({ tasks: [task(1, 121), task(2, 1)] }) });
+    const found = await ds.query.getTask(2);
+    expect({ 親: found?.parent, 親の番号: found?.task.parentId }).toEqual({ 親: null, 親の番号: 1 });
+  });
+});

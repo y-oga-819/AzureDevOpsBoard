@@ -1,5 +1,5 @@
 import type { DataSourceSeed } from '../../src/ports/seed.js';
-import type { PbiState, TaskState } from '../../src/ports/types.js';
+import type { PbiState, Person, TaskState } from '../../src/ports/types.js';
 
 /**
  * 偽の DevOps サーバーの、チームの Boards と Wiki の読み取り(テスト用。計画 sprint-board)。
@@ -12,6 +12,7 @@ import type { PbiState, TaskState } from '../../src/ports/types.js';
  * - seed の配列の順番を、BacklogPriority の値にする(PBI もタスクも)
  * - PBI のリンクには、子のタスクへのリンク(Hierarchy-Forward)を seed のタスクの順で入れる(推測。計画 devops-backlog-read)
  * - Wiki のページの本文は `includeContent=true` のときだけ返す
+ * - 最後に変えた人(System.ChangedBy)は、担当と同じ形(id・表示名・uniqueName)で返す。指定の無い作業項目には返さない
  */
 export interface FakeBoardOptions {
   /** このデータを持つチーム */
@@ -32,6 +33,8 @@ export interface FakeBoardOptions {
   noPriorityIds?: readonly number[];
   /** seed のタスクのうち、種類をタスク以外(Bug など)にする作業項目 */
   workItemTypes?: Record<number, string>;
+  /** 作業項目ごとの、最後に変えた人(System.ChangedBy) */
+  changedBy?: Record<number, Person>;
 }
 
 type Handled = { status: number; body?: unknown; headers?: Record<string, string> } | null;
@@ -40,6 +43,9 @@ const WIKI_ID = 'f1e2d3c4-b5a6-4978-8a6b-5c4d3e2f1a0b';
 const CODE_WIKI_ID = 'c0de0000-b5a6-4978-8a6b-5c4d3e2f1a0b';
 const TASK_STATES: Record<TaskState, string> = { todo: 'To Do', inProgress: 'In Progress', done: 'Done', removed: 'Removed' };
 const PBI_STATES: Record<PbiState, string> = { new: 'New', approved: 'Approved', committed: 'Committed', done: 'Done', removed: 'Removed' };
+
+/** DevOps の人の項目(IdentityRef)の形 */
+const identity = (person: Person) => ({ id: person.id, displayName: person.displayName, uniqueName: `${person.id}@contoso.com` });
 
 const timestamp = (date: string | null) => (date === null ? undefined : `${date}T00:00:00Z`);
 
@@ -64,15 +70,7 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
         'System.Title': t.title,
         'System.Description': t.description,
         'System.Tags': t.tags.join('; '),
-        ...(t.assignedTo === null
-          ? {}
-          : {
-              'System.AssignedTo': {
-                id: t.assignedTo.id,
-                displayName: t.assignedTo.displayName,
-                uniqueName: `${t.assignedTo.id}@contoso.com`,
-              },
-            }),
+        ...(t.assignedTo === null ? {} : { 'System.AssignedTo': identity(t.assignedTo) }),
       },
       relations: [
         ...(t.parentId === null
@@ -202,6 +200,7 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
         const value = request.ids.map((id) => {
           const item = all.find((i) => i.id === id);
           if (item === undefined || unreadable.has(id)) return null;
+          const changedBy = options.changedBy?.[id];
           const fields: Record<string, unknown> = {
             'System.WorkItemType': item.type,
             'System.State': item.state,
@@ -209,6 +208,7 @@ export function createFakeBoard(options: FakeBoardOptions & { data: DataSourceSe
             'System.AreaPath': item.areaPath,
             'System.ChangedDate': '2026-11-27T01:00:00.000Z',
             ...(noPriority.has(item.id) ? {} : { 'Microsoft.VSTS.Common.BacklogPriority': item.priority }),
+            ...(changedBy === undefined ? {} : { 'System.ChangedBy': identity(changedBy) }),
             ...item.fields,
           };
           // フィールドを指定したら、指定したフィールドだけを返す
