@@ -20,6 +20,7 @@ const スプリント一覧 = [S13, 未定, S11, S12, 名前だけ];
 const pbi = (id: number, state: PbiState = 'approved', iterationPath = ルート): PbiDto => ({
   id,
   rev: 1,
+  featureId: null,
   changedAt: '2026-11-27T00:00:00.000Z',
   title: `PBI ${id}`,
   state,

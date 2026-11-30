@@ -35,6 +35,8 @@ export interface CallInit {
   method?: string;
   body?: string;
   contentType?: string;
+  /** If-Match の見出し(Wiki のページの版の確かめ) */
+  ifMatch?: string;
 }
 
 /**
@@ -104,6 +106,7 @@ export function createAdoClient(options: AdoClientOptions = {}) {
           authorization: `Bearer ${token.token}`,
           accept: 'application/json',
           ...(init.contentType === undefined ? {} : { 'content-type': init.contentType }),
+          ...(init.ifMatch === undefined ? {} : { 'if-match': init.ifMatch }),
         },
         ...(init.body === undefined ? {} : { body: init.body }),
       });
@@ -128,7 +131,7 @@ export function createAdoClient(options: AdoClientOptions = {}) {
         describeCall(res.status, path),
       );
     }
-    // 409 と 412 は作業項目の更新で rev が合わないときに返るかもしれない(確かめていない。計画 devops-work-item-save の D1)
+    // 409 と 412 は作業項目の更新で rev が合わないとき、Wiki のページの版が合わないときに返るかもしれない(確かめていない。計画 devops-work-item-save と devops-wiki-save の D1)
     if (res.ok || res.status === 404 || res.status === 400 || res.status === 409 || res.status === 412) return res;
     await res.body?.cancel();
     throw new DataSourceError('unavailable', 'Azure DevOps が応答しません', undefined, describeCall(res.status, path));

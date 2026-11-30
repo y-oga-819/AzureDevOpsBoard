@@ -6,6 +6,7 @@ import { createMemorySettingsStore } from '../../src/ports/mock/mock-connection.
 import type { ConnectionSeed } from '../../src/ports/connection.js';
 import type { DataSourceSeed } from '../../src/ports/seed.js';
 import { Task } from '../../src/domain/work-item/task.js';
+import { WikiPage } from '../../src/domain/wiki/wiki-page.js';
 import { must } from '../support/must.js';
 import type { TaskFields } from '../../src/ports/types.js';
 import { FakeAz } from '../support/fake-az.js';
@@ -549,6 +550,97 @@ describe('DevOps 版は説明・完了条件・メモを DevOps の HTML のま�
     const ds = await setup({ workItemTypes: { 1: 'Bug' } });
     const 読んでいた = Task.fromDto({ ...task(1, 121), rev: 1, changedAt: '2026-11-27T01:00:00.000Z' });
     expect((await ds.tasks.save(読んでいた.rename('題名'))).kind).toBe('notFound');
+  });
+});
+
+describe('DevOps 版は Wiki のページを読んだ版付きで保存する', () => {
+  const ページ12 = '/スプリント/チームA/スプリント 12';
+  const ページ13 = '/スプリント/チームA/スプリント 13';
+  const ページがある = { data: data({ wikiPages: [{ path: ページ12, content: '## ゴール\nデモする\n' }] }) };
+
+  it('DEVOPS-DATA-SOURCE-50 Wiki のページの保存は、読んだ版を If-Match に付けて本文を送り、新しいページは If-Match を付けずに送る', async () => {
+    // why: 読んだ後に DevOps の画面で書き足された文章を上書きしないよう、DevOps に版を確かめさせるため(ADR-0005)
+    const { ds, devops } = await setupWithFake(ページがある);
+    const 更新 = await ds.wikiPages.save(must(await ds.wikiPages.get(ページ12)).replaceContent('## ゴール\n顧客デモする\n'));
+    const 作成 = await ds.wikiPages.save(WikiPage.create(ページ13, '## ゴール\n'));
+    expect({
+      送った: devops.wikiWrites(),
+      版: [更新, 作成].map((r) => (r.kind === 'saved' ? r.value.version : r.kind)),
+      読み直し: must(await ds.wikiPages.get(ページ12)).content,
+    }).toEqual({
+      送った: [
+        { path: ページ12, ifMatch: '"1"', content: '## ゴール\n顧客デモする\n' },
+        { path: ページ13, ifMatch: null, content: '## ゴール\n' },
+      ],
+      版: ['2', '1'],
+      読み直し: '## ゴール\n顧客デモする\n',
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-51 版が合わないとき・既にあるページを作ろうとしたときの応答が 400・409・412 のどれでも、競合として最新の値を返す', async () => {
+    // why: 本物の状態コードは確かめられていないので、どれでも読み直した版で競合を決め、ゴールの当て直しを動かすため(計画 devops-wiki-save の D1)
+    const 結果 = async (status: number) => {
+      const ds = await setup({ ...ページがある, wikiMismatchStatus: status });
+      const 先 = must(await ds.wikiPages.get(ページ12));
+      const 後 = must(await ds.wikiPages.get(ページ12));
+      await ds.wikiPages.save(先.replaceContent('先に書いた本文'));
+      const 古い版 = await ds.wikiPages.save(後.replaceContent('後で書いた本文'));
+      const 既にある = await ds.wikiPages.save(WikiPage.create(ページ12, '## ゴール\n'));
+      return [古い版, 既にある].map((r) =>
+        r.kind === 'conflict' ? { kind: r.kind, latest: r.latest.content, version: r.latest.version } : r.kind,
+      );
+    };
+    const 競合 = { kind: 'conflict', latest: '先に書いた本文', version: '2' };
+    expect({ 400: await 結果(400), 409: await 結果(409), 412: await 結果(412) }).toEqual({
+      400: [競合, 競合],
+      409: [競合, 競合],
+      412: [競合, 競合],
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-52 版が合っているのに DevOps がページの保存を受け付けなければ、届かないときと同じ失敗(unavailable)にする', async () => {
+    // why: 競合ではない断りを競合と取り違えて、当て直しを繰り返さないため(計画 devops-wiki-save の「保存の結果」の表)
+    const ds = await setup({ ...ページがある, rejectWikiWrites: { status: 400, message: 'fake: the page cannot be saved' } });
+    const 更新 = await failureOf(ds.wikiPages.save(must(await ds.wikiPages.get(ページ12)).replaceContent('本文')));
+    const 作成 = await failureOf(ds.wikiPages.save(WikiPage.create(ページ13, '本文')));
+    expect({ 更新, 作成 }).toEqual({ 更新: 'unavailable', 作成: 'unavailable' });
+  });
+
+  it('DEVOPS-DATA-SOURCE-53 新しいページの途中のページが無ければ、上から順に空のページを作ってから作り、親のページがあれば途中のページを作らない', async () => {
+    // why: DevOps が途中のページを自動で作るかは確かめられていないので、チームで最初のゴールも保存できるようにするため(ADR-0013 の「結果」、計画 devops-wiki-save の D2)
+    const { ds, devops } = await setupWithFake({ data: data({ wikiPages: [] }) });
+    const 最初 = await ds.wikiPages.save(WikiPage.create('/スプリント/チームA/2026/スプリント 1', '## ゴール\n最初\n'));
+    const 二つ目 = await ds.wikiPages.save(WikiPage.create('/スプリント/チームA/2026/スプリント 2', '## ゴール\n次\n'));
+    expect({
+      結果: [最初.kind, 二つ目.kind],
+      送った: devops.wikiWrites().map((w) => ({ path: w.path, ifMatch: w.ifMatch, content: w.content })),
+    }).toEqual({
+      結果: ['saved', 'saved'],
+      送った: [
+        { path: '/スプリント', ifMatch: null, content: '' },
+        { path: '/スプリント/チームA', ifMatch: null, content: '' },
+        { path: '/スプリント/チームA/2026', ifMatch: null, content: '' },
+        { path: '/スプリント/チームA/2026/スプリント 1', ifMatch: null, content: '## ゴール\n最初\n' },
+        { path: '/スプリント/チームA/2026/スプリント 2', ifMatch: null, content: '## ゴール\n次\n' },
+      ],
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-54 Wiki に書く権限が無ければ、403 でも TF401027 でも、権限が無いとして失敗する', async () => {
+    // why: Readers のままの人や PIM の writer が切れた人に、「届きません」ではなく権限が無いことを知らせるため(#25、計画 devops-wiki-save の D4)
+    const 結果 = async (status: number) => {
+      const message = 'TF401027: You need the Git GenericContribute permission to perform this action.';
+      const ds = await setup({ ...ページがある, rejectWikiWrites: { status, message } });
+      return failureOf(ds.wikiPages.save(must(await ds.wikiPages.get(ページ12)).replaceContent('本文')));
+    };
+    expect({ 403: await 結果(403), 'TF401027 の 400': await 結果(400) }).toEqual({ 403: 'forbidden', 'TF401027 の 400': 'forbidden' });
+  });
+
+  it('DEVOPS-DATA-SOURCE-55 プロジェクトの Wiki が無ければ、ページを書かずに失敗する', async () => {
+    // why: Wiki を作るのはページを書くのとは別の書き込みなので、アプリが黙ってプロジェクトの Wiki を作らないため(計画 devops-wiki-save の D5)
+    const { ds, devops } = await setupWithFake({ hasProjectWiki: false });
+    const result = await failureOf(ds.wikiPages.save(WikiPage.create(ページ13, '## ゴール\n')));
+    expect({ result, 送った: devops.wikiWrites().length }).toEqual({ result: 'unavailable', 送った: 0 });
   });
 });
 

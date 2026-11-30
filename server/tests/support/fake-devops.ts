@@ -8,6 +8,7 @@ import {
   createFakeBoard,
   workItemTypesJson,
   type FakeBoardOptions,
+  type FakeWikiWrite,
   type FakeWorkItemPatch,
 } from './fake-devops-board.js';
 
@@ -45,6 +46,8 @@ export interface FakeDevOps {
   requests(): string[];
   /** 受け取った作業項目の更新(届いた順) */
   workItemPatches(): FakeWorkItemPatch[];
+  /** 受け取った Wiki のページの PUT(届いた順) */
+  wikiWrites(): FakeWikiWrite[];
   close(): Promise<void>;
 }
 
@@ -160,6 +163,7 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
         req.method ?? 'GET',
         () => readBody(req),
         req.headers['content-type'] ?? '',
+        req.headers['if-match'] ?? null,
       );
       if (handled !== null) return send(res, handled.status, handled.body, handled.headers);
     }
@@ -222,6 +226,7 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
     createdWorkItems: () => created,
     requests: () => [...received],
     workItemPatches: () => board?.patches() ?? [],
+    wikiWrites: () => board?.wikiWrites() ?? [],
     close: () =>
       new Promise<void>((ok) => {
         server.closeAllConnections();

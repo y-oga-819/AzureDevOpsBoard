@@ -40,11 +40,40 @@ export function sampleSeed(today: string): DataSourceSeed {
     sprints: [sprint(11), sprint(12), sprint(13)],
     workingDays: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
     teamDaysOff: [],
-    // 配列の順番がバックログの順番
+    // Epic → Feature → PBI の階層(ADR-0020)。線表の画面イメージ(#103)を参考にした 1 組。配列の順番がバックログの順番(計画 epic-feature-read)
+    epics: [
+      { id: 90, title: '申請フォーム', state: 'done' },
+      { id: 100, title: '案件管理アプリ', state: 'inProgress' },
+      // 別のチームの Epic。依存の先の Feature(#305)の親として読む
+      { id: 300, title: '共通基盤', state: 'inProgress', inTeamScope: false },
+    ],
+    features: [
+      { id: 110, title: 'ログイン', state: 'inProgress', epicId: 100, predecessorIds: [] },
+      { id: 114, title: '案件データの取り込み', state: 'new', epicId: 100, predecessorIds: [] },
+      // Story(#122)は進行中だが、Feature の状態は人が付けるので新規のまま
+      { id: 111, title: '案件一覧', state: 'new', epicId: 100, predecessorIds: [110, 114] },
+      { id: 113, title: '監査', state: 'new', epicId: 100, predecessorIds: [110, 305] },
+      { id: 112, title: '案件詳細', state: 'new', epicId: 100, predecessorIds: [111] },
+      { id: 108, title: '通知', state: 'new', epicId: 100, predecessorIds: [111] },
+      { id: 106, title: '帳票の出力', state: 'removed', epicId: 100, predecessorIds: [] },
+      { id: 109, title: '開発環境', state: 'done', epicId: 100, predecessorIds: [] },
+      { id: 91, title: '申請の入力', state: 'done', epicId: 90, predecessorIds: [] },
+      { id: 305, title: '監査ログの保存先を用意する', state: 'new', epicId: 300, predecessorIds: [], inTeamScope: false },
+    ],
+    // 配列の順番がバックログの順番。#123 は Feature の無い PBI
     pbis: [
-      { id: 121, title: 'SAMLでログインできる', state: 'committed', iterationPath: s12, description: '', acceptanceCriteria: '' },
+      {
+        id: 121,
+        featureId: 110,
+        title: 'SAMLでログインできる',
+        state: 'committed',
+        iterationPath: s12,
+        description: '',
+        acceptanceCriteria: '',
+      },
       {
         id: 122,
+        featureId: 111,
         title: '案件一覧を表示できる',
         state: 'committed',
         iterationPath: s12,
@@ -52,14 +81,38 @@ export function sampleSeed(today: string): DataSourceSeed {
         acceptanceCriteria:
           '・ログイン後、自分が見られる案件だけが一覧に出る\n・50件を超えるときはページで切り替えられる\n・一覧はバックログの優先順に並ぶ',
       },
-      { id: 120, title: '開発環境を用意する', state: 'done', iterationPath: s12, description: '', acceptanceCriteria: '' },
+      { id: 120, featureId: 109, title: '開発環境を用意する', state: 'done', iterationPath: s12, description: '', acceptanceCriteria: '' },
       { id: 123, title: 'デモ用のサンプルデータを用意する', state: 'new', iterationPath: s12, description: '', acceptanceCriteria: '' },
-      { id: 126, title: '担当者で案件を絞り込む', state: 'new', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
-      { id: 124, title: '案件の詳細画面', state: 'approved', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
-      { id: 125, title: '案件一覧をCSVで書き出す', state: 'approved', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
-      { id: 127, title: 'ログアウトできる', state: 'new', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
-      { id: 128, title: '操作ログを記録する', state: 'new', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
-      { id: 119, title: 'プロジェクトの雛形を作る', state: 'done', iterationPath: s11, description: '', acceptanceCriteria: '' },
+      {
+        id: 126,
+        featureId: 111,
+        title: '担当者で案件を絞り込む',
+        state: 'new',
+        iterationPath: ROOT,
+        description: '',
+        acceptanceCriteria: '',
+      },
+      { id: 124, featureId: 112, title: '案件の詳細画面', state: 'approved', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
+      {
+        id: 125,
+        featureId: 111,
+        title: '案件一覧をCSVで書き出す',
+        state: 'approved',
+        iterationPath: ROOT,
+        description: '',
+        acceptanceCriteria: '',
+      },
+      { id: 127, featureId: 110, title: 'ログアウトできる', state: 'new', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
+      { id: 128, featureId: 113, title: '操作ログを記録する', state: 'new', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
+      {
+        id: 119,
+        featureId: 109,
+        title: 'プロジェクトの雛形を作る',
+        state: 'done',
+        iterationPath: s11,
+        description: '',
+        acceptanceCriteria: '',
+      },
     ],
     tasks: [
       // スプリントのタスクが全部完了した PBI(カンバンでは「完了した PBI」に畳む)

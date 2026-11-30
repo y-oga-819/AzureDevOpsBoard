@@ -473,6 +473,50 @@ for (const { create } of readers) {
       });
     });
   });
+
+  describe('Wiki のページの保存', () => {
+    it('PORT-CONTRACT-14 Wiki のページを新しく作ると版が返り、次から読める', async () => {
+      // why: 作った後の保存を、返った版で競合を確かめながら行うため
+      const ds = await create(seed, () => T1);
+      const result = await ds.wikiPages.save(WikiPage.create('/スプリント/S3', '## ゴール\n'));
+      const 読んだ = must(await ds.wikiPages.get('/スプリント/S3'));
+      expect({ kind: result.kind, 版がある: 読んだ?.version != null, content: 読んだ?.content }).toEqual({
+        kind: 'saved',
+        版がある: true,
+        content: '## ゴール\n',
+      });
+    });
+
+    it('PORT-CONTRACT-15 古い版で Wiki のページを保存すると、競合と最新の値を返し、何も変えない', async () => {
+      // why: DevOps の画面で人が書き足した文章を、黙って上書きしないため(ADR-0005)
+      const ds = await create(seed, () => T1);
+      const 先 = must(await ds.wikiPages.get('/スプリント/S2'));
+      const 後 = must(await ds.wikiPages.get('/スプリント/S2'));
+      await ds.wikiPages.save(先.replaceContent('先に書いた本文'));
+      const result = await ds.wikiPages.save(後.replaceContent('後で書いた本文'));
+      expect({
+        kind: result.kind,
+        latest: result.kind === 'conflict' ? result.latest.content : null,
+        content: must(await ds.wikiPages.get('/スプリント/S2')).content,
+      }).toEqual({ kind: 'conflict', latest: '先に書いた本文', content: '先に書いた本文' });
+    });
+
+    it('PORT-CONTRACT-16 既にある Wiki のページを新しいページとして保存すると、競合を返す', async () => {
+      // why: 2 人が同時にスプリントを初めて開いたとき、後から作った人が先のページを消さないため
+      const ds = await create(seed, () => T1);
+      const result = await ds.wikiPages.save(WikiPage.create('/スプリント/S2', '## ゴール\n'));
+      expect(result.kind).toBe('conflict');
+    });
+
+    it('PORT-CONTRACT-45 読んだ後に消された Wiki のページを保存すると、見つからないを返し、作り直さない', async () => {
+      // why: 他の人が消したページを、古い本文のまま黙って作り直さないため(ADR-0005)
+      const ds = await create(seed, () => T1);
+      // 読んだときは版 1 だったが、今は無いページ
+      const 読んでいた = WikiPage.fromDto({ path: '/スプリント/S9', content: '## ゴール\n', version: '1' });
+      const result = await ds.wikiPages.save(読んでいた.replaceContent('消された後に書いた本文'));
+      expect({ kind: result.kind, 読み直し: await ds.wikiPages.get('/スプリント/S9') }).toEqual({ kind: 'notFound', 読み直し: null });
+    });
+  });
 }
 
 for (const { create } of allMethods) {
@@ -530,38 +574,118 @@ for (const { create } of allMethods) {
       const { pbis } = await ds.query.listBacklog();
       expect(pbis.map((p) => p.id)).toEqual([205, 201, 204]);
     });
+  });
+}
 
-    it('PORT-CONTRACT-14 Wiki のページを新しく作ると版が返り、次から読める', async () => {
-      // why: 作った後の保存を、返った版で競合を確かめながら行うため
-      const ds = await create(seed, () => T1);
-      const result = await ds.wikiPages.save(WikiPage.create('/スプリント/S3', '## ゴール\n'));
-      const 読んだ = must(await ds.wikiPages.get('/スプリント/S3'));
-      expect({ kind: result.kind, 版がある: 読んだ?.version != null, content: 読んだ?.content }).toEqual({
-        kind: 'saved',
-        版がある: true,
-        content: '## ゴール\n',
+/**
+ * Epic → Feature → PBI の階層(ADR-0020)。PBI の親の Feature の番号と、Epic と Feature の一覧。
+ * DevOps 版は #99 で作るので、今はモック版だけに流す(計画 epic-feature-read)。
+ * 並び順を確かめるため、Epic と Feature は番号の順にしない。
+ */
+const 階層: DataSourceSeed = {
+  ...seed,
+  pbis: seed.pbis.map((p) => ({ ...p, featureId: ({ 201: 401, 202: 401, 204: 402, 203: 403 } as Record<number, number>)[p.id] ?? null })),
+  epics: [
+    { id: 502, title: '終わったアプリ', state: 'done' },
+    { id: 501, title: '今のアプリ', state: 'inProgress' },
+    { id: 503, title: '取り下げたアプリ', state: 'removed' },
+    { id: 504, title: '別のチームのアプリ', state: 'inProgress', inTeamScope: false },
+  ],
+  features: [
+    { id: 402, title: '後の機能', state: 'inProgress', epicId: 501, predecessorIds: [401, 404, 407] },
+    { id: 401, title: '先の機能', state: 'new', epicId: 501, predecessorIds: [] },
+    { id: 403, title: '取り下げた機能', state: 'removed', epicId: 501, predecessorIds: [] },
+    { id: 404, title: '終わった機能', state: 'done', epicId: 502, predecessorIds: [] },
+    { id: 405, title: 'Epic の無い機能', state: 'new', epicId: null, predecessorIds: [] },
+    { id: 406, title: '取り下げたものを指す機能', state: 'new', epicId: 503, predecessorIds: [403] },
+    { id: 407, title: '別のチームの機能', state: 'new', epicId: 504, predecessorIds: [], inTeamScope: false },
+  ],
+};
+
+for (const { create } of allMethods) {
+  describe('Epic と Feature の読み取り', () => {
+    it('PORT-CONTRACT-50 PBI を返す読み取りはどれも、親の Feature の番号を返し、親の無い PBI には null を返す', async () => {
+      // why: 線表で Story を Feature ごとに並べ、Epic で Story を絞り込むには、どの画面の読み取りでも PBI の親の Feature が分かる必要があるため(ADR-0020)
+      const ds = await create(階層, () => T1);
+      const featureOf = (pbis: readonly { id: number; featureId: number | null }[]) =>
+        Object.fromEntries(pbis.map((p) => [p.id, p.featureId]));
+      const changed = await ds.query.listChangedSince(new Date(T1.getTime() - 1));
+      expect({
+        バックログ: featureOf((await ds.query.listBacklog()).pbis),
+        スプリントの親: featureOf((await ds.query.listSprintWorkItems('P\\S2')).parents),
+        タスク詳細の親: (await ds.query.getTask(305))?.parent?.featureId,
+        変わった作業項目: featureOf(changed.pbis.filter((p) => p.id === 202 || p.id === 205)),
+        書く側: [(await ds.pbis.get(201))?.featureId, (await ds.pbis.get(205))?.featureId],
+      }).toEqual({
+        バックログ: { 201: 401, 204: 402, 205: null },
+        スプリントの親: { 201: 401 },
+        タスク詳細の親: 402,
+        変わった作業項目: { 202: 401, 205: null },
+        書く側: [401, null],
       });
     });
 
-    it('PORT-CONTRACT-15 古い版で Wiki のページを保存すると、競合と最新の値を返し、何も変えない', async () => {
-      // why: DevOps の画面で人が書き足した文章を、黙って上書きしないため(ADR-0005)
-      const ds = await create(seed, () => T1);
-      const 先 = must(await ds.wikiPages.get('/スプリント/S2'));
-      const 後 = must(await ds.wikiPages.get('/スプリント/S2'));
-      await ds.wikiPages.save(先.replaceContent('先に書いた本文'));
-      const result = await ds.wikiPages.save(後.replaceContent('後で書いた本文'));
+    it('PORT-CONTRACT-51 PBI を保存しても、保存の結果と読み直した PBI は親の Feature の番号を保つ', async () => {
+      // why: 親の Feature は保存で変えない読み取り専用の値なので、題名などを保存したあとに Feature なしに見えると、線表から Story が消えるため(計画 epic-feature-read)
+      const ds = await create(階層, () => T1);
+      const saved = await ds.pbis.save(must(await ds.pbis.get(201)).rename('新しい題名'));
       expect({
-        kind: result.kind,
-        latest: result.kind === 'conflict' ? result.latest.content : null,
-        content: must(await ds.wikiPages.get('/スプリント/S2')).content,
-      }).toEqual({ kind: 'conflict', latest: '先に書いた本文', content: '先に書いた本文' });
+        保存の結果: saved.kind === 'saved' ? saved.value.featureId : saved.kind,
+        読み直し: (await ds.pbis.get(201))?.featureId,
+        バックログ: (await ds.query.listBacklog()).pbis.find((p) => p.id === 201)?.featureId,
+      }).toEqual({ 保存の結果: 401, 読み直し: 401, バックログ: 401 });
     });
 
-    it('PORT-CONTRACT-16 既にある Wiki のページを新しいページとして保存すると、競合を返す', async () => {
-      // why: 2 人が同時にスプリントを初めて開いたとき、後から作った人が先のページを消さないため
-      const ds = await create(seed, () => T1);
-      const result = await ds.wikiPages.save(WikiPage.create('/スプリント/S2', '## ゴール\n'));
-      expect(result.kind).toBe('conflict');
+    it('PORT-CONTRACT-52 Epic と Feature をそれぞれバックログの順に返し、Feature には親の Epic の番号と依存の先の Feature の番号を添え、別のチームのものはチームの範囲の外と示す', async () => {
+      // why: 線表は Feature を依存の順の列に並べ、同じ列の中はバックログの順にし、Epic ごとに Feature を選ぶ。別のアプリの依存は題名を出すが、Epic の候補や既定には入れないため(#103、#102)
+      const ds = await create(階層, () => T1);
+      expect(await ds.query.listEpicsAndFeatures()).toEqual({
+        epics: [
+          { id: 502, title: '終わったアプリ', state: 'done', inTeamScope: true },
+          { id: 501, title: '今のアプリ', state: 'inProgress', inTeamScope: true },
+          { id: 504, title: '別のチームのアプリ', state: 'inProgress', inTeamScope: false },
+        ],
+        features: [
+          { id: 402, title: '後の機能', state: 'inProgress', epicId: 501, predecessorIds: [401, 404, 407], inTeamScope: true },
+          { id: 401, title: '先の機能', state: 'new', epicId: 501, predecessorIds: [], inTeamScope: true },
+          { id: 404, title: '終わった機能', state: 'done', epicId: 502, predecessorIds: [], inTeamScope: true },
+          { id: 405, title: 'Epic の無い機能', state: 'new', epicId: null, predecessorIds: [], inTeamScope: true },
+          { id: 406, title: '取り下げたものを指す機能', state: 'new', epicId: 503, predecessorIds: [403], inTeamScope: true },
+          { id: 407, title: '別のチームの機能', state: 'new', epicId: 504, predecessorIds: [], inTeamScope: false },
+        ],
+      });
+    });
+
+    it('PORT-CONTRACT-53 取り下げた Epic と Feature は返さず、それを指す PBI の親や Feature の親と依存の先は番号をそのまま返す', async () => {
+      // why: 取り下げたものを線表や Epic の候補に出さないため。PBI 側の親の番号は DevOps のリンクのままにし、一覧に無い番号を「Feature なし」とするかは使う側が決める(計画 epic-feature-read)
+      const ds = await create(階層, () => T1);
+      const { epics, features } = await ds.query.listEpicsAndFeatures();
+      expect({
+        Epic: ids(epics).includes(503),
+        Feature: ids(features).includes(403),
+        取り下げたFeatureの下のPBI: (await ds.pbis.get(203))?.featureId,
+        指すFeature: features.find((f) => f.id === 406),
+      }).toEqual({
+        Epic: false,
+        Feature: false,
+        取り下げたFeatureの下のPBI: 403,
+        指すFeature: expect.objectContaining({ epicId: 503, predecessorIds: [403] }),
+      });
+    });
+
+    it('PORT-CONTRACT-54 Feature の下の PBI を、完了も含めてバックログの順に返し、取り下げた PBI と他の Feature の PBI は含めない', async () => {
+      // why: 線表は Feature ごとに Story の完了と進行中の件数と一覧を出すので、バックログに出ない完了した Story も要るため(#103)
+      const ds = await create(
+        { ...階層, pbis: [...階層.pbis, { ...pbi(206, 'done', 'P\\S1'), featureId: 402 }, { ...pbi(207, 'new', 'P'), featureId: 405 }] },
+        () => T1,
+      );
+      const pbis = await ds.query.listPbisOfFeatures([401, 402, 403]);
+      expect(pbis.map((p) => [p.id, p.featureId])).toEqual([
+        [201, 401],
+        [202, 401],
+        [204, 402],
+        [206, 402],
+      ]);
     });
   });
 }

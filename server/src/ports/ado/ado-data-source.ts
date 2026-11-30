@@ -57,7 +57,8 @@ type WriteResult = { kind: 'saved'; item: WorkItem } | { kind: 'conflict'; item:
 
 /**
  * DevOps 版(ADR-0008)。スプリント画面に要る読み取り(計画 sprint-board の「DevOps 版の読み取り」)、バックログ画面の読み取り(計画 devops-backlog-read)、
- * タスク詳細とタスク・PBI 1 件の読み取り(計画 devops-task-read)、変わった作業項目の読み取り(計画 devops-changed-since)を作った。
+ * タスク詳細とタスク・PBI 1 件の読み取り(計画 devops-task-read)、変わった作業項目の読み取り(計画 devops-changed-since)、
+ * タスクと PBI の保存(計画 devops-work-item-save)、Wiki のページの保存(計画 devops-wiki-save)を作った。
  * 作ったメソッドは、契約テスト(tests/contract/)の readers に流す。残りは各ストーリーで足す。
  * - 接続設定は要求のたびに読む。無いか読めなければ notConfigured、プロジェクトかチームが 404 なら targetNotFound を throw する(計画の D9)
  * - URL のパスに入れる値は GUID の形のときだけにし、WIQL の文字列の「'」は重ねる(docs/design/security.md)
@@ -175,14 +176,19 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
     return (Array.isArray(result.workItems) ? (result.workItems as Fields[]) : []).flatMap((w) => (typeof w.id === 'number' ? [w.id] : []));
   };
 
-  const wikiPage = async (path: string): Promise<WikiPageDto | null> => {
-    const s = await target();
+  /** プロジェクトの Wiki の ID。一覧にはコードの Wiki も並ぶので、プロジェクトの Wiki を選ぶ(計画 sprint-board の D8)。無ければ null */
+  const projectWikiId = async (s: ConnectionSettings): Promise<string | null> => {
     const { value } = await get<{ value?: unknown }>(s, withVersion(projectApi(s, 'wiki/wikis')));
-    // 一覧にはコードの Wiki も並ぶので、プロジェクトの Wiki を選ぶ(計画の D8)
     const wiki = (Array.isArray(value) ? (value as Fields[]) : []).find((w) => w.type === 'projectWiki');
-    if (wiki === undefined || typeof wiki.id !== 'string' || !isGuid(wiki.id)) return null;
-    const query = `path=${encodeURIComponent(path)}&includeContent=true`;
-    const pagePath = withVersion(projectApi(s, `wiki/wikis/${wiki.id}/pages?${query}`));
+    return wiki === undefined || typeof wiki.id !== 'string' || !isGuid(wiki.id) ? null : wiki.id;
+  };
+  const wikiPagesApi = (s: ConnectionSettings, wikiId: string, path: string, query = '') =>
+    withVersion(projectApi(s, `wiki/wikis/${wikiId}/pages?path=${encodeURIComponent(path)}${query}`));
+  /** 応答の ETag を版にする。弱い ETag の印と引用符を外す */
+  const versionOf = (res: Response) => (res.headers.get('etag') ?? '').replace(/^W\//, '').replace(/"/g, '');
+
+  const readWikiPage = async (s: ConnectionSettings, wikiId: string, path: string): Promise<WikiPageDto | null> => {
+    const pagePath = wikiPagesApi(s, wikiId, path, '&includeContent=true');
     const res = await call(s.organization, pagePath);
     if (res.status === 404) {
       await res.body?.cancel();
@@ -192,9 +198,84 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
       await res.body?.cancel();
       throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません', undefined, describeCall(res.status, pagePath));
     }
-    const version = (res.headers.get('etag') ?? '').replace(/^W\//, '').replace(/"/g, '');
+    const version = versionOf(res);
     const body = await json<{ content?: unknown }>(res);
     return { path, content: typeof body.content === 'string' ? body.content : '', version };
+  };
+
+  const wikiPage = async (path: string): Promise<WikiPageDto | null> => {
+    const s = await target();
+    const wikiId = await projectWikiId(s);
+    return wikiId === null ? null : readWikiPage(s, wikiId, path);
+  };
+
+  /** Wiki のページの PUT。読んだページなら If-Match に版を付け、新しいページなら付けない(計画 devops-wiki-save) */
+  const putWikiPage = async (s: ConnectionSettings, wikiId: string, path: string, content: string, version: string | null) => {
+    const pagePath = wikiPagesApi(s, wikiId, path);
+    const res = await call(s.organization, pagePath, {
+      method: 'PUT',
+      contentType: 'application/json',
+      body: JSON.stringify({ content }),
+      ...(version === null ? {} : { ifMatch: `"${version}"` }),
+    });
+    if (res.ok) {
+      await res.body?.cancel();
+      const saved = versionOf(res);
+      if (saved === '')
+        throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません', undefined, describeCall(res.status, pagePath));
+      return { kind: 'saved' as const, version: saved };
+    }
+    // 本文は権限の失敗を見分けるためだけに読み、ログや例外には入れない(docs/design/security.md)
+    const body = await res.text().catch(() => '');
+    if (/TF401027/.test(body)) {
+      throw new DataSourceError('forbidden', 'Azure DevOps の権限がありません', undefined, describeCall(res.status, pagePath));
+    }
+    return { kind: 'rejected' as const, status: res.status, pagePath };
+  };
+
+  /** 新しいページの途中のページが無ければ、上から順に空のページを作る(計画 devops-wiki-save の D2) */
+  const ensureAncestors = async (s: ConnectionSettings, wikiId: string, path: string) => {
+    const ancestors: string[] = [];
+    for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) ancestors.push(path.slice(0, at));
+    // 親から上へたどり、最初にあるページまでの無いページを集める
+    const missing: string[] = [];
+    for (const ancestor of ancestors) {
+      if ((await readWikiPage(s, wikiId, ancestor)) !== null) break;
+      missing.push(ancestor);
+    }
+    for (const ancestor of missing.reverse()) {
+      const result = await putWikiPage(s, wikiId, ancestor, '', null);
+      // 他の人が先に作っていたら、そのまま続ける
+      if (result.kind === 'rejected' && (await readWikiPage(s, wikiId, ancestor)) === null) {
+        throw new DataSourceError(
+          'unavailable',
+          'Azure DevOps が保存を受け付けませんでした',
+          undefined,
+          describeCall(result.status, result.pagePath),
+        );
+      }
+    }
+  };
+
+  const saveWikiPage = async (page: WikiPage): Promise<SaveResult<WikiPage>> => {
+    const s = await target();
+    const wikiId = await projectWikiId(s);
+    // プロジェクトの Wiki は作らない(計画 devops-wiki-save の D5)
+    if (wikiId === null) throw new DataSourceError('unavailable', 'プロジェクトの Wiki がありません');
+    if (page.version === null) await ensureAncestors(s, wikiId, page.path);
+    const result = await putWikiPage(s, wikiId, page.path, page.content, page.version);
+    if (result.kind === 'saved')
+      return { kind: 'saved', value: WikiPage.fromDto({ path: page.path, content: page.content, version: result.version }) };
+    // 版が合わない・既にあるときの状態コードは確かめていないので、読み直した版で決める(計画 devops-wiki-save の D1)
+    const latest = await readWikiPage(s, wikiId, page.path);
+    if (latest === null && page.version !== null) return { kind: 'notFound' };
+    if (latest !== null && latest.version !== page.version) return { kind: 'conflict', latest: WikiPage.fromDto(latest) };
+    throw new DataSourceError(
+      'unavailable',
+      'Azure DevOps が保存を受け付けませんでした',
+      undefined,
+      describeCall(result.status, result.pagePath),
+    );
   };
 
   /**
@@ -465,6 +546,9 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
           pbis: typed(process.pbiTypes).map((item) => pbiOf(process, item)),
         };
       },
+      // #99 で作る
+      listEpicsAndFeatures: notYet,
+      listPbisOfFeatures: notYet,
       getWikiPage: wikiPage,
     },
     tasks: {
@@ -548,7 +632,7 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         const page = await wikiPage(path);
         return page === null ? null : WikiPage.fromDto(page);
       },
-      save: notYet,
+      save: saveWikiPage,
     },
   };
 }
@@ -660,5 +744,7 @@ function pbiOf(process: WorkItemProcess, item: WorkItem): PbiDto {
     iterationPath: text(f['System.IterationPath']),
     description: text(f[DESCRIPTION]),
     acceptanceCriteria: text(f[ACCEPTANCE_CRITERIA]),
+    // 親の Feature は #99 で読む
+    featureId: null,
   };
 }

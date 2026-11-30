@@ -62,6 +62,36 @@ export interface PbiDto extends PbiFields {
   id: number;
   rev: number;
   changedAt: string;
+  /** 親の Feature の番号。親が無いか、親が Feature でなければ null。取り下げた Feature のこともある。読み取り専用で、保存では変えない(ADR-0020、計画 epic-feature-read) */
+  featureId: number | null;
+}
+
+/**
+ * Epic と Feature の状態。Azure DevOps が Story より上のレベル(Feature、Epic)のバックログを呼ぶ名前(portfolio backlog)から取った。
+ * DevOps の状態の分類で、Proposed は新規、InProgress と Resolved は進行中、Completed は完了。取り下げ(Removed)は読み取りに返さない(ADR-0020)
+ */
+export type PortfolioState = 'new' | 'inProgress' | 'done';
+
+/** Epic(アプリの開発ごとのまとまり)。読み取り専用の値で、集約にしない(ADR-0020) */
+export interface EpicDto {
+  id: number;
+  title: string;
+  state: PortfolioState;
+  /** チームの範囲の Epic か。false は、依存の先の Feature の親として読んだだけの、別のチームの Epic */
+  inTeamScope: boolean;
+}
+
+/** Feature。読み取り専用の値で、集約にしない(ADR-0020) */
+export interface FeatureDto {
+  id: number;
+  title: string;
+  state: PortfolioState;
+  /** 親の Epic の番号。親が無いか、親が Epic でなければ null。取り下げた Epic のこともある */
+  epicId: number | null;
+  /** 依存の先(先に終わるべき)Feature の番号。DevOps の Predecessor のリンク。別の Epic の Feature や、取り下げた Feature のこともある */
+  predecessorIds: readonly number[];
+  /** チームの範囲の Feature か。false は、依存の先として読んだだけの、別のチームの Feature */
+  inTeamScope: boolean;
 }
 
 export interface WikiPageDto {
