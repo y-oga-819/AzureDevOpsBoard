@@ -5,6 +5,8 @@ import { createPbi, fetchFeatureChoices, removePbi, type CreatePbiResult, type F
 import { AddTask } from './AddTask';
 import { PBI_STATE_LABELS, SprintBadges, TASK_STATE_LABELS } from './backlog-parts';
 import { ConflictPanel } from './ConflictPanel';
+import { DevOpsLink } from './DevOpsLink';
+import { HtmlField } from './HtmlField';
 import { createFailureMessage, saveFailureMessage } from './load-failure';
 import { sendPbi, type Notice } from './plan-drop';
 import { usePbiEdits, type PbiField } from './pbi-edits';
@@ -16,7 +18,7 @@ const FIELD_LABELS: Record<PbiField, string> = { title: 'タイトル', descript
  * 右のペインの PBI の詳細(画面イメージのバックログ画面の詳細タブ。計画 pbi-detail)。一覧の行をそのまま出す(D1)。
  * タイトル・説明・完了条件は入力欄を離れると保存し、書きかけと保存の様子は PBI を移っても消えない所(pbi-edits)に持つ(D10)。
  * 状態とスプリントはタスクから自動で決まるので、人が変えられるのは取り下げだけ。
- * 「スプリント 13 に追加」は計画のペインで選んでいるスプリントに入れる(計画 plan-entry)。「DevOpsで開く」(#30)は、作るストーリーまで出さない(D9)
+ * 「スプリント 13 に追加」は計画のペインで選んでいるスプリントに入れる(計画 plan-entry)。「DevOpsで開く ↗」は作業項目の画面を新しいタブで開く(計画 devops-links の D4)
  */
 export function PbiDetail({
   pbi,
@@ -176,16 +178,27 @@ export function PbiDetail({
         </div>
       )}
 
-      <div className="memo">
-        <label htmlFor={descriptionId}>説明(なぜ・誰のため)</label>
-        {conflictPanel('description')}
-        <textarea id={descriptionId} ref={descriptionRef} rows={3} {...textInput('description')} />
-      </div>
-      <div className="memo">
-        <label htmlFor={criteriaId}>完了条件</label>
-        {conflictPanel('acceptanceCriteria')}
-        <textarea id={criteriaId} ref={criteriaRef} rows={3} {...textInput('acceptanceCriteria')} />
-      </div>
+      {/* 書式付きの表示と HTML の入力欄を切り替える。PBI を移ったら値で決め直す(計画 html-field-view) */}
+      <HtmlField
+        key={`description-${pbi.id}`}
+        id={descriptionId}
+        label="説明(なぜ・誰のため)"
+        name="説明"
+        rows={3}
+        textareaRef={descriptionRef}
+        conflictPanel={conflictPanel('description')}
+        input={textInput('description')}
+      />
+      <HtmlField
+        key={`criteria-${pbi.id}`}
+        id={criteriaId}
+        label="完了条件"
+        name="完了条件"
+        rows={3}
+        textareaRef={criteriaRef}
+        conflictPanel={conflictPanel('acceptanceCriteria')}
+        input={textInput('acceptanceCriteria')}
+      />
 
       <div className="pbi-detail-tasks">
         <div className="pbi-detail-tasks-head">
@@ -224,6 +237,11 @@ export function PbiDetail({
       <div className="save-status">
         <span className="dot" aria-hidden="true" />
         変更は自動で保存されます{busy ? ' ・ 保存しています…' : text.savedAt === null ? '' : ` ・ ${text.savedAt} 保存済み`}
+        {pbi.devOpsUrl !== null && (
+          <DevOpsLink url={pbi.devOpsUrl} className="save-status-link">
+            DevOpsで開く ↗
+          </DevOpsLink>
+        )}
       </div>
     </div>
   );
@@ -265,12 +283,7 @@ export function AddPbi({
     } catch (err) {
       setSaving(false);
       const failure = err instanceof ApiFailure ? err.failure : { kind: 'failed' as const };
-      // DevOps 版は親の Feature を付けて作れない(#123)。Feature なしなら作れることを添える
-      setError(
-        failure.kind === 'notImplemented' && featureId !== null
-          ? 'この接続では、まだ親の Feature を付けて追加できません(DevOps 版は準備中です)。Feature なしなら追加できます'
-          : createFailureMessage(failure, '一覧', 'ストーリー'),
-      );
+      setError(createFailureMessage(failure, '一覧', 'ストーリー'));
       // 作れたかどうかを一覧で確かめられるよう、読み直す(タスクの追加と同じ)
       onFailed();
       return;

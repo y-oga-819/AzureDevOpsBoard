@@ -1,6 +1,6 @@
 # ADR-0018: DevOps の HTML の項目(説明・完了条件・メモ)は、アプリでも HTML のまま読み書きする
 
-- 状態: 採用(2026-11-30)
+- 状態: 一部置き換え([ADR-0023](0023-render-html-fields-from-allowlist.md)。画面で HTML を描かない約束を置き換えた)
 - 関連: [ADR-0009](0009-patch-changed-fields-with-rev.md)、[ADR-0011](0011-repositories-per-work-item-and-queries.md)、[セキュリティで守ること](../design/security.md)、[データの置き場所](../design/data-mapping.md)、[DevOps 版](../../server/src/ports/ado/)
 
 ## 背景(なぜ決める必要があるか)

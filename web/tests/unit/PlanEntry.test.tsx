@@ -81,6 +81,7 @@ describe('スプリント画面から計画のペインへ', () => {
         previous: { id: S12_ID },
         next: { id: S13_ID },
         planNext,
+        devOps: null,
       } satisfies SprintBoard,
     });
     開く('/', { 'GET /api/sprint-board': 空(null) });

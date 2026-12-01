@@ -36,6 +36,8 @@ export interface BacklogRow {
   tasks: BacklogTask[];
   /** タスクを足したときに入るスプリント。null ならスプリント未設定。id は作る API に送り返すだけで、画面には出さない */
   newTaskSprint: { id: string; name: string } | null;
+  /** DevOps の作業項目の画面。null なら「DevOpsで開く ↗」を出さない(計画 devops-links の D4) */
+  devOpsUrl: string | null;
   /** 説明(なぜ・誰のため)と完了条件。右のペインの詳細に出す(計画 pbi-detail) */
   description: string;
   acceptanceCriteria: string;

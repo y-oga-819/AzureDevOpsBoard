@@ -129,19 +129,39 @@ describe('PBI の並べ替えの API', () => {
     expect(await 動かす(data, 125, { before: 122 }, null)).toEqual({ status: 200, body: { kind: 'notConfigured' } });
   });
 
-  it('BACKLOG-ORDER-API-8 DevOps 版では、並べ替えはまだ使えないと返す', async () => {
-    // why: DevOps 版の並べ替えは、権限を確かめてから DevOps 版の書き込みのストーリーで作る。それまでは画面が「準備中」と案内できるようにするため(計画 backlog-reorder の Q1)
-    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
+  /** DevOps 版のデータの取り口(偽の DevOps のチーム A)。write が false なら、チーム A に書く権限が無い */
+  const devOpsData = async (write = true) => {
+    const devops = await startFakeDevOps({
+      seed: connectionSeed({ permissions: [{ teamId: TEAM_A.id, read: true, write }] }),
+      board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) },
+    });
     const az = new FakeAz();
     az.set('ok', [signedIn]);
     cleanups.push(
       () => devops.close(),
       () => az.restore(),
     );
-    const data = createAdoDataSource({
-      settings: createMemorySettingsStore(チームAの設定),
-      organizationBaseUrl: devops.organizationBaseUrl,
+    return createAdoDataSource({ settings: createMemorySettingsStore(チームAの設定), organizationBaseUrl: devops.organizationBaseUrl });
+  };
+
+  it('BACKLOG-ORDER-API-8 DevOps 版でも並べ替えられ、一覧の順が変わる', async () => {
+    // why: DevOps 版で起動しても、リファインメントの場でバックログの順を DevOps の画面へ移らずに変えるため(計画 devops-backlog-reorder)
+    const data = await devOpsData();
+    const はじめ = await 一覧の番号(data);
+    const 応答 = await 動かす(data, 125, { before: 122 });
+    expect({ 応答, 順: await 一覧の番号(data) }).toEqual({
+      応答: { status: 200, body: { kind: 'moved' } },
+      順: [はじめ[0], 125, ...はじめ.slice(1).filter((id) => id !== 125)],
     });
-    expect(await 動かす(data, 125, { before: 122 })).toEqual({ status: 501, body: { error: 'notImplemented' } });
+  });
+
+  it('BACKLOG-ORDER-API-10 DevOps 版で並べ替える権限が無ければ、権限が無いと返し、順を変えない', async () => {
+    // why: Readers の人(#25)に、画面が「書き込む権限がありません」と知らせて元の順に戻せるようにするため
+    const data = await devOpsData(false);
+    const はじめ = await 一覧の番号(data);
+    expect({ 応答: await 動かす(data, 125, { before: 122 }), 順: await 一覧の番号(data) }).toEqual({
+      応答: { status: 403, body: { error: 'forbidden' } },
+      順: はじめ,
+    });
   });
 });

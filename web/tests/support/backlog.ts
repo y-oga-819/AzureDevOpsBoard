@@ -38,6 +38,8 @@ const row = (
   tasks,
   // 計画のペインへ落としたときに入るもの(サーバーが決める): 未完了でスプリント未設定のタスクの件数と、タスクが無ければタスク分解を作る
   toPlan: { tasks: tasks.filter((x) => x.state !== 'done' && x.sprint === null).length, decompose: tasks.length === 0 },
+  // DevOps の作業項目の URL(サーバーが組み立てる。計画 devops-links)
+  devOpsUrl: `https://dev.azure.com/my-org/project/_workitems/edit/${id}`,
 });
 
 export const backlogRows = (): BacklogRow[] => [

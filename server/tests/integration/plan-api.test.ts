@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ConnectionSettings } from '../../src/domain/connection/settings.js';
 import { createApp } from '../../src/http/app.js';
-import type { DataSource } from '../../src/ports/data-source.js';
+import { DataSourceError, type DataSource } from '../../src/ports/data-source.js';
 import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed, sprintId } from '../../src/ports/mock/sample-seed.js';
+import { startDevOpsApp } from '../support/devops-app.js';
 import { must } from '../support/must.js';
 import { PROJECT, TEAM_A, connectionSeed } from '../support/connection-seed.js';
 
@@ -389,13 +390,12 @@ describe('チェックの変更をまとめて保存する', () => {
         ...d,
         tasks: {
           ...d.tasks,
-          saveAll: async (tasks) => {
+          save: async (task) => {
             if (!割り込んだ) {
               割り込んだ = true;
-              const first = must(tasks[0]);
-              await d.tasks.save(must(await d.tasks.get(first.id)).rename('他の人が変えた題名'));
+              await d.tasks.save(must(await d.tasks.get(task.id)).rename('他の人が変えた題名'));
             }
-            return d.tasks.saveAll(tasks);
+            return d.tasks.save(task);
           },
         },
       }),
@@ -443,6 +443,101 @@ describe('チェックの変更をまとめて保存する', () => {
       (await チームタスクを落とす(S13, '1e3')).status,
     ];
     expect(statuses).toEqual([400, 400, 400, 400, 400, 400, 400, 400]);
+  });
+
+  it('PLAN-API-20 まとめて保存する途中で混み合いの失敗が起きたら、後のタスクは送らず、保存できたタスクの親の PBI を書き戻してから混み合いを返す', async () => {
+    // why: 混み合いや権限切れは後のタスクでも同じ失敗になるので、DevOps をそれ以上叩かないため。親の PBI の状態とスプリントは子タスクから決まるので、保存できた分は書き戻して DevOps の PBI をずらしたままにしない(計画 devops-plan-save の D3)
+    const 送った: number[] = [];
+    const { data, まとめて送る } = 準備({
+      包む: (d) => ({
+        ...d,
+        tasks: {
+          ...d.tasks,
+          save: async (task) => {
+            送った.push(task.id);
+            if (task.id === 150) throw new DataSourceError('throttled', '混み合っています', 30);
+            // 失敗が先に返るよう、ほかの保存は少し待たせる
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            return d.tasks.save(task);
+          },
+        },
+      }),
+    });
+    const res = await まとめて送る(S13, { changes: [150, 151, 152, 160, 161, 170].map((id) => ({ id, planned: true })) });
+    expect({
+      status: res.status,
+      送った: [...送った].sort(),
+      場所: await Promise.all([150, 151, 152, 160, 161, 170].map((id) => 場所(data, id))),
+      PBI124: await PBI(data, 124),
+      PBI125のスプリント: (await PBI(data, 125)).iterationPath,
+    }).toEqual({
+      status: 429,
+      送った: [150, 151, 152, 160],
+      場所: [ルート, スプリント13, スプリント13, スプリント13, ルート, ルート],
+      PBI124: { state: 'committed', iterationPath: スプリント13 },
+      PBI125のスプリント: スプリント13,
+    });
+  });
+
+  it('PLAN-API-21 まとめて保存するとき、同時に DevOps に送るのは 4 件まで', async () => {
+    // why: 1 件ずつ順に送ると子タスクの多い PBI のドロップで待ちが延び、全部同時に送ると DevOps のスロットリングに近づくため(計画 devops-plan-save の D4)
+    let 送っている = 0;
+    let 最大 = 0;
+    const { data, まとめて送る } = 準備({
+      包む: (d) => ({
+        ...d,
+        tasks: {
+          ...d.tasks,
+          save: async (task) => {
+            送っている++;
+            最大 = Math.max(最大, 送っている);
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            送っている--;
+            return d.tasks.save(task);
+          },
+        },
+      }),
+    });
+    const ids = [150, 151, 152, 160, 161, 170, 171, 172];
+    const res = await まとめて送る(S13, { changes: ids.map((id) => ({ id, planned: true })) });
+    expect({
+      保存した: (res.body.results as { kind: string }[]).filter((r) => r.kind === 'saved').length,
+      最大,
+      場所: await Promise.all(ids.map((id) => 場所(data, id))),
+    }).toEqual({ 保存した: 8, 最大: 4, 場所: ids.map(() => スプリント13) });
+  });
+
+  it('PLAN-API-22 DevOps 版でも、チェックの変更をまとめて送ると DevOps に保存され、親の PBI が書き戻される', async () => {
+    // why: 計画のペインのまとめての保存はモック版で作ったので、DevOps 版に切り替えても同じ流れで本物の DevOps に書くことを、API で確かめるため(計画 devops-plan-save)
+    const now = new Date('2026-11-27T01:10:00.000Z');
+    const { data, 呼ぶ, close } = await startDevOpsApp({ port: PORT, staticRoot, today: TODAY, now: () => now, data: sampleSeed(TODAY) });
+    try {
+      const res = await 呼ぶ('PUT', `/api/plan/${S12}/tasks`, {
+        changes: [
+          { id: 150, planned: true },
+          { id: 137, planned: false },
+          { id: 142, planned: false },
+        ],
+      });
+      expect({
+        結果: res.body,
+        場所: [await 場所(data, 150), await 場所(data, 137), await 場所(data, 142)],
+        PBI: await PBI(data, 124),
+      }).toEqual({
+        結果: {
+          kind: 'done',
+          results: [
+            { id: 150, kind: 'saved' },
+            { id: 137, kind: 'saved' },
+            { id: 142, kind: 'saved' },
+          ],
+        },
+        場所: [スプリント12, ルート, ルート],
+        PBI: { state: 'committed', iterationPath: スプリント12 },
+      });
+    } finally {
+      await close();
+    }
   });
 
   it('PLAN-API-14 接続設定が無ければ、接続設定が無いと返す', async () => {

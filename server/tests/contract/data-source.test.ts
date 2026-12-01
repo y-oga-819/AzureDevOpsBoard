@@ -53,8 +53,6 @@ const devOps = (process: FakeProcess): { name: string; create: CreateDataSource 
  * 独自のプロセスの 3 つに流し、名前を固定で持っていないことを確かめる(ADR-0020)
  */
 const readers = [mock, devOps('scrum'), devOps('agile'), devOps('custom')];
-/** DevOps 版をまだ作っていないメソッド。モック版だけに流す */
-const allMethods = [mock];
 
 const dev1 = { id: 'dev1', displayName: 'dev1' };
 const dev2 = { id: 'dev2', displayName: 'dev2' };
@@ -577,6 +575,18 @@ for (const { create } of readers) {
         親: must(await ds.tasks.get(305)).fields.parentId,
       }).toEqual({ result: 'saved', 新しい親: [301, 302, 305], 前の親: [], 親: 201 });
     });
+
+    it('PORT-CONTRACT-59 Feature を付けてストーリーを作ると、読み直したときにその Feature の下にあり、その Feature のストーリーに出る', async () => {
+      // why: バックログで足したストーリーを、その場で選んだ Feature(Epic)に属させ、線表にも出すため(ADR-0020、計画 story-feature-on-create、devops-story-feature-link)
+      const ds = await create(階層, () => T1);
+      const created = await ds.pbis.create({ title: '新しいストーリー', featureId: 401 });
+      expect({
+        featureId: created.featureId,
+        読み直し: must(await ds.pbis.get(created.id)).featureId,
+        Featureのストーリー: ids(await ds.query.listPbisOfFeatures([401])).includes(created.id),
+        バックログの最後: (await ds.query.listBacklog()).pbis.at(-1)?.featureId,
+      }).toEqual({ featureId: 401, 読み直し: 401, Featureのストーリー: true, バックログの最後: 401 });
+    });
   });
 
   describe('Wiki のページの保存', () => {
@@ -624,21 +634,8 @@ for (const { create } of readers) {
   });
 }
 
-for (const { create } of allMethods) {
-  describe('ポートの書き込み', () => {
-    it('PORT-CONTRACT-10 まとめて保存すると 1 件ずつ結果を返し、競合しなかった分は反映される', async () => {
-      // why: $batch は 1 つのトランザクションにならないので、失敗した分だけ画面を戻すため(ADR-0009)
-      const ds = await create(seed, () => T1);
-      const t301 = must(await ds.tasks.get(301));
-      const 古い302 = must(await ds.tasks.get(302));
-      await ds.tasks.save(must(await ds.tasks.get(302)).rename('先に変えた題名'));
-      const results = await ds.tasks.saveAll([t301.changeState('done'), 古い302.changeState('todo')]);
-      expect({ kinds: results.map((r) => r.kind), state301: must(await ds.tasks.get(301)).fields.state }).toEqual({
-        kinds: ['saved', 'conflict'],
-        state301: 'done',
-      });
-    });
-
+for (const { create } of readers) {
+  describe('ポートの並べ替え', () => {
     it('PORT-CONTRACT-12 PBI を別の PBI の前に移すと、バックログの順番が変わる', async () => {
       // why: 優先順の数値を直接書かずに、並べ替えの操作で順番を変えるため(データの置き場所)
       const ds = await create(seed, () => T1);
@@ -647,16 +644,20 @@ for (const { create } of allMethods) {
       expect(pbis.map((p) => p.id)).toEqual([205, 201, 204]);
     });
 
-    it('PORT-CONTRACT-59 Feature を付けてストーリーを作ると、読み直したときにその Feature の下にあり、その Feature のストーリーに出る', async () => {
-      // why: バックログで足したストーリーを、その場で選んだ Feature(Epic)に属させ、線表にも出すため(ADR-0020、計画 story-feature-on-create)。DevOps 版は #123 で作る
-      const ds = await create(階層, () => T1);
-      const created = await ds.pbis.create({ title: '新しいストーリー', featureId: 401 });
-      expect({
-        featureId: created.featureId,
-        読み直し: must(await ds.pbis.get(created.id)).featureId,
-        Featureのストーリー: ids(await ds.query.listPbisOfFeatures([401])).includes(created.id),
-        バックログの最後: (await ds.query.listBacklog()).pbis.at(-1)?.featureId,
-      }).toEqual({ featureId: 401, 読み直し: 401, Featureのストーリー: true, バックログの最後: 401 });
+    it('PORT-CONTRACT-65 PBI を別の PBI の後ろに移すと、バックログの順番が変わる', async () => {
+      // why: 画面で行の下半分に落としたとき、その PBI のすぐ後ろに入れるため(計画 backlog-reorder)
+      const ds = await create(seed, () => T1);
+      const result = await ds.pbis.move(201, { after: 204 });
+      const { pbis } = await ds.query.listBacklog();
+      expect({ kind: result.kind, 順: pbis.map((p) => p.id) }).toEqual({ kind: 'moved', 順: [204, 201, 205] });
+    });
+
+    it('PORT-CONTRACT-66 無い PBI を動かそうとすると、見つからないを返し、順番を変えない', async () => {
+      // why: 画面で見たあとに消された PBI を、黙って動かしたことにしないため(計画 backlog-reorder の D2)
+      const ds = await create(seed, () => T1);
+      const result = await ds.pbis.move(999, { before: 201 });
+      const { pbis } = await ds.query.listBacklog();
+      expect({ kind: result.kind, 順: pbis.map((p) => p.id) }).toEqual({ kind: 'notFound', 順: [201, 204, 205] });
     });
   });
 }
