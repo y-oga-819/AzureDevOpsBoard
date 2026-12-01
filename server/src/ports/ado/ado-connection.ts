@@ -1,4 +1,5 @@
 import { API_VERSION, PAGE_SIZE, createAdoClient } from './ado-client.js';
+import { createAdoTeamReader } from './ado-team-reader.js';
 import type { Check, ConnectionPort, Ref } from '../connection.js';
 import { DataSourceError } from '../data-source.js';
 
@@ -20,6 +21,7 @@ export interface AdoConnectionOptions {
  */
 export function createAdoConnection(options: AdoConnectionOptions = {}): ConnectionPort {
   const { resourceTenant, getToken, call, json } = createAdoClient(options);
+  const reader = createAdoTeamReader({ call, json }, { cacheProcess: false });
 
   const refs = (value: unknown): Ref[] =>
     Array.isArray(value)
@@ -135,9 +137,19 @@ export function createAdoConnection(options: AdoConnectionOptions = {}): Connect
     },
 
     checkPermissions: async (target) => ({ read: await readCheck(target), write: await writeCheck(target) }),
-    // DevOps 版は #117 で作る。それまでは準備中を返し、画面は Epic の欄に「すべて」だけを出す
-    listEpics: async () => {
-      throw new DataSourceError('notImplemented', 'Epic の候補の読み取りは、DevOps 版ではまだ使えません');
+    // チームの範囲の Epic は、データの取り口の listEpicsAndFeatures と同じ関数でたどる(計画 devops-epic-choices の D1)
+    listEpics: async ({ organization, projectId, teamId }) => {
+      try {
+        const { epics } = await reader.epicsAndFeatures({ organization, project: { id: projectId }, team: { id: teamId } });
+        return {
+          kind: 'found',
+          epics: epics.filter((e) => e.inTeamScope).map(({ id, title, state }) => ({ id, name: title, state })),
+        };
+      } catch (err) {
+        // プロジェクトかチームが 404(選んだ後に消された・見られなくなった)なら、チームが見つからない(D3)
+        if (err instanceof DataSourceError && err.kind === 'targetNotFound') return { kind: 'teamNotFound' };
+        throw err;
+      }
     },
   };
 }
