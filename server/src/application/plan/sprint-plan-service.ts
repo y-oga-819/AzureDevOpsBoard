@@ -11,7 +11,8 @@ import {
 } from '../../domain/sprint/sprint-plan.js';
 import type { Task } from '../../domain/work-item/task.js';
 import type { SettingsStore } from '../../ports/connection.js';
-import { DataSourceError, type DataSource, type SaveResult } from '../../ports/data-source.js';
+import { DataSourceError, type DataSource } from '../../ports/data-source.js';
+import { saveLatestIterations, savedParents, type SaveOutcome } from '../task/save-latest.js';
 import { writeBackParent } from '../task/parent-write-back.js';
 
 /** まとめた保存の 1 件ずつの結果(計画 sprint-planning-tab の 3-2) */
@@ -42,14 +43,9 @@ export type DropTeamTaskResult =
 const resultKind = (outcome: Outcome | undefined): PlanResultKind =>
   outcome === undefined ? 'busy' : outcome.kind === 'notTeamTask' ? 'notFound' : outcome.kind;
 
-/** 保存の直前に他の更新が入ったとき、読み直して決まりを当て直す回数(計画の D16) */
-const SAVE_ATTEMPTS = 2;
-
-/** 1 件ずつの保存を同時に送る数(ADR-0022、計画 devops-plan-save の D4) */
-const SAVE_CONCURRENCY = 4;
-
+type Decided = Exclude<(PlanChange | TeamTaskDrop)['kind'], 'move' | 'unchanged'>;
 type Decide = (latest: Task | null) => PlanChange | TeamTaskDrop;
-type Outcome = { kind: 'saved'; task: Task | null } | { kind: Exclude<(PlanChange | TeamTaskDrop)['kind'], 'move' | 'unchanged'> | 'busy' };
+type Outcome = SaveOutcome<Decided>;
 
 /**
  * 計画のペインのユースケース(計画 sprint-planning-tab)。動かすのはタスクの Iteration Path だけで、
@@ -81,78 +77,16 @@ export function createSprintPlanService(data: DataSource, settings: SettingsStor
     return found === undefined ? null : { sprint: found.sprint, sprints, rootPath };
   };
 
-  /**
-   * タスクを 1 件ずつ、同時に SAVE_CONCURRENCY 件まで並べて保存する(ADR-0022)。
-   * 続けられない失敗(throw)が起きたら新しくは送らず、送っている分の結果を待って、結果と最初の失敗を返す(計画 devops-plan-save の D3)
-   */
-  const saveEach = async (tasks: readonly Task[]) => {
-    const results: (SaveResult<Task> | undefined)[] = [];
-    const state: { failure: { error: unknown } | null; next: number } = { failure: null, next: 0 };
-    const worker = async () => {
-      while (state.failure === null && state.next < tasks.length) {
-        const i = state.next++;
-        try {
-          results[i] = await data.tasks.save(tasks[i] as Task);
-        } catch (error) {
-          state.failure ??= { error };
-        }
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(SAVE_CONCURRENCY, tasks.length) }, worker));
-    return { results, failure: state.failure };
-  };
-
-  /**
-   * id ごとに最新を読み、decide が move を返したものを保存する。競合した分だけ読み直して decide からやり直す。
-   * 結果は ids の順に返す。保存できたタスクは task を持つ(何も変えなかったときは null)。
-   * 保存の後に after(親の PBI の書き戻し)を呼ぶ。途中で続けられない失敗が起きても、保存できたタスクがあれば after を呼んでから最初の失敗を投げ直す(D3)
-   */
-  const saveLatest = async (
+  /** id ごとに最新を読んで決まりを当て、Iteration Path を保存する(save-latest。計画 sprint-close の D8) */
+  const saveLatest = (
     ids: readonly number[],
     decide: (id: number) => Decide,
     after: (outcomes: Map<number, Outcome>) => Promise<void>,
-  ): Promise<Map<number, Outcome>> => {
-    const outcomes = new Map<number, Outcome>();
-    let pending = [...ids];
-    let failure: { error: unknown } | null = null;
-    for (let attempt = 0; attempt < SAVE_ATTEMPTS && pending.length > 0 && failure === null; attempt++) {
-      const latest = await Promise.all(pending.map((id) => data.tasks.get(id)));
-      const toSave: Task[] = [];
-      pending.forEach((id, i) => {
-        const task = latest[i] ?? null;
-        const change = decide(id)(task);
-        if (change.kind === 'move' && task !== null) toSave.push(task.moveToIteration(change.iterationPath));
-        else if (change.kind === 'unchanged') outcomes.set(id, { kind: 'saved', task: null });
-        else if (change.kind !== 'move') outcomes.set(id, { kind: change.kind });
-      });
-      const saved = await saveEach(toSave);
-      failure = saved.failure;
-      pending = [];
-      toSave.forEach((task, i) => {
-        const result = saved.results[i];
-        if (result?.kind === 'saved') outcomes.set(task.id, { kind: 'saved', task: result.value });
-        else if (result?.kind === 'notFound') outcomes.set(task.id, { kind: 'notFound' });
-        else if (result?.kind === 'conflict') pending.push(task.id);
-      });
-    }
-    if (failure !== null) {
-      const anySaved = [...outcomes.values()].some((o) => o.kind === 'saved' && o.task !== null);
-      // 書き戻しも失敗したら、最初の失敗を返す
-      if (anySaved) await after(outcomes).catch(() => undefined);
-      throw failure.error;
-    }
-    for (const id of pending) outcomes.set(id, { kind: 'busy' });
-    await after(outcomes);
-    return outcomes;
-  };
+  ): Promise<Map<number, Outcome>> => saveLatestIterations<Decided>(data, ids, (id, latest) => decide(id)(latest), after);
 
   /** 動かしたタスクの親の PBI を、重ねずに 1 回ずつ書き戻す */
   const writeBackParents = async (outcomes: Map<number, Outcome>) => {
-    const parents = new Set<number>();
-    for (const outcome of outcomes.values()) {
-      if (outcome.kind === 'saved' && outcome.task?.fields.parentId != null) parents.add(outcome.task.fields.parentId);
-    }
-    for (const parentId of parents) await writeBackParent(data, parentId, log);
+    for (const parentId of savedParents(outcomes)) await writeBackParent(data, parentId, log);
   };
 
   /** 読んでいる途中で接続設定が消された(DevOps 版は要求のたびに接続設定を読む) */
