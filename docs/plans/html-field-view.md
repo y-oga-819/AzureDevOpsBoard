@@ -168,7 +168,7 @@ flowchart LR
 | HTML-VIEW-2 | 表は行と列のまま出し、表の中の空白だけの文字は捨てる | 新規 |
 | HTML-VIEW-3 | https と mailto のリンクは、新しいタブで開くリンクにする | 新規 |
 | HTML-VIEW-4 | https と mailto でない行き先のリンクは、リンクにせず文字だけ出す | 新規 |
-| HTML-VIEW-5 | script・style・iframe・svg は中身ごと出さない | 新規 |
+| HTML-VIEW-5 | script・style・iframe・svg などは中身ごと出さない | 新規 |
 | HTML-VIEW-6 | イベントの属性・style・class は捨てる | 新規 |
 | HTML-VIEW-7 | https の画像は「画像」のリンクにし、それ以外の画像は「(画像)」の文字にする | 新規 |
 | HTML-VIEW-8 | 知らないタグは外して中身を出す | 新規 |
