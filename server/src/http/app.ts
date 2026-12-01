@@ -20,7 +20,7 @@ import { hostOriginGuard, SESSION_COOKIE, sessionGuard, type GuardOptions } from
 
 export type DataSource = 'mock' | 'ado';
 
-/** 画面の応答に付ける Content-Security-Policy(docs/design/security.md、ADR-0022) */
+/** 画面の応答に付ける Content-Security-Policy(docs/design/security.md、ADR-0023) */
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
@@ -60,7 +60,7 @@ export function createApp(options: AppOptions): Hono {
   app.use('*', async (c, next) => {
     await next();
     // ページの中に書いたスクリプト、外のサイトのスクリプト・画像・通信、他のサイトの枠に入れることを止める。
-    // 説明・メモの HTML の表示(ADR-0022)に抜けがあったときの二重の守り。拒否した応答も含め、全部の応答に付ける
+    // 説明・メモの HTML の表示(ADR-0023)に抜けがあったときの二重の守り。拒否した応答も含め、全部の応答に付ける
     c.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
   });
   app.use('*', hostOriginGuard(options.port));

@@ -1,4 +1,4 @@
-# ADR-0022: 説明・完了条件・メモの HTML は、許可したタグと属性だけで画面の要素を作り直して表示する
+# ADR-0023: 説明・完了条件・メモの HTML は、許可したタグと属性だけで画面の要素を作り直して表示する
 
 - 状態: 採用(2026-12-01)
 - 関連: [ADR-0018](0018-devops-html-fields-as-is.md)(一部を置き換える)、[セキュリティで守ること](../design/security.md)、[表示の部品](../../web/src/pages/HtmlView.tsx)、[画面の配信](../../server/src/http/app.ts)

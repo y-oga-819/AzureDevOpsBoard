@@ -1,7 +1,7 @@
 import { createElement, Fragment, type ReactNode } from 'react';
 
 /**
- * 説明・完了条件・メモ(DevOps の HTML の項目)を、書式付きで出す部品(ADR-0022、計画 html-field-view)。
+ * 説明・完了条件・メモ(DevOps の HTML の項目)を、書式付きで出す部品(ADR-0023、計画 html-field-view)。
  *
  * HTML の文字列は画面に入れない。ブラウザの DOMParser で読むだけの文書にし(スクリプトは動かず、画像も読み込まない)、
  * 許可の表にあるタグの名前(定数)と、検査したリンクの行き先だけを React に渡して要素を作り直す。

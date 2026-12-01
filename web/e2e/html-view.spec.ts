@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test.describe('説明・メモの HTML を書式付きで安全に表示する', () => {
   test('E2E-HTML-VIEW-1 説明に書いたスクリプトや画像のイベントは、書式付きで表示しても動かない', async ({ page }) => {
-    // why: 他の人や AI が DevOps に書いた HTML で、アプリの画面のスクリプトが動かないことを、本物のブラウザと Content-Security-Policy の下で確かめるため(ADR-0022)。
+    // why: 他の人や AI が DevOps に書いた HTML で、アプリの画面のスクリプトが動かないことを、本物のブラウザと Content-Security-Policy の下で確かめるため(ADR-0023)。
     // 全部の spec が同じモック版サーバーを使うので、このテストで作った PBI だけを書き換えて取り下げる
     await page.goto('/backlog');
     await page.getByRole('button', { name: '＋ ストーリーを追加' }).click();
@@ -58,7 +58,7 @@ test.describe('説明・メモの HTML を書式付きで安全に表示する',
   });
 
   test('E2E-HTML-VIEW-3 画面にあとから足したスクリプトは、Content-Security-Policy で動かない', async ({ page }) => {
-    // why: 作り直しに抜けがあってページの中にスクリプトが入っても動かないこと(二重の守り)を、本物のブラウザで確かめるため(ADR-0022)
+    // why: 作り直しに抜けがあってページの中にスクリプトが入っても動かないこと(二重の守り)を、本物のブラウザで確かめるため(ADR-0023)
     await page.goto('/backlog');
     await page.getByRole('list', { name: 'ストーリーの一覧' }).waitFor();
     const 結果 = await page.evaluate(

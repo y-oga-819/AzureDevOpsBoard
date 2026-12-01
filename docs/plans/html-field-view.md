@@ -2,7 +2,7 @@
 
 - ストーリー: [#96 説明・完了条件・メモの HTML を、安全に解釈して書式付きで表示する](https://github.com/y-oga-819/AzureDevOpsBoard/issues/96)
 - 関係する機能: `web/src/pages/PbiDetail.tsx`(PBI の説明・完了条件)、`web/src/pages/TaskDetail.tsx`(タスクのメモ)、`web/eslint.config.js`(`dangerouslySetInnerHTML` の禁止)、`server/src/http/app.ts`(画面の配信)、`server/src/ports/mock/sample-seed.ts`
-- 決める ADR: [ADR-0022](../adr/0022-render-html-fields-from-allowlist.md)(新規。[ADR-0018](../adr/0018-devops-html-fields-as-is.md) の「画面は HTML を描かない」を一部置き換える)
+- 決める ADR: [ADR-0023](../adr/0023-render-html-fields-from-allowlist.md)(新規。[ADR-0018](../adr/0018-devops-html-fields-as-is.md) の「画面は HTML を描かない」を一部置き換える)
 - 関係する文書: [セキュリティで守ること](../design/security.md)
 
 ## 現在の仕様
@@ -32,7 +32,7 @@ DevOps の画面で書いた説明・完了条件・メモは、行の区切り�
 | 許可したタグだけで画面の要素を作り直す表示の部品と、タグを含むかの判定 | 書式付きの編集欄(作らない。ADR-0018 の C 案。Issue の合意) |
 | PBI の説明・完了条件、タスクのメモに「表示」と「編集」の切り替えを足す | 比較パネル(競合)の中の値の書式付き表示(比較は文字のまま。直すのは入力欄なので) |
 | 画面の応答に Content-Security-Policy を付ける | DevOps の添付画像をサーバー経由で取って出すこと(Issue の「気をつけること」。要望が出たら別のストーリー) |
-| ADR-0022 と「セキュリティで守ること」の書き換え、ADR-0018 の状態の行 | 保存の形(HTML のまま。変えない) |
+| ADR-0023 と「セキュリティで守ること」の書き換え、ADR-0018 の状態の行 | 保存の形(HTML のまま。変えない) |
 | モック版のサンプルの #124 に、DevOps の画面で書いた形の HTML の説明・完了条件・メモを入れる | DevOps 版の読み書き(値は変えないので、DevOps 版の変更は無い) |
 
 ### 2-3. 全体像
@@ -116,7 +116,7 @@ flowchart LR
 
 ### ADR に残す判断
 
-- 説明・完了条件・メモの HTML は、許可したタグと属性だけで画面の要素を作り直して表示する。HTML の文字列を画面に入れない。画面の応答に Content-Security-Policy を付ける → [ADR-0022](../adr/0022-render-html-fields-from-allowlist.md)
+- 説明・完了条件・メモの HTML は、許可したタグと属性だけで画面の要素を作り直して表示する。HTML の文字列を画面に入れない。画面の応答に Content-Security-Policy を付ける → [ADR-0023](../adr/0023-render-html-fields-from-allowlist.md)
 
 ### この PR だけの判断
 
@@ -234,7 +234,7 @@ flowchart LR
 | 名前空間で見分ける、タグの名前は表の定数を渡す | 全体像の説明に書き、そう作った |
 | 捨てるタグの網羅 | `math`・`template`・`noscript`・`form` の部品・`xmp`・`noembed`・`noframes`・`title`・`embed`・注釈をテストの入力に足した。属性に `name` を足した |
 | 外の変更と保存の失敗の行が無い | 切り替えの表に足した。どちらも今までどおりの振る舞いなので、新しいテストは足していない |
-| CLAUDE.md の「利用者の入力を HTML にしない」に例外が無い | CLAUDE.md の守ることに ADR-0022 の例外を書いた |
+| CLAUDE.md の「利用者の入力を HTML にしない」に例外が無い | CLAUDE.md の守ることに ADR-0023 の例外を書いた |
 | 判定と作り直しを画面に置く理由が無い | 全体像の説明と ADR に書いた |
 
 直さなかったもの:

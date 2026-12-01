@@ -2,7 +2,7 @@ import { useState, type ChangeEvent, type ReactNode, type Ref } from 'react';
 import { HtmlView, hasMarkup } from './HtmlView';
 
 /**
- * 説明・完了条件・メモの欄。書式付きの表示と、HTML のまま直す入力欄を「表示」「編集」で切り替える(ADR-0022、計画 html-field-view)。
+ * 説明・完了条件・メモの欄。書式付きの表示と、HTML のまま直す入力欄を「表示」「編集」で切り替える(ADR-0023、計画 html-field-view)。
  * 開いたときは、値が書式のタグを含めば表示、含まなければ入力欄(D1)。項目を移ったら決め直すよう、呼ぶ側で key に項目の番号を渡す。
  * 比較パネル(競合)が出たら入力欄にする(「両方を残して編集」で入力欄に移るため)
  */
