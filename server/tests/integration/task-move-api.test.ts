@@ -215,13 +215,37 @@ describe('タスク詳細の候補と、共通の失敗', () => {
   });
 
   it.each([
-    { 名前: 'スプリント: 番号が数字でない', パス: '/api/tasks/abc/sprint', 本文: { base: null, sprintId: null } },
-    { 名前: 'スプリント: base が無い', パス: '/api/tasks/150/sprint', 本文: { sprintId: null } },
-    { 名前: 'スプリント: sprintId が数', パス: '/api/tasks/150/sprint', 本文: { base: null, sprintId: 13 } },
-    { 名前: '親: 番号が数字でない', パス: '/api/tasks/abc/parent-story', 本文: { base: null, parentId: 121 } },
-    { 名前: '親: base が文字', パス: '/api/tasks/150/parent-story', 本文: { base: '124', parentId: 121 } },
-    { 名前: '親: parentId が 0', パス: '/api/tasks/150/parent-story', 本文: { base: 124, parentId: 0 } },
-  ])('TASK-MOVE-API-11 番号やスプリントの形が正しくなければ、何もせずに 400 を返す', async ({ パス, 本文 }) => {
+    {
+      id: 'TASK-MOVE-API-11 スプリントを変えるとき、タスクの番号が数字でなければ、何もせずに 400 を返す',
+      パス: '/api/tasks/abc/sprint',
+      本文: { base: null, sprintId: null },
+    },
+    {
+      id: 'TASK-MOVE-API-12 スプリントを変えるとき、見たスプリントが無ければ、何もせずに 400 を返す',
+      パス: '/api/tasks/150/sprint',
+      本文: { sprintId: null },
+    },
+    {
+      id: 'TASK-MOVE-API-13 スプリントを変えるとき、選んだスプリントが文字でも null でもなければ、何もせずに 400 を返す',
+      パス: '/api/tasks/150/sprint',
+      本文: { base: null, sprintId: 13 },
+    },
+    {
+      id: 'TASK-MOVE-API-14 親を変えるとき、タスクの番号が数字でなければ、何もせずに 400 を返す',
+      パス: '/api/tasks/abc/parent-story',
+      本文: { base: null, parentId: 121 },
+    },
+    {
+      id: 'TASK-MOVE-API-15 親を変えるとき、見た親が番号でも null でもなければ、何もせずに 400 を返す',
+      パス: '/api/tasks/150/parent-story',
+      本文: { base: '124', parentId: 121 },
+    },
+    {
+      id: 'TASK-MOVE-API-16 親を変えるとき、選んだ親が正の番号でも null でもなければ、何もせずに 400 を返す',
+      パス: '/api/tasks/150/parent-story',
+      本文: { base: 124, parentId: 0 },
+    },
+  ])('$id', async ({ パス, 本文 }) => {
     // why: 画面以外から届いた形の違う値で、DevOps に書き込まないため(docs/design/security.md)
     const data = mockData();
     expect({ 結果: await 送る(data, パス, 本文), タスク: await タスク(data, 150) }).toEqual({

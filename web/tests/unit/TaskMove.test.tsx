@@ -84,23 +84,23 @@ describe('タスク詳細で親ストーリーを変える', () => {
 });
 
 describe('スプリントと親ストーリーを変えられなかったとき', () => {
-  it.each<{ 名前: string; 欄: 'スプリント' | '親ストーリー'; 値: string; 応答: ApiResponse; 知らせ: string }>([
+  it.each<{ id: string; 欄: 'スプリント' | '親ストーリー'; 値: string; 応答: ApiResponse; 知らせ: string }>([
     {
-      名前: 'スプリントが先に変わっていた',
+      id: 'TASK-MOVE-SCREEN-4 先に他の人がスプリントを変えていたら、何に変わっていたかを出して読み直す',
       欄: 'スプリント',
       値: 's13',
       応答: { status: 200, body: { kind: 'conflict', latest: { sprintName: null } } },
       知らせ: '先にスプリントが「未設定」に変わっていたので、最新の内容を読み直しました。変えるときは、もう一度操作してください',
     },
     {
-      名前: '親が先に変わっていた',
+      id: 'TASK-MOVE-SCREEN-8 先に他の人が親を変えていたら、何に変わっていたかを出して読み直す',
       欄: '親ストーリー',
       値: '127',
       応答: { status: 200, body: { kind: 'conflict', latest: { parent: { id: 122, title: '案件一覧を表示できる' } } } },
       知らせ:
         '先に親ストーリーが「#122 案件一覧を表示できる」に変わっていたので、最新の内容を読み直しました。変えるときは、もう一度操作してください',
     },
-  ])('TASK-MOVE-SCREEN-4 先に他の人が変えていたら、何に変わっていたかを出して読み直す', async ({ 欄: name, 値, 応答, 知らせ }) => {
+  ])('$id', async ({ 欄: name, 値, 応答, 知らせ }) => {
     // why: 他の人が決めたスプリントや親を、黙って上書きせず、何に変わったかを見てから決め直せるようにするため(計画 conflict-resolution)
     開く({ 'PATCH /api/tasks/134/sprint': 応答, 'PATCH /api/tasks/134/parent-story': 応答 });
     const drawer = await 開いて待つ();
@@ -110,39 +110,36 @@ describe('スプリントと親ストーリーを変えられなかったとき'
     await waitFor(() => expect(読んだ回数('/api/tasks/134')).toBe(2));
   });
 
-  it.each<{ 名前: string; 欄: 'スプリント' | '親ストーリー'; 値: string; 応答: ApiResponse; 知らせ: string }>([
+  it.each<{ id: string; 欄: 'スプリント' | '親ストーリー'; 値: string; 応答: ApiResponse; 知らせ: string }>([
     {
-      名前: 'スプリントが見つからない',
+      id: 'TASK-MOVE-SCREEN-5 選んだスプリントが見つからなければ、理由を出して候補を読み直す',
       欄: 'スプリント',
       値: 's13',
       応答: { status: 200, body: { kind: 'sprintNotFound' } },
       知らせ: 'スプリントが見つかりません。DevOps で消された可能性があります。候補を読み直しました',
     },
     {
-      名前: '親が見つからない',
+      id: 'TASK-MOVE-SCREEN-9 選んだストーリーが見つからなければ、理由を出して候補を読み直す',
       欄: '親ストーリー',
       値: '127',
       応答: { status: 200, body: { kind: 'parentNotFound' } },
       知らせ: '#127 のストーリーが見つかりません。完了したか、取り下げられた可能性があります。候補を読み直しました',
     },
     {
-      名前: 'DevOps 版で親を外す',
+      id: 'TASK-MOVE-SCREEN-10 DevOps 版で親をなしにすると、準備中と出す',
       欄: '親ストーリー',
       値: '',
       応答: { status: 501, body: { error: 'notImplemented' } },
       知らせ: 'この接続では、まだ親を外せません(DevOps 版は準備中です)',
     },
-  ])(
-    'TASK-MOVE-SCREEN-5 スプリントや親が見つからなければ理由を出して読み直す。DevOps 版で親を外すと準備中と出す',
-    async ({ 欄: name, 値, 応答, 知らせ }) => {
-      // why: 選んだ先が開いている間に消えたときや、DevOps 版でまだできない操作のとき、何が起きたかを伝えるため(計画 task-move の D4)
-      開く({ 'PATCH /api/tasks/134/sprint': 応答, 'PATCH /api/tasks/134/parent-story': 応答 });
-      const drawer = await 開いて待つ();
-      await 候補を待つ(drawer);
-      fireEvent.change(欄(drawer, name), { target: { value: 値 } });
-      expect(await within(drawer).findByRole('alert')).toHaveTextContent(知らせ);
-    },
-  );
+  ])('$id', async ({ 欄: name, 値, 応答, 知らせ }) => {
+    // why: 選んだ先が開いている間に消えたときや、DevOps 版でまだできない操作のとき、何が起きたかを伝えるため(計画 task-move の D4)
+    開く({ 'PATCH /api/tasks/134/sprint': 応答, 'PATCH /api/tasks/134/parent-story': 応答 });
+    const drawer = await 開いて待つ();
+    await 候補を待つ(drawer);
+    fireEvent.change(欄(drawer, name), { target: { value: 値 } });
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent(知らせ);
+  });
 
   it('TASK-MOVE-SCREEN-6 候補を読めなければ、2 つの欄は今の値のまま変えられず、理由を出す', async () => {
     // why: 候補が無いまま選べると、今の値しか選べず変えられないことに気づけないため
