@@ -24,9 +24,9 @@ Azure DevOps(Boards と Wiki)にデータを置いたまま、スクラムのイ
 
 足すこと:
 
-- 外部依存は Azure DevOps の REST だけ([ADR-0004](adr/0004-devops-as-single-source.md))。作業項目は `rev`、Wiki は ETag で競合を検出する([同期と競合](design/sync.md))。
+- 外部依存は Azure DevOps の REST だけ([ADR-0004](adr/0004-devops-as-single-source.md))。作業項目は `rev` で競合を検出する([同期と競合](design/sync.md))。Wiki は権限の都合で使わない。スプリントの会議の記録もタスクに置く([ADR-0024](adr/0024-sprint-notes-in-a-task.md))。
 - 書き込みの権限は Azure DevOps 側にある。会社の環境では PIM で writer を有効にしたときだけ書ける。writer でできるのは、タスクの追加・編集、自分を担当にすること、Iteration Path の変更、git push。他人への割り当てと期日の設定はできない。
-- 試作は個人の Entra テナントに作った Azure DevOps の組織で行う。並べ替え API、Wiki の権限、依存リンクの権限、エリアパスは、まだ確かめていない([設計の未決事項](design/data-mapping.md#未決事項))。
+- 試作は個人の Entra テナントに作った Azure DevOps の組織で行う。並べ替え API、メモ用のタスクの説明欄の扱い、依存リンクの権限、エリアパスは、まだ確かめていない([設計の未決事項](design/data-mapping.md#未決事項))。
 - ハーネスの補助ツール(`tools/`)だけは Python。開発者と CI だけが使い、利用者には要らない。
 
 ## セキュリティで守っていること

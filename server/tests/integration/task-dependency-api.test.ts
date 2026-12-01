@@ -8,6 +8,7 @@ import type { DataSource } from '../../src/ports/data-source.js';
 import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed } from '../../src/ports/mock/sample-seed.js';
+import { startDevOpsApp } from '../support/devops-app.js';
 import { must } from '../support/must.js';
 import { PROJECT, TEAM_A, connectionSeed } from '../support/connection-seed.js';
 
@@ -173,5 +174,30 @@ describe('タスク詳細の依存するタスク', () => {
       依存の先の番号: Array(4).fill(断った),
       タスク: { rev: 1, 依存の先: [] },
     });
+  });
+
+  it('TASK-DEPENDENCY-API-9 DevOps 版でも依存を足し外しでき、読み直したタスク詳細に出る', async () => {
+    // why: 本番の DevOps でも、デイリーで気づいた「このタスクは #135 が終わってから」をその場で記録し、要らなくなったら外せるようにするため(#143)
+    const { 呼ぶ: 送る, close } = await startDevOpsApp({
+      port: PORT,
+      staticRoot,
+      today: TODAY,
+      now: () => new Date('2026-11-27T01:00:00.000Z'),
+      data: sampleSeed(TODAY),
+    });
+    try {
+      const 足した = await 送る('POST', '/api/tasks/134/predecessors', { predecessorId: 135 });
+      const 外した = await 送る('DELETE', '/api/tasks/133/predecessors/132');
+      const 依存の先 = async (id: number) =>
+        ((await 送る('GET', `/api/tasks/${id}`)).body as { task: { predecessors: { id: number }[] } }).task.predecessors.map((p) => p.id);
+      expect({
+        足した: [足した.status, 足した.body.kind],
+        外した: [外した.status, 外した.body.kind],
+        '134': await 依存の先(134),
+        '133': await 依存の先(133),
+      }).toEqual({ 足した: [200, 'saved'], 外した: [200, 'saved'], '134': [135], '133': [] });
+    } finally {
+      await close();
+    }
   });
 });

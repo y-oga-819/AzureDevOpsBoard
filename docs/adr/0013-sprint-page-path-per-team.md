@@ -1,6 +1,6 @@
 # ADR-0013: Wiki のスプリントページは、チーム名と Iteration のパスの場所に置く
 
-- 状態: 採用(2026-11-28)
+- 状態: 置き換え済み(2026-12-01、[ADR-0024](0024-sprint-notes-in-a-task.md))
 - 関連: [ADR-0005](0005-sprint-notes-in-wiki.md)(ページの場所の部分を置き換える)、[データの置き場所](../design/data-mapping.md#wiki-のスプリントページ)、[ADR-0011](0011-repositories-per-work-item-and-queries.md)、[計画 sprint-board](../plans/sprint-board.md)(Q1)
 
 ## 背景(なぜ決める必要があるか)

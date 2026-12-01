@@ -16,6 +16,7 @@ import {
   PREDECESSOR_LINK,
   asWorkItem,
   byOrder,
+  linkTargetOf,
   linkedIds,
   parentIdOf,
   stateExclusions,
@@ -124,6 +125,11 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
   const parentLinkOp = (s: ConnectionSettings, parentId: number): PatchOp => {
     if (!Number.isSafeInteger(parentId) || parentId <= 0) throw new RangeError('親の番号が正しくありません');
     return { op: 'add', path: '/relations/-', value: { rel: PARENT_LINK, url: workItemUrl(s, parentId) } };
+  };
+  /** 依存の先(Predecessor)へのリンクを足す操作(計画 devops-task-dependency の D1) */
+  const predecessorLinkOp = (s: ConnectionSettings, predecessorId: number): PatchOp => {
+    if (!Number.isSafeInteger(predecessorId) || predecessorId <= 0) throw new RangeError('依存の先の番号が正しくありません');
+    return { op: 'add', path: '/relations/-', value: { rel: PREDECESSOR_LINK, url: workItemUrl(s, predecessorId) } };
   };
 
   /**
@@ -645,24 +651,37 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
       },
       save: async (task) => {
         const changed = task.changedFields();
-        // 依存とタグを変える操作と、親を外すだけの操作は今のアプリに無いので作らない(計画 devops-work-item-save の D5、devops-work-item-create の 3-3)
-        if (changed.predecessorIds !== undefined || changed.tags !== undefined || changed.parentId === null) {
+        // タグを変える操作は今のアプリに無いので作らない(計画 devops-work-item-save の D5)
+        if (changed.tags !== undefined) {
           throw new DataSourceError('notImplemented', 'この変更は、DevOps 版ではまだ使えません');
         }
         const s = await target();
         const process = await processOf(s);
         const ops: PatchOp[] = [];
-        if (changed.parentId !== undefined) {
-          // 親は 1 つだけなので、今の親のリンクを外してから新しい親のリンクを足す。同じ 1 回の更新で送る(計画 devops-work-item-create の D6)
-          if (task.original.parentId !== null) {
-            const current = await readTask(s, process, task.id);
-            if (current === null) return { kind: 'notFound' };
-            // 位置は読み直したタスクのリンクの並びで数える。読んだ rev と違えば、更新全体が rev の確かめで断られて競合になる
-            const at = (current.relations ?? []).findIndex((r) => r.rel === PARENT_LINK);
-            if (at >= 0) ops.push({ op: 'remove', path: `/relations/${at}` });
-          }
-          ops.push(parentLinkOp(s, changed.parentId));
+        const before = task.original.predecessorIds;
+        const after = changed.predecessorIds ?? before;
+        const addedPredecessors = after.filter((id) => !before.includes(id));
+        const removedPredecessors = before.filter((id) => !after.includes(id));
+        // 親は 1 つだけなので、付け替えでは今の親のリンクを外してから新しい親のリンクを足す。同じ 1 回の更新で送る(計画 devops-work-item-create の D6)
+        // 親を外すだけなら、外す操作だけを送り、エリアとスプリントは変えない(計画 devops-task-detach の D1、D2)
+        const removesParent = changed.parentId !== undefined && task.original.parentId !== null;
+        if (removesParent || removedPredecessors.length > 0) {
+          const current = await readTask(s, process, task.id);
+          if (current === null) return { kind: 'notFound' };
+          // 位置は読み直したタスクのリンクの並びで、種類と相手の番号で数える。読んだ rev と違えば、更新全体が rev の確かめで断られて競合になる。
+          // 前から外すと後ろの位置がずれるので、大きい位置から外す(計画 devops-task-dependency の D2)
+          const relations = current.relations ?? [];
+          const parentAt = removesParent ? relations.findIndex((r) => r.rel === PARENT_LINK) : -1;
+          const positions = relations.flatMap((r, at) => {
+            const predecessorId = linkTargetOf(r, PREDECESSOR_LINK);
+            return at === parentAt || (predecessorId !== null && removedPredecessors.includes(predecessorId)) ? [at] : [];
+          });
+          // 外すリンクが無ければ(他の人が先に外していた)外さない。何も送らなければ、読み直して rev で競合を見分ける(計画 devops-task-detach の D3)
+          for (const at of positions.sort((a, b) => b - a)) ops.push({ op: 'remove', path: `/relations/${at}` });
         }
+        if (changed.parentId !== undefined && changed.parentId !== null) ops.push(parentLinkOp(s, changed.parentId));
+        // 依存は開いたタスクの Predecessor のリンクとして書く。相手の Successor は DevOps が付ける(計画 devops-task-dependency の D1)
+        for (const id of addedPredecessors) ops.push(predecessorLinkOp(s, id));
         if (changed.title !== undefined) ops.push({ op: 'add', path: '/fields/System.Title', value: changed.title });
         if (changed.state !== undefined) {
           const op = await stateOp(s, process, process.taskTypes, task.id, { level: 'task', from: task.original.state, to: changed.state });

@@ -112,12 +112,6 @@ describe('タスク詳細の依存するタスク', () => {
       知らせ: '#135 のタスクが見つかりません。消されたか、取り下げられた可能性があります。候補を読み直しました',
       候補を読み直す: true,
     },
-    {
-      id: 'TASK-DEPENDENCY-SCREEN-5 DevOps 版で依存を変えると、準備中と出す',
-      応答: { status: 501, body: { error: 'notImplemented' } },
-      知らせ: 'この接続では、まだ依存を変えられません(DevOps 版は準備中です)',
-      候補を読み直す: false,
-    },
   ])('$id', async ({ 応答, 知らせ, 候補を読み直す }) => {
     // why: 足せなかったことと理由を、黙らずに伝えるため。足せないタスクを依存の先にしないため(計画 task-dependency の D3、D4)
     const drawer = await 開いて待つ({ 'POST /api/tasks/134/predecessors': 応答 });

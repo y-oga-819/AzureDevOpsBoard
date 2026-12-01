@@ -10,6 +10,7 @@ import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed, sprintId } from '../../src/ports/mock/sample-seed.js';
 import { must } from '../support/must.js';
 import { PROJECT, TEAM_A, connectionSeed } from '../support/connection-seed.js';
+import { startDevOpsApp } from '../support/devops-app.js';
 
 const PORT = 4870;
 const TOKEN = 'test-session-token';
@@ -147,6 +148,30 @@ describe('タスク詳細で親を変える API', () => {
       タスクの親: null,
       前の親: ルート,
     });
+  });
+
+  it('TASK-MOVE-API-17 DevOps 版でも、親をなしにすると DevOps でチームタスクになり、前のストーリーを書き戻す', async () => {
+    // why: 親を外す流れはモック版で作ったので、DevOps 版に切り替えても同じ流れで本物の DevOps の親のリンクを外すことを、API で確かめるため(計画 devops-task-detach)
+    const now = new Date('2026-11-27T01:10:00.000Z');
+    const { data, 呼ぶ, close } = await startDevOpsApp({ port: PORT, staticRoot, today: TODAY, now: () => now, data: sampleSeed(TODAY) });
+    try {
+      // #138 はスプリント 12 にある #123 のただ 1 つのタスク
+      const res = await 呼ぶ('PATCH', '/api/tasks/138/parent-story', { base: 123, parentId: null });
+      const { teamTasks } = await data.query.listBacklog();
+      expect({
+        結果: res.body,
+        前の親の子タスク: (await data.query.listChildTasks(123)).map((t) => t.id),
+        チームタスク: teamTasks.some((t) => t.id === 138),
+        前の親のスプリント: must(await data.pbis.get(123)).fields.iterationPath,
+      }).toEqual({
+        結果: { kind: 'saved', task: { id: 138, rev: expect.any(Number), parent: null } },
+        前の親の子タスク: [],
+        チームタスク: true,
+        前の親のスプリント: ルート,
+      });
+    } finally {
+      await close();
+    }
   });
 
   it('TASK-MOVE-API-7 先に他の人が親を変えていたら、何も保存せずに今の親を返す', async () => {
