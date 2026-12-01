@@ -248,20 +248,20 @@ describe('計画のペインへの入口(バックログ)', () => {
 
 describe('Epic で絞ったバックログ', () => {
   /**
-   * サンプルデータに、次に始める Epic(請求管理アプリ #140)と、その Feature(#141)とストーリー(#142)を足す。
-   * #142 は前倒しでタスク(#143)をスプリント 12 に入れてある。サンプルデータに足すと既存のテストの期待値が変わるので、ここでだけ足す(計画 epic-select)
+   * サンプルデータに、次に始める Epic(請求管理アプリ #400)と、その Feature(#401)とストーリー(#402)を足す。
+   * #402 は前倒しでタスク(#403)をスプリント 12 に入れてある。サンプルデータに足すと既存のテストの期待値が変わるので、ここでだけ足す(計画 epic-select)
    */
   const 次のEpicも入れたデータ = () => {
     const seed = sampleSeed(TODAY);
     const withNextEpic: DataSourceSeed = {
       ...seed,
-      epics: [...(seed.epics ?? []), { id: 140, title: '請求管理アプリ', state: 'new' }],
-      features: [...(seed.features ?? []), { id: 141, title: '請求書の発行', state: 'new', epicId: 140, predecessorIds: [] }],
+      epics: [...(seed.epics ?? []), { id: 400, title: '請求管理アプリ', state: 'new' }],
+      features: [...(seed.features ?? []), { id: 401, title: '請求書の発行', state: 'new', epicId: 400, predecessorIds: [] }],
       pbis: [
         ...seed.pbis,
         {
-          id: 142,
-          featureId: 141,
+          id: 402,
+          featureId: 401,
           title: '請求書をPDFで出す',
           state: 'new',
           iterationPath: ルート,
@@ -272,14 +272,14 @@ describe('Epic で絞ったバックログ', () => {
       tasks: [
         ...seed.tasks,
         {
-          id: 143,
+          id: 403,
           title: 'PDFの雛形を作る',
           state: 'todo',
           assignedTo: null,
           description: '',
           predecessorIds: [],
           tags: [],
-          parentId: 142,
+          parentId: 402,
           iterationPath: `${ルート}\\スプリント 12`,
         },
       ],
@@ -294,7 +294,7 @@ describe('Epic で絞ったバックログ', () => {
     // why: 次の Epic のリファインメントや計画で、前の Epic の残りが混ざらないようにするため(ADR-0020)。Feature の無いストーリーはアプリで足したばかりのものもあるので残す(計画 epic-select の Q1)。
     // 名前は設定に保存したときのものより DevOps の今の名前を出す(DevOps で名前を変えても追いつく)
     const [請求, 案件] = await Promise.all([
-      バックログを読む(次のEpicも入れたデータ(), Epicを選んだ設定(140, '保存したときの名前')),
+      バックログを読む(次のEpicも入れたデータ(), Epicを選んだ設定(400, '保存したときの名前')),
       バックログを読む(次のEpicも入れたデータ(), Epicを選んだ設定(100, '案件管理アプリ')),
     ]);
     expect({
@@ -304,9 +304,9 @@ describe('Epic で絞ったバックログ', () => {
     }).toEqual({
       請求: [
         [1, 123],
-        [2, 142],
+        [2, 402],
       ],
-      請求のEpic: { id: 140, name: '請求管理アプリ' },
+      請求のEpic: { id: 400, name: '請求管理アプリ' },
       案件: [121, 122, 123, 126, 124, 125, 127, 128],
     });
   });
@@ -324,7 +324,7 @@ describe('Epic で絞ったバックログ', () => {
     }).toEqual({
       チームタスク: すべて.body.teamTasks,
       ペイン: すべて.body.plan,
-      カードのストーリー: [121, 122, 123, 142],
+      カードのストーリー: [121, 122, 123, 402],
     });
   });
 
