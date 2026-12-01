@@ -122,7 +122,7 @@ sequenceDiagram
 | Q2 | 既定でどの Feature を選ぶか | 前に選んだ Feature や先頭の Feature を既定にすると、続けて足すときは楽だが、気づかずに違う Feature に入れてしまう。(観点: 誤操作) | AI の案を採用(「Feature なし」)。後で決める Issue | PBI-DETAIL-SCREEN-15 |
 | Q3 | Epic を選んでいないとき、候補はどう出すか | 複数の Epic の Feature が混ざると、同じ名前の Feature を見分けられない。(観点: 境界値) | AI の案を採用(Epic ごとに `<optgroup>` でまとめる) | FEATURE-CHOICES-1 |
 | Q4 | 選んだ Feature が作る前に終わった・取り下げられたら | 画面の候補は開いたときに読んだもの。そのまま作ると、終わった Feature の下や、絞った一覧から見えない所にストーリーができる。(観点: 外部依存の変化) | AI の案を採用(作る直前にサーバーで候補を読み直し、無ければ作らずに知らせる) | PBI-EDIT-API-15、PBI-DETAIL-SCREEN-16 |
-| Q5 | DevOps 版で Feature を選んだら | DevOps 版で親のリンクを書くのは #123(ゲート 2)。黙って Feature なしで作ると、選んだのに付いていないことに気づけない。(観点: 既存契約) | AI の案を採用(準備中を返して作らない。Feature なしなら今までどおり作れる) | DEVOPS-DATA-SOURCE-78 |
+| Q5 | DevOps 版で Feature を選んだら | DevOps 版で親のリンクを書くのは #123(ゲート 2)。黙って Feature なしで作ると、選んだのに付いていないことに気づけない。(観点: 既存契約) | AI の案を採用(準備中を返して作らない。Feature なしなら今までどおり作れる) | DEVOPS-DATA-SOURCE-78、PBI-DETAIL-SCREEN-18 |
 
 ## 4. 判断と捨てた案
 
@@ -184,6 +184,7 @@ sequenceDiagram
 | PBI-DETAIL-SCREEN-15 | 親の Feature の候補を Epic ごとにまとめて出し、既定は Feature なし。選んで作ると選んだ Feature を送る | 新規 |
 | PBI-DETAIL-SCREEN-16 | 選んだ Feature が候補からなくなっていたら、入力を残して理由を出し、候補を読み直して Feature なしに戻す | 新規 |
 | PBI-DETAIL-SCREEN-17 | 候補を読めなければ Feature なしだけを出して理由を添え、そのまま作れる | 新規 |
+| PBI-DETAIL-SCREEN-18 | DevOps 版で Feature を選んで作ると、まだ付けられないことと、Feature なしなら追加できることを出す | 新規 |
 
 ### E2E(web/e2e/pbi-detail.spec.ts)
 

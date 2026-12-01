@@ -420,6 +420,18 @@ describe('親の Feature を選んでストーリーを追加する', () => {
       送った: [{ path: '/api/pbis', body: { title: '担当者で絞り込む', featureId: null } }],
     });
   });
+
+  it('PBI-DETAIL-SCREEN-18 DevOps 版で Feature を選んで作ると、まだ付けられないことと、Feature なしなら追加できることを出す', async () => {
+    // why: DevOps 版で親のリンクを書くのは別のストーリー(#123)。ストーリー自体が追加できないように見せないため(計画 story-feature-on-create の Q5)
+    開く({ 'GET /api/pbis/feature-choices': 候補の応答(), 'POST /api/pbis': { status: 501, body: { error: 'notImplemented' } } });
+    const { タイトル, Feature } = await 追加の欄を開く();
+    await waitFor(() => expect(Feature.options.length).toBe(4));
+    fireEvent.change(Feature, { target: { value: '111' } });
+    作る(タイトル, '担当者で絞り込む');
+    expect((await within(ペイン()).findByRole('alert')).textContent).toBe(
+      'この接続では、まだ親の Feature を付けて追加できません(DevOps 版は準備中です)。Feature なしなら追加できます',
+    );
+  });
 });
 
 describe('読み直し', () => {
