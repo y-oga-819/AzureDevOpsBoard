@@ -9,6 +9,7 @@ import type { DataSource } from '../../src/ports/data-source.js';
 import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed, sprintId } from '../../src/ports/mock/sample-seed.js';
+import type { DataSourceSeed } from '../../src/ports/seed.js';
 import { FakeAz } from '../support/fake-az.js';
 import { startFakeDevOps } from '../support/fake-devops.js';
 import { must } from '../support/must.js';
@@ -242,5 +243,104 @@ describe('計画のペインへの入口(バックログ)', () => {
       '#124': { tasks: 3, decompose: false },
       '#127': { tasks: 0, decompose: true },
     });
+  });
+});
+
+describe('Epic で絞ったバックログ', () => {
+  /**
+   * サンプルデータに、次に始める Epic(請求管理アプリ #140)と、その Feature(#141)とストーリー(#142)を足す。
+   * #142 は前倒しでタスク(#143)をスプリント 12 に入れてある。サンプルデータに足すと既存のテストの期待値が変わるので、ここでだけ足す(計画 epic-select)
+   */
+  const 次のEpicも入れたデータ = () => {
+    const seed = sampleSeed(TODAY);
+    const withNextEpic: DataSourceSeed = {
+      ...seed,
+      epics: [...(seed.epics ?? []), { id: 140, title: '請求管理アプリ', state: 'new' }],
+      features: [...(seed.features ?? []), { id: 141, title: '請求書の発行', state: 'new', epicId: 140, predecessorIds: [] }],
+      pbis: [
+        ...seed.pbis,
+        {
+          id: 142,
+          featureId: 141,
+          title: '請求書をPDFで出す',
+          state: 'new',
+          iterationPath: ルート,
+          description: '',
+          acceptanceCriteria: '',
+        },
+      ],
+      tasks: [
+        ...seed.tasks,
+        {
+          id: 143,
+          title: 'PDFの雛形を作る',
+          state: 'todo',
+          assignedTo: null,
+          description: '',
+          predecessorIds: [],
+          tags: [],
+          parentId: 142,
+          iterationPath: `${ルート}\\スプリント 12`,
+        },
+      ],
+    };
+    return createMockDataSource({ seed: withNextEpic, now: () => new Date('2026-11-27T01:00:00.000Z') });
+  };
+  const Epicを選んだ設定 = (id: number, name: string): ConnectionSettings => ({ ...チームAの設定, epic: { id, name } });
+  const カードのストーリー = (body: Record<string, unknown>) =>
+    (body.plan as { cards: { pbi: { id: number } }[] }).cards.map((c) => c.pbi.id);
+
+  it('BACKLOG-API-6 Epic を選ぶと、一覧はその Epic のストーリーと Feature の無いストーリーだけになり、絞っている Epic を DevOps の今の名前で返す', async () => {
+    // why: 次の Epic のリファインメントや計画で、前の Epic の残りが混ざらないようにするため(ADR-0020)。Feature の無いストーリーはアプリで足したばかりのものもあるので残す(計画 epic-select の Q1)。
+    // 名前は設定に保存したときのものより DevOps の今の名前を出す(DevOps で名前を変えても追いつく)
+    const [請求, 案件] = await Promise.all([
+      バックログを読む(次のEpicも入れたデータ(), Epicを選んだ設定(140, '保存したときの名前')),
+      バックログを読む(次のEpicも入れたデータ(), Epicを選んだ設定(100, '案件管理アプリ')),
+    ]);
+    expect({
+      請求: 行(請求.body).map((r) => [r.rank, r.id]),
+      請求のEpic: 請求.body.epic,
+      案件: 行(案件.body).map((r) => r.id),
+    }).toEqual({
+      請求: [
+        [1, 123],
+        [2, 142],
+      ],
+      請求のEpic: { id: 140, name: '請求管理アプリ' },
+      案件: [121, 122, 123, 126, 124, 125, 127, 128],
+    });
+  });
+
+  it('BACKLOG-API-7 Epic を選んでいても、チームタスクと計画のペインは絞らない', async () => {
+    // why: チームタスクはどの Epic にも属さず(ADR-0020)、計画のペインはスプリントの中身を見て量を決める場所なので、前の Epic から持ち越した分も見えるようにするため(計画 epic-select の Q2)
+    const [絞った, すべて] = await Promise.all([
+      バックログを読む(次のEpicも入れたデータ(), Epicを選んだ設定(100, '案件管理アプリ')),
+      バックログを読む(次のEpicも入れたデータ()),
+    ]);
+    expect({
+      チームタスク: 絞った.body.teamTasks,
+      ペイン: 絞った.body.plan,
+      カードのストーリー: カードのストーリー(絞った.body),
+    }).toEqual({
+      チームタスク: すべて.body.teamTasks,
+      ペイン: すべて.body.plan,
+      カードのストーリー: [121, 122, 123, 142],
+    });
+  });
+
+  it('BACKLOG-API-8 Epic を選んでいなければ、Epic と Feature を読まずに一覧を返す', async () => {
+    // why: DevOps 版は Epic と Feature の読み取りがまだ準備中(#99)なので、Epic を選んでいない人のバックログまで読めなくならないようにするため
+    const base = mockData();
+    const data: DataSource = {
+      ...base,
+      query: {
+        ...base.query,
+        listEpicsAndFeatures: async () => {
+          throw new Error('Epic を選んでいないのに Epic と Feature を読んだ');
+        },
+      },
+    };
+    const { status, body } = await バックログを読む(data);
+    expect({ status, 件数: 行(body).length, epic: body.epic }).toEqual({ status: 200, 件数: 8, epic: null });
   });
 });

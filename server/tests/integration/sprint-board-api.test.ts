@@ -232,6 +232,17 @@ describe('スプリント画面の API で前後のスプリントへ移る', ()
   });
 });
 
+describe('Epic を選んだときのスプリント画面', () => {
+  it('SPRINT-BOARD-API-14 Epic を選んでいても、スプリント画面は Epic で絞らない', async () => {
+    // why: スプリントはチームのもので、Epic の切り替えの時期に前の Epic の残りがデイリーで見えなくなるのを防ぐため(ADR-0020)
+    const [絞った, すべて] = await Promise.all([
+      getSprintBoard(mockData(), { settings: { ...チームAの設定, epic: { id: 90, name: '申請フォーム' } } }),
+      getSprintBoard(mockData()),
+    ]);
+    expect(絞った).toEqual(すべて);
+  });
+});
+
 describe('計画のペインへの入口(スプリント画面)', () => {
   const 次に計画 = (body: Record<string, unknown>) => body.planNext;
 

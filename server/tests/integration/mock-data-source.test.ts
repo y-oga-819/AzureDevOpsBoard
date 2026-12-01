@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { must } from '../support/must.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed } from '../../src/ports/mock/sample-seed.js';
+import { createMockConnection } from '../../src/ports/mock/mock-connection.js';
+import { sampleConnectionSeed, sampleSettings } from '../../src/ports/mock/sample-connection-seed.js';
 
 describe('モック版のサンプルデータは、渡した今日を含むスプリントを持つ', () => {
   it.each([
@@ -70,5 +72,20 @@ describe('モック版のサンプルデータの Epic と Feature', () => {
       ]),
     ];
     expect({ 無い, Featureがある: featureIds.size > 0 }).toEqual({ 無い: [], Featureがある: true });
+  });
+});
+
+describe('モック版の接続設定の Epic の候補', () => {
+  it('MOCK-DATA-7 モック版の接続設定の Epic の候補は、サンプルデータのチームの範囲の Epic と同じ', async () => {
+    // why: モック版で接続設定の Epic を選んだときに、バックログの絞り込みがサンプルデータの Epic と食い違わないようにするため(計画 epic-select)
+    const data = createMockDataSource({ seed: sampleSeed('2026-11-27'), now: () => new Date('2026-11-27T01:00:00.000Z') });
+    const { epics } = await data.query.listEpicsAndFeatures();
+    const connection = createMockConnection(sampleConnectionSeed(new Date('2026-11-27T01:00:00.000Z')));
+    const { organization, project, team } = sampleSettings;
+    const 候補 = await connection.listEpics({ organization, projectId: project.id, teamId: team.id });
+    expect(候補).toEqual({
+      kind: 'found',
+      epics: epics.filter((e) => e.inTeamScope).map((e) => ({ id: e.id, name: e.title, state: e.state })),
+    });
   });
 });

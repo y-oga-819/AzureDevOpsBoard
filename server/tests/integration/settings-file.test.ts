@@ -54,4 +54,31 @@ describe('接続設定は利用者の PC のファイルに保存する', () => 
     await createFileSettingsStore(dir).save(settings);
     expect(readdirSync(dir)).toEqual(['settings.json']);
   });
+
+  it('SETTINGS-FILE-7 Epic を選んだ設定を保存すると、別に作った読み手でも Epic を読める', async () => {
+    // why: Epic はめったに変えないので、再起動しても選び直さずに済むようにするため(ADR-0020)
+    const dir = emptyDir();
+    const withEpic: ConnectionSettings = { ...settings, epic: { id: 100, name: '案件管理アプリ' } };
+    await createFileSettingsStore(dir).save(withEpic);
+    expect(await createFileSettingsStore(dir).load()).toEqual({ kind: 'saved', settings: withEpic });
+  });
+
+  it('SETTINGS-FILE-8 版 1 の設定ファイルは、Epic を選ばない設定として読む', async () => {
+    // why: アプリを更新した利用者に、接続設定をやり直させないため。版 1 には Epic が無いので、今までどおり絞らない(計画 epic-select の Q3)
+    const 版1 = JSON.stringify({ version: 1, organization: 'my-org', project: PROJECT, team: TEAM_A, pollIntervalSeconds: 60 });
+    expect(await createFileSettingsStore(dirWithFile(版1)).load()).toEqual({ kind: 'saved', settings });
+  });
+
+  it('SETTINGS-FILE-9 Epic が検査に通らないファイルは読めなかったを返す', async () => {
+    // why: Epic の番号は DevOps の問い合わせの条件に入るので、手で書き換えられたファイルの値にも、画面から保存するときと同じ検査を掛けるため(ADR-0012)
+    const 中身 = JSON.stringify({
+      version: 2,
+      organization: 'my-org',
+      project: PROJECT,
+      team: TEAM_A,
+      pollIntervalSeconds: 60,
+      epic: { id: '1 OR 1=1', name: 'x' },
+    });
+    expect(await createFileSettingsStore(dirWithFile(中身)).load()).toEqual({ kind: 'unreadable' });
+  });
 });
