@@ -652,7 +652,6 @@ for (const { create } of readers) {
 
 for (const { create } of [mock]) {
   describe('メモ用のタスクの作成', () => {
-
     it('PORT-CONTRACT-79 説明欄とタグを付けてタスクを作ると、その説明欄とタグで読める', async () => {
       // why: メモ用のタスクを、最初の保存の 1 回で、タグと説明欄の付いた形で作るため(計画 sprint-notes の D4)
       const ds = await create(seed, () => T1);

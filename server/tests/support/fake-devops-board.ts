@@ -500,7 +500,14 @@ export function createFakeBoard(
       .replace(/ORDER\s+BY\s+\[[\w.]+\](\s+(ASC|DESC))?(\s*,\s*\[[\w.]+\](\s+(ASC|DESC))?)*/i, '')
       .replace(/\b(AND|OR)\b|[()]/gi, '')
       .trim();
-    const known = new Set(['System.WorkItemType', 'System.IterationPath', 'System.State', 'System.AreaPath', 'System.ChangedDate', 'System.Tags']);
+    const known = new Set([
+      'System.WorkItemType',
+      'System.IterationPath',
+      'System.State',
+      'System.AreaPath',
+      'System.ChangedDate',
+      'System.Tags',
+    ]);
     if (leftover !== '' || conditions.some((c) => !known.has(c.field))) return null;
     // 並び順は、プロセスの並び順のフィールドで並べる WIQL だけを受け付ける
     const orderBy = /ORDER\s+BY\s+\[([\w.]+)\]/i.exec(query)?.[1];
@@ -531,7 +538,7 @@ export function createFakeBoard(
             : field === 'System.ChangedDate'
               ? item.changedAt
               : field === 'System.Tags'
-                ? String(item.fields['System.Tags'] ?? '')
+                ? String((item.fields as Record<string, unknown>)['System.Tags'] ?? '')
                 : item.areaPath;
     return items()
       .filter((item) => others.every((c) => matches(valueOf(item, c.field), c)))
