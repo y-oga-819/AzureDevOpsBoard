@@ -265,12 +265,7 @@ export function AddPbi({
     } catch (err) {
       setSaving(false);
       const failure = err instanceof ApiFailure ? err.failure : { kind: 'failed' as const };
-      // DevOps 版は親の Feature を付けて作れない(#123)。Feature なしなら作れることを添える
-      setError(
-        failure.kind === 'notImplemented' && featureId !== null
-          ? 'この接続では、まだ親の Feature を付けて追加できません(DevOps 版は準備中です)。Feature なしなら追加できます'
-          : createFailureMessage(failure, '一覧', 'ストーリー'),
-      );
+      setError(createFailureMessage(failure, '一覧', 'ストーリー'));
       // 作れたかどうかを一覧で確かめられるよう、読み直す(タスクの追加と同じ)
       onFailed();
       return;
