@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/App';
 import type { Backlog } from '../../src/api/backlog';
 import { signedInRoutes, stubApi, type ApiResponse, type Route } from '../support/fake-api';
-import { backlog, backlogRows } from '../support/backlog';
+import { backlog, backlogRows, plan, teamTasks } from '../support/backlog';
 import { sprintBoard } from '../support/sprint-board';
 
 /** バックログ画面を開く。バックログの API の応答は response(既定はサンプルデータ) */
@@ -188,5 +188,42 @@ describe('バックログ画面を読み直す', () => {
     const 最初 = 読んだ回数('/api/backlog');
     await vi.advanceTimersByTimeAsync(30_000);
     await waitFor(() => expect(読んだ回数('/api/backlog')).toBe(最初 + 1));
+  });
+});
+
+describe('Epic で絞ったバックログ画面', () => {
+  const 案件管理アプリ = { id: 100, name: '案件管理アプリ' };
+
+  it('BACKLOG-SCREEN-9 Epic で絞っているときは、一覧の上に絞っている Epic と接続設定へのリンクを出し、0 件ならその Epic のストーリーが無いと出す', async () => {
+    // why: 絞っていることが見えないと、ストーリーが消えたと思われるため。どこで変えられるかも出す(計画 epic-select の D3)
+    開く({ status: 200, body: backlog(backlogRows(), teamTasks(), plan(), 案件管理アプリ) });
+    await 一覧();
+    const 知らせ = screen.getByTestId('epic-filter');
+    expect({
+      文: 知らせ.textContent,
+      リンク: within(知らせ).getByRole('link', { name: '接続設定' }).getAttribute('href'),
+    }).toEqual({ 文: 'Epic「案件管理アプリ」のストーリーだけを出しています。接続設定で変えられます', リンク: '/connect' });
+    cleanup();
+    開く({ status: 200, body: backlog([], teamTasks(), plan(), 案件管理アプリ) });
+    expect(await screen.findByText('Epic「案件管理アプリ」の未完了のストーリーはありません')).toBeInTheDocument();
+  });
+
+  it('BACKLOG-SCREEN-10 計画のペインで、一覧に無いストーリーのカードは押しても詳細を開かない', async () => {
+    // why: 計画のペインは Epic で絞らないので、別の Epic のストーリーのカードも出る。詳細は一覧の行から作るので、開くと「一覧からなくなりました」になり書きかけを捨ててしまうため(計画 epic-select の D7)
+    開く({
+      status: 200,
+      body: backlog(
+        backlogRows().filter((r) => r.id !== 126),
+        teamTasks(),
+        plan(),
+        案件管理アプリ,
+      ),
+    });
+    await 一覧();
+    const カード = screen.getByRole('region', { name: '#126 担当者で案件を絞り込む' });
+    expect({
+      ボタン: within(カード).queryByRole('button', { name: '#126 担当者で案件を絞り込む' }),
+      文字: within(カード).getByText('#126 担当者で案件を絞り込む') !== null,
+    }).toEqual({ ボタン: null, 文字: true });
   });
 });

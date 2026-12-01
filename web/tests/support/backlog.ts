@@ -101,9 +101,15 @@ export const plan = (): Plan => ({
   previous: null,
 });
 
-export const backlog = (pbis: BacklogRow[] = backlogRows(), team: TeamTask[] = teamTasks(), planView: Plan = plan()): Backlog => ({
+export const backlog = (
+  pbis: BacklogRow[] = backlogRows(),
+  team: TeamTask[] = teamTasks(),
+  planView: Plan = plan(),
+  epic: { id: number; name: string } | null = null,
+): Backlog => ({
   kind: 'found',
   pbis,
   teamTasks: team,
   plan: planView,
+  epic,
 });
