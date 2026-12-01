@@ -48,7 +48,7 @@ const server = serve({ fetch: app.fetch, hostname: HOST, port }, () => {
 });
 server.on('error', (err: NodeJS.ErrnoException) => {
   if (err.code === 'EADDRINUSE') {
-    console.error(`ポート ${port} は使用中です。BOARD_PORT で別のポートを指定してください`);
+    console.error(`ポート ${port} は使用中です。別のポートを指定してください(npm start では --port、開発では BOARD_PORT)`);
     process.exit(1);
   }
   throw err;

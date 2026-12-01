@@ -84,3 +84,7 @@ depends = ["format-check", "lint", "typecheck", "test", "test:ids", "harness:fil
 [tasks.ci]
 description = "CI の入口。依存を入れてから check を流す"
 run = ["mise run setup", "mise run check"]
+
+[tasks.package]
+description = "利用者に配る zip を release/ に作る(docs/release.md)"
+run = "mise run //launcher:package"

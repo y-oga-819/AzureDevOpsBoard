@@ -35,3 +35,6 @@ __pycache__/
 
 # ハーネスの zip(mise run harness:pack)
 aidd-harness-*.zip
+
+# 配布用の zip(mise run package)
+release/
