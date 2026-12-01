@@ -5,6 +5,7 @@ import { fetchMe, initials } from './api/me';
 import { BACKLOG_QUERY, BacklogPage } from './pages/BacklogPage';
 import { ConnectPage } from './pages/ConnectPage';
 import { SPRINT_BOARD_QUERY, SprintPage } from './pages/SprintPage';
+import { TimelinePage } from './pages/TimelinePage';
 import { GoalEdits, GoalEditsContext } from './pages/goal-edits';
 import { PbiEdits, PbiEditsContext } from './pages/pbi-edits';
 import { PlanChanges, PlanChangesContext } from './pages/plan-changes';
@@ -13,7 +14,7 @@ import { SyncContext, SyncController, useSync } from './sync';
 
 /**
  * 画面の枠(ヘッダーと左のメニュー)と画面の切り替え(ADR-0014)。
- * `/` はスプリント画面、`/backlog` はバックログ画面、`/connect` は接続設定。知らないパスはスプリント画面を出す(計画 sprint-board の D18)。
+ * `/` はスプリント画面、`/backlog` はバックログ画面、`/timeline` は線表、`/connect` は接続設定。知らないパスはスプリント画面を出す(計画 sprint-board の D18)。
  */
 export function App() {
   // DevOps への呼び出しを増やさないよう、ウィンドウに戻ったときの取り直しと、失敗したときのやり直しは切る(計画の D10)
@@ -91,6 +92,9 @@ function Shell() {
           <NavLink className={navClass} to="/backlog">
             バックログ
           </NavLink>
+          <NavLink className={navClass} to="/timeline">
+            線表
+          </NavLink>
           <NavLink className={navClass} to="/connect">
             接続設定
           </NavLink>
@@ -99,6 +103,7 @@ function Shell() {
           <Routes>
             <Route path="/connect" element={<ConnectRoute />} />
             <Route path="/backlog" element={<BacklogPage />} />
+            <Route path="/timeline" element={<TimelinePage />} />
             <Route path="*" element={<SprintPage />} />
           </Routes>
         </main>
