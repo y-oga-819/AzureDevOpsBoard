@@ -273,7 +273,15 @@ describe('スプリント画面の空の状態', () => {
   /** 今日を含むスプリントが無いときの応答。今日は 2026-11-30(月) */
   const 空 = (reason: NoCurrentSprintReason): Route => ({
     status: 200,
-    body: { kind: 'noCurrentSprint', today: '2026-11-30', reason, previous: null, next: null, planNext: null } satisfies SprintBoard,
+    body: {
+      kind: 'noCurrentSprint',
+      today: '2026-11-30',
+      reason,
+      previous: null,
+      next: null,
+      planNext: null,
+      devOps: null,
+    } satisfies SprintBoard,
   });
   const S1 = { name: 'スプリント 1', startDate: '2026-12-01', finishDate: '2026-12-14' };
   const S13 = { name: 'スプリント 13', startDate: '2026-12-15', finishDate: '2026-12-28' };
@@ -410,6 +418,7 @@ describe('スプリント画面で前後のスプリントへ移る', () => {
       previous: { id: 's11' },
       next: { id: 's12' },
       planNext: { id: 's12', name: 'スプリント 12' },
+      devOps: null,
     };
     開く('/', 指定ごと({ current: 合間, s11: スプリント11 }));
     await screen.findByRole('region', { name: '今日を含むスプリントはありません' });
@@ -522,10 +531,67 @@ describe('スプリント画面を大きく表示する', () => {
       previous: { id: 's11' },
       next: { id: 's12' },
       planNext: { id: 's12', name: 'スプリント 12' },
+      devOps: null,
     };
     開く('/', { status: 200, body: 空 });
     await screen.findByRole('region', { name: '今日を含むスプリントはありません' });
     expect(押されている()).toBe('false');
+  });
+});
+
+describe('スプリント画面から DevOps を開く', () => {
+  /** リンクの行き先と、新しいタブで開くか */
+  const 行き先 = (link: HTMLElement) => ({
+    href: link.getAttribute('href'),
+    target: link.getAttribute('target'),
+    rel: link.getAttribute('rel'),
+  });
+  const 新しいタブで = (href: string) => ({ href, target: '_blank', rel: 'noopener noreferrer' });
+
+  it('SPRINT-SCREEN-55 見出しの「DevOpsで開く ↗」は、サーバーが返したスプリントの URL を新しいタブで開くリンクにする', async () => {
+    // why: アプリに無い操作(スプリントの日付を変える、履歴を見る)のときに、選び直さずに同じスプリントを DevOps で開けるようにするため。アプリの画面は残す(計画 devops-links の D1、D5)
+    開く();
+    await 見出し();
+    expect(行き先(screen.getByRole('link', { name: 'DevOpsで開く ↗' }))).toEqual(
+      新しいタブで('https://dev.azure.com/my-org/project/_sprints/taskboard/team/project/s12'),
+    );
+  });
+
+  it('SPRINT-SCREEN-58 サーバーが URL を作れなかったスプリントでは、見出しに「DevOpsで開く ↗」を出さない', async () => {
+    // why: 押しても違う画面が開くリンクを出さないため。DevOps の名前に . や .. だけの段があるときに起きる(計画 devops-links の D2)
+    開く('/', { status: 200, body: sprintBoard({ devOpsUrl: null }) });
+    await 見出し();
+    expect(screen.queryByRole('link', { name: 'DevOpsで開く ↗' })).toBeNull();
+  });
+
+  it.each([
+    {
+      id: 'SPRINT-SCREEN-56 空の状態で次のスプリントがあれば「DevOpsでスプリントを見る ↗」を出す',
+      devOps: { kind: 'sprint', url: 'https://dev.azure.com/my-org/project/_sprints/taskboard/team/project/s13' } as const,
+      文言: 'DevOpsでスプリントを見る ↗',
+    },
+    {
+      id: 'SPRINT-SCREEN-57 空の状態で次のスプリントが無ければ「DevOpsのチーム設定を開く ↗」を出す',
+      devOps: { kind: 'teamSettings', url: 'https://dev.azure.com/my-org/project/team/_settings/work-team?_a=iterations' } as const,
+      文言: 'DevOpsのチーム設定を開く ↗',
+    },
+  ])('$id', async ({ devOps, 文言 }) => {
+    // why: 始まる前ならこれからのスプリントを、スプリントが無い・日付が無い・全部終わったならスプリントを作る・直すチームの設定を、DevOps ですぐ開けるようにするため(計画 devops-links の D3)
+    const 空: SprintBoard = {
+      kind: 'noCurrentSprint',
+      today: '2026-11-30',
+      reason: { kind: 'between', next: { name: 'スプリント 13', startDate: '2026-12-15', finishDate: '2026-12-28' } },
+      previous: null,
+      next: null,
+      planNext: null,
+      devOps,
+    };
+    開く('/', { status: 200, body: 空 });
+    const card = await screen.findByRole('region', { name: '今日を含むスプリントはありません' });
+    expect({
+      リンク: 行き先(within(card).getByRole('link', { name: 文言 })),
+      見出しの右: screen.queryByRole('link', { name: 'DevOpsで開く ↗' }),
+    }).toEqual({ リンク: 新しいタブで(devOps.url), 見出しの右: null });
   });
 });
 

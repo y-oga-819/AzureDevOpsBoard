@@ -1,6 +1,7 @@
 import type { SettingsStore } from '../../ports/connection.js';
 import { DataSourceError, type DataSource } from '../../ports/data-source.js';
 import type { Person } from '../../ports/types.js';
+import { sprintBoardUrl, teamIterationsUrl } from '../../domain/connection/devops-links.js';
 import { businessDays, type BusinessDays } from '../../domain/sprint/business-days.js';
 import {
   outsidePredecessorIds,
@@ -35,6 +36,8 @@ export type SprintBoardView =
       /** 今日のスプリント(currentSprint が選ぶもの)か */
       isCurrent: boolean;
       planNext: PlanNext;
+      /** 見ているスプリントの DevOps のタスクボード。作れない名前なら null(計画 devops-links の D1、D2) */
+      devOpsUrl: string | null;
     }
   /** 今日を含むスプリントが無い。today はサーバーが使った今日(計画 sprint-empty-state の D7) */
   | {
@@ -44,6 +47,7 @@ export type SprintBoardView =
       previous: SprintRef | null;
       next: SprintRef | null;
       planNext: PlanNext;
+      devOps: DevOpsEmptyLink;
     }
   /** 指定したスプリントが一覧に無いか、正しい期間が無い(計画 sprint-navigation の D5) */
   | { kind: 'sprintNotFound' }
@@ -55,6 +59,12 @@ export type SprintBoardView =
  * 無ければ null。画面は「次のスプリントを計画」「スプリント N の計画を始める」の行き先にし、id はバックログ画面へ渡すだけ
  */
 export type PlanNext = { id: string; name: string } | null;
+
+/**
+ * 空の状態から開く DevOps の画面(計画 devops-links の D3)。次に始まるスプリントがあればそのタスクボード、無ければチームの設定。
+ * 作れない名前なら null
+ */
+export type DevOpsEmptyLink = { kind: 'sprint' | 'teamSettings'; url: string } | null;
 
 const planNextOf = (sprints: Parameters<typeof sprintsAroundToday>[0], today: string): PlanNext => {
   const after = sprintsAroundToday(sprints, today).after;
@@ -76,7 +86,12 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
           const situation = sprintSituation(sprints, today);
           if (situation.kind === 'none') {
             const around = adjacentSprints(sprints, { kind: 'today', today });
-            return { kind: 'noCurrentSprint', today, reason: situation.reason, ...around, planNext: planNextOf(sprints, today) };
+            // 始まる前と合間は、案内に出している次のスプリント(sprintSituation と同じ並びで決める)を開く。
+            // 無い・日付が無い・全部終わったは、スプリントを作る・直すチームの設定を開く
+            const upcoming = sprintsAroundToday(sprints, today).after;
+            const url = upcoming === null ? teamIterationsUrl(load.settings) : sprintBoardUrl(load.settings, upcoming.path);
+            const devOps: DevOpsEmptyLink = url === null ? null : { kind: upcoming === null ? 'teamSettings' : 'sprint', url };
+            return { kind: 'noCurrentSprint', today, reason: situation.reason, ...around, planNext: planNextOf(sprints, today), devOps };
           }
           selected = { sprint: situation.sprint, isCurrent: true };
         } else {
@@ -113,6 +128,7 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
           ...adjacentSprints(sprints, { kind: 'sprint', id: sprint.id }),
           isCurrent,
           planNext: planNextOf(sprints, today),
+          devOpsUrl: sprintBoardUrl(load.settings, sprint.path),
         };
       } catch (err) {
         // 読んでいる途中で接続設定が消された(DevOps 版は要求のたびに接続設定を読む)
