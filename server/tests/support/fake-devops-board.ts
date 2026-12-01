@@ -33,6 +33,7 @@ import type { PbiFields, PbiState, Person, PortfolioState, TaskFields, TaskState
  * - 作業項目の作成(`wit/workitems/$<種類>` の POST。validateOnly のときは扱わず fake-devops.ts に任せる)は、seed の写しにタスクかストーリーを足す(計画 devops-work-item-create の D7)
  *   番号は今ある最大の番号の次、rev は 1、状態はその種類の最初の状態、並び順の値は無し。種類がタスクか要求のレベルの種類でなければ 400
  *   タイトルが無い、スプリントがバックログの一番上のパスかチームのスプリントでない、知らない項目は 400(推測)。エリアが無ければプロジェクトの一番上、書けないチームのエリアなら 400 と TF237111
+ *   親のリンクは、タスクならどの作業項目へも、ストーリーなら Feature のレベルの種類へだけ付けられ、親の版も上げる。それ以外は 400(計画 devops-story-feature-link の D5。推測)
  * - バックログの並べ替え(チームの `work/workitemsorder` の PATCH。計画 devops-backlog-reorder)は、`ids` の 1 件の並び順の値を `previousId` と `nextId` の値の間にし、
  *   その作業項目にだけ自分の変更の版を付ける。0 は「無し」(一番上・一番下)。前後の両方が 0、無い作業項目、並び順の値の無い前後は 400(推測)。
  *   書けないチームのエリアの作業項目は 400 と TF237111(更新と同じ。推測)。応答は `{ count, value: [{ id, order }] }`(推測)
@@ -741,7 +742,11 @@ export function createFakeBoard(
       if (op.op !== 'add') return invalid('unsupported operation');
       if (op.path === '/relations/-') {
         const target = linkTarget(op.value);
-        if (target === null || !isTask || parentId !== null || !items().some((i) => i.id === target)) return invalid('invalid relation');
+        // タスクの親はどの作業項目でもよく、ストーリーの親は Feature のレベルの種類だけを受け付ける(計画 devops-story-feature-link の D5。推測)
+        const parent = items().find((i) => i.id === target);
+        if (target === null || parentId !== null || parent === undefined || (!isTask && parent.type !== process.featureType)) {
+          return invalid('invalid relation');
+        }
         parentId = target;
         continue;
       }
@@ -774,7 +779,7 @@ export function createFakeBoard(
         .filter((t) => t !== '');
       data.tasks.push({ id, title, state: 'todo', assignedTo: null, iterationPath, description: '', parentId, predecessorIds: [], tags });
     } else {
-      data.pbis.push({ id, title, state: 'new', iterationPath, description: '', acceptanceCriteria: '', featureId: null });
+      data.pbis.push({ id, title, state: 'new', iterationPath, description: '', acceptanceCriteria: '', featureId: parentId });
     }
     if (parentId !== null) bump(parentId);
     createdTypes.set(id, type);

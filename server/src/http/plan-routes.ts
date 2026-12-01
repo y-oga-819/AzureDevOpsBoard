@@ -4,7 +4,7 @@ import { createSprintPlanService } from '../application/plan/sprint-plan-service
 import type { SettingsStore } from '../ports/connection.js';
 import type { DataSource } from '../ports/data-source.js';
 
-/** まとめた保存の上限。DevOps のまとめた保存($batch)と同じ(計画 sprint-planning-tab の D16) */
+/** まとめた保存の上限(計画 sprint-planning-tab の D16)。DevOps には 1 件ずつ送る(ADR-0022) */
 const MAX_CHANGES = 200;
 const isId = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 /** パスの id。数字だけで、桁が多すぎないもの */

@@ -61,7 +61,6 @@ export function recordOwnSaves(data: DataSource): { data: DataSource; ownSaves: 
             ),
           );
         },
-        saveAll: async (tasks) => (await data.tasks.saveAll(tasks)).map((result, i) => remember(tasks[i] ?? null, result)),
         create: async (input) =>
           created(
             await withBumpedPbis(

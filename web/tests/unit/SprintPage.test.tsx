@@ -87,6 +87,31 @@ describe('スプリント画面のカンバンとリスト', () => {
     });
   });
 
+  it('SPRINT-SCREEN-60 カンバンの未着手のカードに、着手可能か依存待ちと番号を出す', async () => {
+    // why: デイリースクラムで手が空いた人が、次に手を付けられるタスクをその場で選べるようにするため(計画 task-dependency)
+    開く();
+    await 見出し();
+    const 印 = (lane: string) =>
+      within(within(レーン(lane)).getByRole('list', { name: '未着手' }))
+        .getAllByRole('listitem')
+        .map((li) => [
+          li.querySelector('.task-title')?.textContent,
+          li.querySelector('.badge.is-ready, .badge.is-waiting')?.textContent ?? null,
+        ]);
+    expect({
+      '#122': 印('#122 案件一覧を表示できる'),
+      '#123': 印('#123 デモ用のサンプルデータを用意する'),
+      チームタスク: 印('チームタスク(ストーリーなし)'),
+    }).toEqual({
+      '#122': [
+        ['#136 一覧画面のテーブル', '依存待ち #135'],
+        ['#137 並べ替えAPIの呼び出し', '依存待ち #136'],
+      ],
+      '#123': [['#138 タスク分解', null]],
+      チームタスク: [['#142 依存ライブラリの脆弱性対応', '着手可能']],
+    });
+  });
+
   it('SPRINT-SCREEN-6 リストに切り替えると、PBI ごとにタスクの状態と担当の一覧を出す', async () => {
     // why: カードを並べるより一覧のほうが、タスクの多い PBI を見渡しやすいため
     開く();
@@ -448,6 +473,59 @@ describe('スプリント画面で前後のスプリントへ移る', () => {
       すべて: screen.getByRole('button', { name: 'すべて' }).getAttribute('aria-pressed'),
       リスト: screen.getByRole('button', { name: 'リスト' }).getAttribute('aria-pressed'),
     }).toEqual({ すべて: 'true', リスト: 'true' });
+  });
+});
+
+describe('スプリント画面を大きく表示する', () => {
+  const 大きく表示 = () => screen.getByRole('button', { name: '大きく表示' });
+  const 押されている = () => 大きく表示().getAttribute('aria-pressed');
+
+  it('SPRINT-SCREEN-52 大きく表示を押すと押された状態になり、もう一度押すと戻る', async () => {
+    // why: 会議で映すときにボタン 1 つで大きくし、会議が終わったら同じボタンで元に戻せるようにするため(計画 large-display)
+    開く();
+    await 見出し();
+    const 前 = 押されている();
+    fireEvent.click(大きく表示());
+    const 押した後 = 押されている();
+    fireEvent.click(大きく表示());
+    expect({ 前, 押した後, 戻した後: 押されている() }).toEqual({ 前: 'false', 押した後: 'true', 戻した後: 'false' });
+  });
+
+  it('SPRINT-SCREEN-53 大きく表示のまま前後のスプリントへ移っても、大きく表示が続く', async () => {
+    // why: 会議の途中で前のスプリントを見返すたびに、押し直さずに済むようにするため(計画 large-display の D3)
+    const スプリント11 = sprintBoard({
+      sprint: {
+        id: 's11',
+        name: 'スプリント 11',
+        startDate: '2026-11-11',
+        finishDate: '2026-11-24',
+        businessDays: { elapsed: 10, total: 10 },
+      },
+      previous: null,
+      next: { id: 's12' },
+      isCurrent: false,
+    });
+    開く('/', (url) => ({ status: 200, body: url.searchParams.get('sprint') === 's11' ? スプリント11 : sprintBoard() }));
+    await 見出し();
+    fireEvent.click(大きく表示());
+    fireEvent.click(screen.getByRole('button', { name: '‹ 前のスプリント' }));
+    await screen.findByRole('heading', { level: 1, name: 'スプリント 11' });
+    expect(押されている()).toBe('true');
+  });
+
+  it('SPRINT-SCREEN-54 今日を含むスプリントが無いときも、大きく表示を出す', async () => {
+    // why: 大きく表示のまま空の状態へ移っても、同じボタンで元に戻せるようにするため(計画 large-display の D5)
+    const 空: SprintBoard = {
+      kind: 'noCurrentSprint',
+      today: '2026-11-25',
+      reason: { kind: 'between', next: { name: 'スプリント 12', startDate: '2026-11-26', finishDate: '2026-12-09' } },
+      previous: { id: 's11' },
+      next: { id: 's12' },
+      planNext: { id: 's12', name: 'スプリント 12' },
+    };
+    開く('/', { status: 200, body: 空 });
+    await screen.findByRole('region', { name: '今日を含むスプリントはありません' });
+    expect(押されている()).toBe('false');
   });
 });
 

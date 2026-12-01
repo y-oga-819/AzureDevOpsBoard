@@ -1,6 +1,6 @@
 # ADR-0009: 更新は変えた項目だけを rev 付きで送り、細かい操作はまとめて送る
 
-- 状態: 採用(2026-11-28)
+- 状態: 一部置き換え([ADR-0022](0022-save-many-work-items-one-by-one.md))
 - 関連: [同期と競合](../design/sync.md)、[ADR-0004](0004-devops-as-single-source.md)
 
 ## 背景(なぜ決める必要があるか)

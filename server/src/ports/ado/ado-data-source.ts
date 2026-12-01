@@ -91,9 +91,6 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
   // DevOps を呼ぶ下回りと、Epic と Feature の読み取りは、接続の確認の DevOps 版と共有する(計画 devops-epic-choices の D1)
   const reader = createAdoTeamReader({ call, json }, { cacheProcess: true });
   const { get, teamApi, projectApi, withVersion, processOf, batch, teamFieldValues, teamAreaConditions, wiqlIds } = reader;
-  const notYet = async (): Promise<never> => {
-    throw new DataSourceError('notImplemented', 'DevOps 版はまだ使えません。BOARD_DATA_SOURCE=mock で起動してください');
-  };
 
   const target = async (): Promise<ConnectionSettings> => {
     const load = await options.settings.load();
@@ -576,6 +573,20 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         ).map((item) => taskOf(process, item));
       },
 
+      listTasks: async (ids) => {
+        // 番号は数字だけを送る。読めない番号は飛ばし、渡した順に返す(batch)
+        const wanted = [...new Set(ids)].filter((id) => Number.isSafeInteger(id) && id > 0);
+        if (wanted.length === 0) return [];
+        const s = await target();
+        const process = await processOf(s);
+        const byId = new Map(
+          (await batch(s, wanted, { $expand: 'Relations' }))
+            .filter((item) => isLiveTask(process, item))
+            .map((item) => [item.id, taskOf(process, item)] as const),
+        );
+        return ids.flatMap((id) => byId.get(id) ?? []);
+      },
+
       getTask: async (id) => {
         const s = await target();
         const process = await processOf(s);
@@ -678,7 +689,6 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
           Task.fromDto(taskOf(process, item)),
         );
       },
-      saveAll: notYet,
       create: async (input) => {
         const s = await target();
         const process = await processOf(s);
@@ -721,12 +731,12 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         );
       },
       create: async (input) => {
-        // 親の Feature のリンクを書くのは #123(計画 story-feature-on-create の Q5)。黙って親なしで作らない
-        if (input.featureId !== null) throw new DataSourceError('notImplemented', 'DevOps 版はまだ親の Feature を付けて作れません');
         const s = await target();
         const [process, settings] = await Promise.all([processOf(s), teamSettings(s)]);
         // 並び順の値は送らない(計画 devops-work-item-create の D5)
         const ops = await newItemOps(s, input.title, backlogRootPath(s, settings));
+        // 親の Feature のリンクは、作成と同じ 1 回の要求で書く。Feature が候補にあるかはアプリケーション層が確かめている(計画 devops-story-feature-link の D1、D2)
+        if (input.featureId !== null) ops.push(parentLinkOp(s, input.featureId));
         return Pbi.fromDto(await pbiDtoOf(s, process, await createWorkItem(s, process.defaultPbiType, ops)));
       },
       move: moveInBacklog,
