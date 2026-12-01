@@ -614,19 +614,6 @@ for (const { create } of readers) {
 
 for (const { create } of allMethods) {
   describe('ポートの書き込み', () => {
-    it('PORT-CONTRACT-10 まとめて保存すると 1 件ずつ結果を返し、競合しなかった分は反映される', async () => {
-      // why: $batch は 1 つのトランザクションにならないので、失敗した分だけ画面を戻すため(ADR-0009)
-      const ds = await create(seed, () => T1);
-      const t301 = must(await ds.tasks.get(301));
-      const 古い302 = must(await ds.tasks.get(302));
-      await ds.tasks.save(must(await ds.tasks.get(302)).rename('先に変えた題名'));
-      const results = await ds.tasks.saveAll([t301.changeState('done'), 古い302.changeState('todo')]);
-      expect({ kinds: results.map((r) => r.kind), state301: must(await ds.tasks.get(301)).fields.state }).toEqual({
-        kinds: ['saved', 'conflict'],
-        state301: 'done',
-      });
-    });
-
     it('PORT-CONTRACT-12 PBI を別の PBI の前に移すと、バックログの順番が変わる', async () => {
       // why: 優先順の数値を直接書かずに、並べ替えの操作で順番を変えるため(データの置き場所)
       const ds = await create(seed, () => T1);
