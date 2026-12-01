@@ -1,0 +1,36 @@
+# launcher(利用者向けの起動と配布)のタスク。外からは //launcher:<task> で呼べる。
+# 共通タスク(setup / format / format-check / lint / test / security)は、ルートの check が集める。
+# 型検査は無い(利用者の PC でビルドせずに動かすため、JavaScript で書いている)。
+
+[tasks.setup]
+description = "依存関係をインストールする(開発用だけ。実行時の依存は無い)"
+run = "npm ci --no-audit --no-fund"
+
+[tasks.format]
+description = "整形する(ファイルを書き換える)"
+run = "npx prettier --write ."
+
+[tasks.format-check]
+description = "整形漏れを検出する"
+run = "npx prettier --check ."
+
+[tasks.lint]
+description = "静的解析"
+run = "npx eslint ."
+
+[tasks.test]
+description = "テスト(単体と、起動の部品を動かす統合)"
+run = "npx vitest run"
+
+[tasks.security]
+description = "依存の既知の脆弱性(本番で使う依存だけ。実行時の依存は無く、配布物にまとめるサーバーの依存は server/ の security が見る)"
+run = "npm audit --omit=dev --audit-level=high"
+
+[tasks.spec-collect]
+description = "テストのソースを読み、仕様一覧の JSON を AIDD_SPEC_OUT に書く(テストは実行しない)"
+env = { AIDD_SPEC_COMPONENT = "launcher" }
+run = "node ../tools/vitest-spec/collect.mjs tests"
+
+[tasks.package]
+description = "配布用の zip を release/ に作る(画面のビルド、サーバーを 1 ファイルにまとめる、展開した状態で起動して確かめる)"
+run = "node package.mjs"
