@@ -34,7 +34,8 @@ export type BacklogViewRow = BacklogRow & { devOpsUrl: string | null };
  * epic は一覧を絞っている Epic(選んでいなければ null。計画 epic-select)
  */
 export type BacklogView =
-  { kind: 'found'; pbis: BacklogViewRow[]; teamTasks: BacklogTeamTask[]; plan: PlanView; epic: EpicChoice | null } | { kind: 'notConfigured' };
+  | { kind: 'found'; pbis: BacklogViewRow[]; teamTasks: BacklogTeamTask[]; plan: PlanView; epic: EpicChoice | null }
+  | { kind: 'notConfigured' };
 
 /**
  * バックログ画面のクエリサービス(計画 backlog-list)。読むだけで、DevOps には書き込まない。
