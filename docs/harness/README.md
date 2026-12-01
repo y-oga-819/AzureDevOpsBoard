@@ -54,7 +54,7 @@ skill の観点、テスト戦略、レビューの観点は、次の構成を�
 | 約束 | 内容 |
 | --- | --- |
 | 共通タスク名 | `setup` / `format` / `format-check` / `lint` / `typecheck` / `test` / `security`。該当するものだけ定義する。ルートの `check` が全コンポーネントから集める |
-| `spec-collect` | テストを収集して、`AIDD_SPEC_OUT` に JSON を書く。Vitest なら収集用のスクリプト(書き方は [テスト戦略](../testing-strategy.md) の 5 章)を使う。pytest なら `PYTHONPATH` に `AIDD_TOOLS_SRC`(ルートの `mise.toml` が決める)を足し、`-p aidd_spec.pytest_plugin` で読み込む。各テストの行の範囲(`lines`)も書く(収集用のスクリプトと pytest のプラグインが書く)。`docs:spec`、`plan:verify`、`test:ids`、`pr-check-body` が使う |
+| `spec-collect` | テストを収集して、`AIDD_SPEC_OUT` に JSON を書く。Vitest なら収集用のスクリプト(書き方は [テスト戦略](../testing-strategy.md) の 5 章)を使う。pytest なら `PYTHONPATH` に `AIDD_TOOLS_SRC`(ルートの `mise.toml` が決める)を足し、`-p aidd_spec.pytest_plugin` で読み込む。各テストの行の範囲(`lines`)も書く(収集用のスクリプトと pytest のプラグインが書く)。`AIDD_SPEC_COMPONENT` はコンポーネントのディレクトリの名前にする(`pr-check-body` が差分のパスと合わせるため)。`docs:spec`、`plan:verify`、`test:ids`、`pr-check-body` が使う |
 | `test-mutation` | ミューテーションテストを流す(任意)。`test:mutation` が使う |
 | プロジェクトの前提 | [project-context.md](../project-context.md) に、何を作るかと、想定する構成と違う点を書く。違う点が無ければ「なし」と書く |
 
