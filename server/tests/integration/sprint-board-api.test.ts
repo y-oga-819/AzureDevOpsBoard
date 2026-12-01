@@ -6,7 +6,7 @@ import type { ConnectionSettings } from '../../src/domain/connection/settings.js
 import type { SettingsStore } from '../../src/ports/connection.js';
 import { createApp } from '../../src/http/app.js';
 import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
-import { DataSourceError, type DataSource } from '../../src/ports/data-source.js';
+import type { DataSource } from '../../src/ports/data-source.js';
 import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed, sprintId } from '../../src/ports/mock/sample-seed.js';
@@ -60,7 +60,10 @@ const mockData = (seed: DataSourceSeed = sampleSeed(TODAY)) =>
 
 /** DevOps 版を、サンプルデータを入れた偽の DevOps サーバーと偽の az に向ける */
 async function devOpsData(settings: ConnectionSettings = チームAの設定) {
-  const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
+  // DevOps 版はメモ用のタスクをまだ読み取りから除かないので、偽のサーバーには入れない(計画 sprint-notes の D6)
+  const seed = sampleSeed(TODAY);
+  const data = { ...seed, tasks: seed.tasks.filter((t) => !t.tags.includes('app-sprint-notes')) };
+  const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data } });
   const az = new FakeAz();
   az.set('ok', [signedIn]);
   cleanups.push(
@@ -73,7 +76,7 @@ async function devOpsData(settings: ConnectionSettings = チームAの設定) {
 type Lane = { pbi: { id: number }; doneCount: number; totalCount: number };
 
 describe('スプリント画面の API', () => {
-  it('SPRINT-BOARD-API-1 モック版で、今日を含むスプリントの見出し、進捗、レーン、人を返し、ゴールは返さない', async () => {
+  it('SPRINT-BOARD-API-1 モック版で、今日を含むスプリントの見出し、ゴール、進捗、レーン、人を返す', async () => {
     // why: スプリント画面を開くと、デイリースクラムで話すことが 1 回の読み込みで全部そろうようにするため
     const { status, body } = await getSprintBoard(mockData());
     const progress = body.progress as {
@@ -85,7 +88,7 @@ describe('スプリント画面の API', () => {
       status,
       kind: body.kind,
       sprint: body.sprint,
-      goal: 'goal' in body,
+      goal: (body.notes as { goal: string }).goal,
       progress: [progress.planned.done, progress.planned.total, progress.unplanned.done, progress.unplanned.total, progress.todayRatio],
       lanes: (body.lanes as Lane[]).map((l) => [l.pbi.id, l.doneCount, l.totalCount]),
       teamLane: [(body.teamLane as Lane).doneCount, (body.teamLane as Lane).totalCount],
@@ -101,7 +104,7 @@ describe('スプリント画面の API', () => {
         finishDate: '2026-12-08',
         businessDays: { elapsed: 3, total: 10 },
       },
-      goal: false,
+      goal: 'ログインから案件一覧の表示までを、顧客デモで動かして見せられる状態にする',
       progress: [5, 11, 1, 3, 0.3],
       lanes: [
         [121, 2, 4],
@@ -119,9 +122,14 @@ describe('スプリント画面の API', () => {
 
   it('SPRINT-BOARD-API-2 DevOps 版でも、偽の DevOps サーバーのデータから同じ形で返す', async () => {
     // why: モック版で作った画面が、DevOps 版でも同じに出ることを、ポートからリードモデルまで通して確かめるため
+    // メモ用のタスクの読み取りは DevOps 版でまだ作っていないので、メモを除いて比べる(計画 sprint-notes の D6)
+    const メモを除く = ({ status, body }: { status: number; body: Record<string, unknown> }) => ({
+      status,
+      body: { ...body, notes: null },
+    });
     const モック版 = await getSprintBoard(mockData());
     const DevOps版 = await getSprintBoard(await devOpsData());
-    expect(DevOps版).toEqual(モック版);
+    expect(DevOps版).toEqual(メモを除く(モック版));
   });
 
   it('SPRINT-BOARD-API-3 今日を含むスプリントが無ければ、無い理由と今日と、案内に使うスプリントの名前と期間と、DevOps のチームの設定の URL を返す', async () => {
@@ -153,38 +161,6 @@ describe('スプリント画面の API', () => {
       status: 404,
       body: { error: 'connectionTargetNotFound' },
     });
-  });
-
-  it('SPRINT-BOARD-API-6 スプリント画面とバックログ画面は Wiki を読まず、Wiki の権限が無くても出せる', async () => {
-    // why: Wiki のスプリントページは権限の都合で使えないと分かったので、置き場所の別案を考えるまでゴールを出さず、Wiki の権限の有無で画面が出なくならないようにするため(2026-12-01 Yuki)
-    const 読めない = mockData();
-    const data: DataSource = {
-      ...読めない,
-      query: {
-        ...読めない.query,
-        getWikiPage: async () => {
-          throw new DataSourceError('forbidden', 'Wiki を読む権限が無い');
-        },
-      },
-    };
-    const board = await getSprintBoard(data);
-    const app = createApp({
-      port: PORT,
-      sessionToken: TOKEN,
-      staticRoot,
-      dataSource: 'mock',
-      data,
-      connection: createMockConnection(connectionSeed()),
-      settings: createMemorySettingsStore(チームAの設定),
-      today: () => TODAY,
-      log: () => {},
-    });
-    const backlog = await app.request('/api/backlog', { headers });
-    const plan = ((await backlog.json()) as { plan: Record<string, unknown> }).plan;
-    expect({
-      画面: [board.status, board.body.kind, 'goal' in board.body],
-      バックログ: [backlog.status, 'goal' in plan],
-    }).toEqual({ 画面: [200, 'found', false], バックログ: [200, false] });
   });
 
   it('SPRINT-BOARD-API-7 接続設定のファイルが読めなければ、接続設定が無いと返す', async () => {

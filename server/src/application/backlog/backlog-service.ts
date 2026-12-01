@@ -5,6 +5,7 @@ import { storiesInEpic } from '../../domain/backlog/epic-filter.js';
 import { workItemUrl } from '../../domain/connection/devops-links.js';
 import type { EpicChoice } from '../../domain/connection/settings.js';
 import { planningSprint } from '../../domain/sprint/planning-sprint.js';
+import { readSprintGoal } from '../sprint-notes/sprint-notes-service.js';
 import {
   planCards,
   plannableSprints,
@@ -21,6 +22,8 @@ export interface PlanView {
   cards: PlanCard[];
   teamTasks: PlanTask[];
   previous: { name: string; openCount: number } | null;
+  /** 選んだスプリントのゴール(メモ用のタスク)。無ければ ''。メモを読めない接続(DevOps 版は準備中)なら null(計画 sprint-goal の D11、sprint-notes の D6) */
+  goal: string | null;
 }
 
 /** 一覧の行と、そのストーリーの DevOps の作業項目の画面(作れない名前なら null。計画 devops-links の D4) */
@@ -60,14 +63,18 @@ export function createBacklogService(data: DataSource, settings: SettingsStore) 
       const load = await settings.load();
       if (load.kind !== 'saved') return { kind: 'notConfigured' };
       try {
-        // スプリントのゴールは Wiki の権限の都合で出さないので、Wiki は読まない(2026-12-01 Yuki。置き場所の別案を考えるまで)
-        const [backlog, filter, { sprints, rootPath }] = await Promise.all([
+        // ゴールのメモ用のタスクは、スプリントの一覧のあとに読み、一覧の読み取りと並べる(待つ段を増やさない。計画 sprint-goal)
+        const sprintsAndGoal = data.query.listSprints().then(async ({ sprints, rootPath }) => {
+          const options = plannableSprints(sprints, today);
+          const chosen = options.find((p) => p.sprint.id === sprintId)?.sprint ?? planningSprint(sprints, today);
+          const goal = chosen === null ? '' : await readSprintGoal(data, chosen);
+          return { sprints, rootPath, options, chosen, goal };
+        });
+        const [backlog, filter, { sprints, rootPath, options, chosen, goal }] = await Promise.all([
           data.query.listBacklog(),
           readEpicFilter(load.settings.epic),
-          data.query.listSprints(),
+          sprintsAndGoal,
         ]);
-        const options = plannableSprints(sprints, today);
-        const chosen = options.find((p) => p.sprint.id === sprintId)?.sprint ?? planningSprint(sprints, today);
         const shownPbis = filter === null ? backlog.pbis : storiesInEpic(backlog.pbis, filter.features, filter.epic.id);
         const planningSprintPath = chosen?.path ?? null;
         return {
@@ -98,6 +105,7 @@ export function createBacklogService(data: DataSource, settings: SettingsStore) 
                   sprintPath: chosen.path,
                 })),
             previous: chosen === null ? null : previousLeftover(sprints, chosen.path, [...backlog.tasks, ...backlog.teamTasks], today),
+            goal,
           },
           epic: filter?.epic ?? null,
         };

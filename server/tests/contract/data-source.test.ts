@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { must } from '../support/must.js';
 import { Task } from '../../src/domain/work-item/task.js';
-import { WikiPage } from '../../src/domain/wiki/wiki-page.js';
 import type { DataSource } from '../../src/ports/data-source.js';
 import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
 import { createMemorySettingsStore } from '../../src/ports/mock/mock-connection.js';
@@ -107,7 +106,6 @@ const seed: DataSourceSeed = {
     task(305, 204, 'P'),
     task(306, 202, 'P\\S1', 'done'),
   ],
-  wikiPages: [{ path: '/スプリント/S2', content: '## ゴール\nデモで見せる' }],
 };
 
 const T1 = new Date('2026-11-27T01:00:00.000Z');
@@ -232,25 +230,6 @@ for (const { create } of readers) {
       const ds = await create(取り下げ, () => T1);
       const changed = await ds.query.listChangedSince(new Date(T1.getTime() - 1));
       expect(changed.tasks.map((t) => [t.id, t.state])).toEqual([[307, 'removed']]);
-    });
-  });
-
-  describe('Wiki のページの読み取り', () => {
-    it('PORT-CONTRACT-13 無い Wiki のページを読むと、無いを返す', async () => {
-      // why: スプリントを初めて開いたときにページを作るかどうかを決めるため(ADR-0005)
-      const ds = await create(seed, () => T1);
-      expect(await ds.wikiPages.get('/スプリント/無い')).toBeNull();
-    });
-
-    it('PORT-CONTRACT-19 Wiki のページを読むクエリは、本文と版を返し、無いページには無いを返す', async () => {
-      // why: スプリント画面はゴールを読むだけなので、集約を作らずに本文を読み、版はゴールを書くストーリーで競合を確かめるのに使うため(計画 sprint-board の D8)
-      const ds = await create(seed, () => T1);
-      const page = await ds.query.getWikiPage('/スプリント/S2');
-      expect({
-        content: page?.content,
-        版がある: typeof page?.version === 'string' && page.version !== '',
-        無い: await ds.query.getWikiPage('/スプリント/無い'),
-      }).toEqual({ content: '## ゴール\nデモで見せる', 版がある: true, 無い: null });
     });
   });
 }
@@ -616,48 +595,76 @@ for (const { create } of readers) {
       }).toEqual({ featureId: 401, 読み直し: 401, Featureのストーリー: true, バックログの最後: 401 });
     });
   });
+}
 
-  describe('Wiki のページの保存', () => {
-    it('PORT-CONTRACT-14 Wiki のページを新しく作ると版が返り、次から読める', async () => {
-      // why: 作った後の保存を、返った版で競合を確かめながら行うため
-      const ds = await create(seed, () => T1);
-      const result = await ds.wikiPages.save(WikiPage.create('/スプリント/S3', '## ゴール\n'));
-      const 読んだ = must(await ds.wikiPages.get('/スプリント/S3'));
-      expect({ kind: result.kind, 版がある: 読んだ?.version != null, content: 読んだ?.content }).toEqual({
-        kind: 'saved',
-        版がある: true,
-        content: '## ゴール\n',
-      });
-    });
-
-    it('PORT-CONTRACT-15 古い版で Wiki のページを保存すると、競合と最新の値を返し、何も変えない', async () => {
-      // why: DevOps の画面で人が書き足した文章を、黙って上書きしないため(ADR-0005)
-      const ds = await create(seed, () => T1);
-      const 先 = must(await ds.wikiPages.get('/スプリント/S2'));
-      const 後 = must(await ds.wikiPages.get('/スプリント/S2'));
-      await ds.wikiPages.save(先.replaceContent('先に書いた本文'));
-      const result = await ds.wikiPages.save(後.replaceContent('後で書いた本文'));
+/**
+ * メモ用のタスク(ADR-0024)。DevOps 版は読み取りも作成も準備中なので、モック版だけに流す(ADR-0017、計画 sprint-notes の D6)。
+ * DevOps 版の読み取りのストーリーで readers へ移す
+ */
+const メモ = (id: number, iterationPath: string, state: 'todo' | 'done' | 'removed' = 'todo') => ({
+  ...task(id, null, iterationPath),
+  state,
+  title: `メモ ${id}`,
+  tags: ['app-sprint-notes'],
+  description: `<h2>ゴール</h2><div>${id}</div>`,
+});
+for (const { create } of [mock]) {
+  describe('メモ用のタスクの読み取り', () => {
+    it('PORT-CONTRACT-76 メモ用のタスクは、そのスプリントのタグ付きのタスクのうち番号の小さい方を返し、取り下げたものと別のスプリントのものは返さない', async () => {
+      // why: 2 人が同時に初めて書いてメモ用のタスクが 2 件できても、全員が同じ方を読み書きし、締めたスプリントのメモも読めるようにするため(ADR-0024)
+      const ds = await create(
+        {
+          ...seed,
+          tasks: [...seed.tasks, メモ(312, 'P\\S2'), メモ(311, 'P\\S2', 'removed'), メモ(313, 'P\\S2'), メモ(314, 'P\\S1', 'done')],
+        },
+        () => T1,
+      );
       expect({
-        kind: result.kind,
-        latest: result.kind === 'conflict' ? result.latest.content : null,
-        content: must(await ds.wikiPages.get('/スプリント/S2')).content,
-      }).toEqual({ kind: 'conflict', latest: '先に書いた本文', content: '先に書いた本文' });
+        S2: (await ds.query.findSprintNotes('P\\S2'))?.id,
+        締めたS1: (await ds.query.findSprintNotes('P\\S1'))?.id,
+        無い: await ds.query.findSprintNotes('P\\未定'),
+      }).toEqual({ S2: 312, 締めたS1: 314, 無い: null });
     });
 
-    it('PORT-CONTRACT-16 既にある Wiki のページを新しいページとして保存すると、競合を返す', async () => {
-      // why: 2 人が同時にスプリントを初めて開いたとき、後から作った人が先のページを消さないため
-      const ds = await create(seed, () => T1);
-      const result = await ds.wikiPages.save(WikiPage.create('/スプリント/S2', '## ゴール\n'));
-      expect(result.kind).toBe('conflict');
+    it('PORT-CONTRACT-77 メモ用のタスクは、スプリントのタスク・バックログ・PBI の子タスク・タスク 1 件・番号で指したタスク・変わった作業項目の読み取りに出ない', async () => {
+      // why: メモ用のタスクはアプリが使う置き場所なので、カンバン・チームタスク・依存の候補・PBI の状態の計算・取り込みに混ぜないため(ADR-0024、計画 sprint-notes の D5)
+      const 親付き = { ...メモ(315, 'P\\S2'), parentId: 201 };
+      const ds = await create({ ...seed, tasks: [...seed.tasks, メモ(312, 'P\\S2'), 親付き] }, () => T1);
+      const backlog = await ds.query.listBacklog();
+      const メモの番号 = (items: readonly { id: number }[]) => ids(items).filter((id) => id === 312 || id === 315);
+      expect({
+        スプリント: メモの番号((await ds.query.listSprintWorkItems('P\\S2')).tasks),
+        バックログ: メモの番号([...backlog.tasks, ...backlog.teamTasks]),
+        子タスク: メモの番号(await ds.query.listChildTasks(201)),
+        一件: await ds.query.getTask(312),
+        番号で指した: メモの番号(await ds.query.listTasks([312, 315])),
+        変わった: メモの番号((await ds.query.listChangedSince(new Date(T1.getTime() - 1))).tasks),
+      }).toEqual({ スプリント: [], バックログ: [], 子タスク: [], 一件: null, 番号で指した: [], 変わった: [] });
     });
 
-    it('PORT-CONTRACT-45 読んだ後に消された Wiki のページを保存すると、見つからないを返し、作り直さない', async () => {
-      // why: 他の人が消したページを、古い本文のまま黙って作り直さないため(ADR-0005)
+    it('PORT-CONTRACT-78 書く側はメモ用のタスクも読める', async () => {
+      // why: メモの保存は、メモ用のタスクを書く側で読み、rev 付きで説明欄を保存するため(計画 sprint-notes の D4)
+      const ds = await create({ ...seed, tasks: [...seed.tasks, メモ(312, 'P\\S2')] }, () => T1);
+      expect(must(await ds.tasks.get(312)).fields.description).toBe('<h2>ゴール</h2><div>312</div>');
+    });
+
+    it('PORT-CONTRACT-79 説明欄とタグを付けてタスクを作ると、その説明欄とタグで読める', async () => {
+      // why: メモ用のタスクを、最初の保存の 1 回で、タグと説明欄の付いた形で作るため(計画 sprint-notes の D4)
       const ds = await create(seed, () => T1);
-      // 読んだときは版 1 だったが、今は無いページ
-      const 読んでいた = WikiPage.fromDto({ path: '/スプリント/S9', content: '## ゴール\n', version: '1' });
-      const result = await ds.wikiPages.save(読んでいた.replaceContent('消された後に書いた本文'));
-      expect({ kind: result.kind, 読み直し: await ds.wikiPages.get('/スプリント/S9') }).toEqual({ kind: 'notFound', 読み直し: null });
+      const created = await ds.tasks.create({
+        title: 'S2 のメモ',
+        parentId: null,
+        iterationPath: 'P\\S2',
+        tags: ['app-sprint-notes'],
+        description: '<h2>ゴール</h2>',
+      });
+      const found = must(await ds.query.findSprintNotes('P\\S2'));
+      expect({ id: found.id === created.id, title: found.title, tags: found.tags, description: found.description }).toEqual({
+        id: true,
+        title: 'S2 のメモ',
+        tags: ['app-sprint-notes'],
+        description: '<h2>ゴール</h2>',
+      });
     });
   });
 }

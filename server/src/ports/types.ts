@@ -94,14 +94,6 @@ export interface FeatureDto {
   inTeamScope: boolean;
 }
 
-export interface WikiPageDto {
-  path: string;
-  /** Markdown の本文。見出しで区切るのはドメイン */
-  content: string;
-  /** 競合を検出するための版(DevOps では ETag) */
-  version: string;
-}
-
 export type Weekday = 'sunday' | 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday';
 
 /** 日付の範囲(YYYY-MM-DD。両端を含む) */

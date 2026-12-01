@@ -1,3 +1,4 @@
+import type { SprintNotes } from '../../src/api/sprint-notes';
 import type { SprintBoard, TaskCard, TaskState } from '../../src/api/sprint-board';
 
 /**
@@ -61,9 +62,29 @@ const teamTasks = [
   card(142, '依存ライブラリの脆弱性対応', 'todo', null, false, ready),
 ];
 
+/** スプリント 12 の朝会アジェンダ・NextAction・議事録(画面イメージと同じ。今日は 11/27) */
+export const sprintNotes = (change: Partial<SprintNotes> = {}): SprintNotes => ({
+  goal: 'ログインから案件一覧の表示までを、顧客デモで動かして見せられる状態にする',
+  agenda: ['ACSでのアサーション検証で詰まっている点(dev1)', '#134 の担当決め', '顧客デモの日程確認'],
+  agendaFrom: null,
+  nextActions: [
+    { text: 'PRは半日以内に誰かがレビューする', done: true },
+    { text: '朝会は15分で終える', done: false },
+    { text: 'テスト環境の作り直し手順を書く', done: false },
+  ],
+  minutes: [
+    { date: '2026-11-26', text: '・デモの環境は dev2 が用意する' },
+    { date: '2026-11-27', text: '・ACSの署名検証はライブラリ側の設定漏れ。dev1が午前中に対応\n・#142 は次スプリントへ回す' },
+  ],
+  today: '2026-11-27',
+  taskTitle: 'スプリント 12 のメモ',
+  ...change,
+});
+
 export const sprintBoard = (change: Partial<Extract<SprintBoard, { kind: 'found' }>> = {}): SprintBoard => ({
   kind: 'found',
   sprint: { id: 's12', name: 'スプリント 12', startDate: '2026-11-25', finishDate: '2026-12-08', businessDays: { elapsed: 3, total: 10 } },
+  notes: sprintNotes(),
   progress: {
     planned: { done: 5, total: 11, doneRatio: 5 / 11, totalRatio: 1 },
     unplanned: { done: 1, total: 3, doneRatio: 1 / 11, totalRatio: 3 / 11 },

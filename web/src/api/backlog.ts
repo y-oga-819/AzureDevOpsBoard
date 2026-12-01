@@ -93,7 +93,8 @@ export interface Plan {
   previous: {
     name: string;
     openCount: number;
-  } | null;
+  } | null; /** 選んだスプリントのゴール(メモ用のタスク)。無ければ ''。メモを読めない接続(DevOps 版は準備中)なら null(計画 sprint-goal、sprint-notes) */
+  goal: string | null;
 }
 
 /** epic は一覧を絞っている Epic(選んでいなければ null。計画 epic-select) */

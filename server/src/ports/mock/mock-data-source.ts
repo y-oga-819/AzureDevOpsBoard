@@ -1,6 +1,6 @@
 import { Pbi } from '../../domain/work-item/pbi.js';
 import { Task } from '../../domain/work-item/task.js';
-import { WikiPage } from '../../domain/wiki/wiki-page.js';
+import { isSprintNotesTask } from '../../domain/sprint-notes/sprint-notes.js';
 import type { DataSource, MovePosition, NewPbi, NewTask, SaveResult } from '../data-source.js';
 import type { DataSourceSeed } from '../seed.js';
 import type { PbiDto, Person, SprintDto, TaskDto } from '../types.js';
@@ -26,9 +26,6 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
     seed.pbis.map((p) => [p.id, { ...structuredClone(p), featureId: p.featureId ?? null, rev: 1, changedAt: createdAt }]),
   );
   const backlogOrder = seed.pbis.map((p) => p.id);
-  const wikiPages = new Map<string, { content: string; version: number }>(
-    seed.wikiPages.map((w) => [w.path, { content: w.content, version: 1 }]),
-  );
   let nextId = Math.max(0, ...tasks.keys(), ...pbis.keys()) + 1;
 
   const saveTask = (task: Task): SaveResult<Task> => {
@@ -43,8 +40,9 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
     return { kind: 'saved', value: Task.fromDto(updated) };
   };
 
-  /** 読み取りに返すタスク。取り下げたタスクは返さない(ポートの約束。DevOps 版と同じ) */
-  const live = () => [...tasks.values()].filter((t) => t.state !== 'removed');
+  /** 読み取りに返すタスク。取り下げたタスクとメモ用のタスクは返さない(ポートの約束。計画 task-parking、sprint-notes の D5) */
+  const readable = (t: TaskDto) => t.state !== 'removed' && !isSprintNotesTask(t.tags);
+  const live = () => [...tasks.values()].filter(readable);
 
   return {
     query: {
@@ -77,7 +75,7 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
       getTask: async (id) => {
         const task = tasks.get(id);
         // 取り下げたタスクは読み取りに返さない(タスク詳細に出さない。計画 task-parking)
-        if (task === undefined || task.state === 'removed') return null;
+        if (task === undefined || !readable(task)) return null;
         const parent = task.parentId === null ? undefined : pbis.get(task.parentId);
         return {
           task: structuredClone(task),
@@ -87,12 +85,14 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
       },
       listChildTasks: async (pbiId) => clone(live().filter((t) => t.parentId === pbiId)),
       listTasks: async (ids) => {
-        const found = ids.flatMap((id) => tasks.get(id) ?? []).filter((t) => t.state !== 'removed');
+        const found = ids.flatMap((id) => tasks.get(id) ?? []).filter(readable);
         return clone(found);
       },
       listChangedSince: async (since) => {
         const after = (item: { changedAt: string }) => new Date(item.changedAt).getTime() > since.getTime();
-        return { tasks: clone([...tasks.values()].filter(after)), pbis: clone([...pbis.values()].filter(after)) };
+        // 取り下げたタスクは変わったものとして返す(取り下げを取り込むため)。メモ用のタスクは返さない(ADR-0024)
+        const changedTasks = [...tasks.values()].filter((t) => after(t) && !isSprintNotesTask(t.tags));
+        return { tasks: clone(changedTasks), pbis: clone([...pbis.values()].filter(after)) };
       },
       // Epic と Feature は読み取り専用で変わらないので、seed から毎回作る。モック版にはエリアが無いので、チームの範囲かは seed の値で決める(計画 epic-feature-read)
       listEpicsAndFeatures: async () => ({
@@ -110,9 +110,11 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
           .filter((p): p is PbiDto => p !== undefined && p.state !== 'removed' && p.featureId !== null && wanted.has(p.featureId));
         return clone(under);
       },
-      getWikiPage: async (path) => {
-        const page = wikiPages.get(path);
-        return page === undefined ? null : { path, content: page.content, version: String(page.version) };
+      findSprintNotes: async (iterationPath) => {
+        const notes = [...tasks.values()]
+          .filter((t) => t.state !== 'removed' && t.iterationPath === iterationPath && isSprintNotesTask(t.tags))
+          .sort((a, b) => a.id - b.id);
+        return notes[0] === undefined ? null : structuredClone(notes[0]);
       },
     },
     tasks: {
@@ -131,7 +133,7 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
           state: 'todo',
           assignedTo: null,
           iterationPath: input.iterationPath,
-          description: '',
+          description: input.description ?? '',
           parentId: input.parentId,
           predecessorIds: [],
           tags: [...(input.tags ?? [])],
@@ -179,21 +181,6 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
         const at = backlogOrder.indexOf(target) + ('before' in position ? 0 : 1);
         backlogOrder.splice(at, 0, id);
         return { kind: 'moved' };
-      },
-    },
-    wikiPages: {
-      get: async (path) => {
-        const page = wikiPages.get(path);
-        return page === undefined ? null : WikiPage.fromDto({ path, content: page.content, version: String(page.version) });
-      },
-      save: async (page) => {
-        const current = wikiPages.get(page.path);
-        const latest = () => WikiPage.fromDto({ path: page.path, content: current?.content ?? '', version: String(current?.version) });
-        if (current === undefined && page.version !== null) return { kind: 'notFound' };
-        if (current !== undefined && page.version !== String(current.version)) return { kind: 'conflict', latest: latest() };
-        const version = (current?.version ?? 0) + 1;
-        wikiPages.set(page.path, { content: page.content, version });
-        return { kind: 'saved', value: WikiPage.fromDto({ path: page.path, content: page.content, version: String(version) }) };
       },
     },
   };

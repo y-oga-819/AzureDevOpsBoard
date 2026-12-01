@@ -2,7 +2,7 @@ import type { DataSourceSeed } from '../../src/ports/seed.js';
 import type { PbiFields, PbiState, Person, PortfolioState, TaskFields, TaskState } from '../../src/ports/types.js';
 
 /**
- * 偽の DevOps サーバーの、チームの Boards と Wiki の読み取り(テスト用。計画 sprint-board)。
+ * 偽の DevOps サーバーの、チームの Boards の読み取り(テスト用。計画 sprint-board)。
  * DevOps 版が頼る形だけを真似る。本物と違うと分かったら、ここを直してからテストを直す。
  * - スプリントの日付は、日付の 0 時の UTC(`2026-11-25T00:00:00Z`)で返す(推測。計画の「確かめられていないこと」)
  * - WIQL は、DevOps 版が使う条件(作業項目の種類、Iteration Path、状態、エリアパス、変更時刻)だけを解釈する。知らない条件は 400 を返す
@@ -20,10 +20,6 @@ import type { PbiFields, PbiState, Person, PortfolioState, TaskFields, TaskState
  * - seed の Epic と Feature も作業項目として持つ(計画 devops-epic-feature-read の D6)。種類の名前はプロセスの表で決め、バックログ設定の Story より上のレベルに rank を付けて返す
  *   PBI の親は featureId、Feature の親は epicId、依存の先は predecessorIds のリンクにする(parentIds で親を差し替えられる)。親があればフィールド System.Parent も返す(推測)
  *   inTeamScope が false の Epic と Feature は、チームのエリアの外(`<プロジェクト>\別のチーム`)に置く
- * - Wiki のページの本文は `includeContent=true` のときだけ返す
- * - Wiki のページは seed を写して持つ。下のページがあれば、途中のページもある(本文は空)として扱う(計画 devops-wiki-save の D6)
- *   PUT は `If-Match` が今の版(`"<版>"`)と合えば書き換えて版を 1 増やし 200、合わなければ wikiMismatchStatus(既定は 412)。
- *   `If-Match` が無ければ、ページがあれば wikiMismatchStatus、親のページが無ければ 404(推測)、それ以外は作って 201。応答の見出しに新しい ETag を付ける
  * - 最後に変えた人(System.ChangedBy)は、担当と同じ形(id・表示名・uniqueName)で返す。指定の無い作業項目には返さない
  * - 作業項目の更新(PATCH、計画 devops-work-item-save の D6)は、seed を写したものを書き換え、rev を 1 増やし、変わった時刻(now)と最後に変えた人(自分)を付ける
  *   `test /rev` が合わなければ revMismatchStatus(既定は 412。本物の状態コードは確かめていない)。書けないチームのエリアの作業項目は 400 と TF237111(作成と同じ。推測)
@@ -54,10 +50,6 @@ export interface FakeBoardOptions {
   teamAreas?: { value: string; includeChildren: boolean }[];
   /** 取り下げた(Removed)タスク */
   removedTaskIds?: readonly number[];
-  /** プロジェクトの Wiki があるか。既定はある */
-  hasProjectWiki?: boolean;
-  /** コードの Wiki(リポジトリを Wiki として出したもの)も、プロジェクトの Wiki より前に一覧に出すか */
-  hasCodeWiki?: boolean;
   /** WIQL には出るが、まとめての取得では読めない作業項目(消された、エリアの権限が無い) */
   unreadableIds?: readonly number[];
   /** 優先順の値(BacklogPriority)が無い作業項目 */
@@ -74,12 +66,8 @@ export interface FakeBoardOptions {
   now?: () => Date;
   /** 更新の `test /rev` が合わないときの状態コード。既定は 412 */
   revMismatchStatus?: number;
-  /** Wiki のページの PUT で、版が合わないとき・既にあるページを作ろうとしたときの状態コード。既定は 412 */
-  wikiMismatchStatus?: number;
   /** 要求のレベルの既定の種類(バックログ設定の defaultWorkItemType)。既定は要求のレベルの 1 つ目の種類 */
   defaultPbiType?: string;
-  /** Wiki のページの PUT を、版に関係なくこの応答で断る(権限や規則で断られた場合を作るため) */
-  rejectWikiWrites?: { status: number; message: string };
 }
 
 /** 偽のサーバーが受け取った作業項目の更新(JSON Patch) */
@@ -103,21 +91,10 @@ export interface FakeReorder {
   parentId?: unknown;
 }
 
-/** 偽のサーバーが受け取った Wiki のページの PUT */
-export interface FakeWikiWrite {
-  path: string;
-  /** If-Match の見出し。無ければ null */
-  ifMatch: string | null;
-  content: string;
-}
-
 /** 変更時刻の指定の無い作業項目の変更時刻 */
 export const DEFAULT_CHANGED_AT = '2026-11-27T01:00:00.000Z';
 
 type Handled = { status: number; body?: unknown; headers?: Record<string, string> } | null;
-
-const WIKI_ID = 'f1e2d3c4-b5a6-4978-8a6b-5c4d3e2f1a0b';
-const CODE_WIKI_ID = 'c0de0000-b5a6-4978-8a6b-5c4d3e2f1a0b';
 
 export type FakeProcess = 'scrum' | 'agile' | 'custom';
 type StateCategory = 'Proposed' | 'InProgress' | 'Resolved' | 'Completed' | 'Removed';
@@ -403,34 +380,6 @@ export function createFakeBoard(
   /** 並べ替えで付けた並び順の値。seed の配列の順の値より優先する */
   const reordered = new Map<number, number>();
   const reorders: FakeReorder[] = [];
-  const wikiVersions = new Map(data.wikiPages.map((p) => [p.path, 1]));
-  const wikiWrites: FakeWikiWrite[] = [];
-  /** ページがあるか。下のページがあれば、途中のページもある */
-  const wikiPageOf = (path: string): { path: string; content: string } | null => {
-    if (path === '/') return { path, content: '' };
-    const page = data.wikiPages.find((p) => p.path === path);
-    if (page !== undefined) return page;
-    return data.wikiPages.some((p) => p.path.startsWith(`${path}/`)) ? { path, content: '' } : null;
-  };
-  const parentPathOf = (path: string) => path.slice(0, path.lastIndexOf('/')) || '/';
-  const putWikiPage = (path: string, ifMatch: string | null, content: string): Handled => {
-    wikiWrites.push({ path, ifMatch, content });
-    if (options.rejectWikiWrites !== undefined) {
-      return { status: options.rejectWikiWrites.status, body: { message: options.rejectWikiWrites.message } };
-    }
-    const current = wikiPageOf(path);
-    const mismatch = { status: options.wikiMismatchStatus ?? 412, body: { message: 'fake: the page version does not match' } };
-    if (ifMatch === null) {
-      if (current !== null) return mismatch;
-      if (wikiPageOf(parentPathOf(path)) === null) return { status: 404, body: { message: 'fake: the parent page does not exist' } };
-    } else if (current === null || ifMatch !== `"${wikiVersions.get(path) ?? 1}"`) {
-      return mismatch;
-    }
-    const version = (current === null ? 0 : (wikiVersions.get(path) ?? 1)) + 1;
-    data.wikiPages = [...data.wikiPages.filter((p) => p.path !== path), { path, content }];
-    wikiVersions.set(path, version);
-    return { status: current === null ? 201 : 200, body: { path, content }, headers: { etag: `"${version}"` } };
-  };
 
   const items = () => {
     const defaultArea = `${projectName}\\${teamName}`;
@@ -844,7 +793,6 @@ export function createFakeBoard(
     patches: () => [...patches],
     /** 受け取った作業項目の作成(届いた順。validateOnly は含まない) */
     creates: () => [...creates],
-    wikiWrites: () => [...wikiWrites],
     reorders: () => [...reorders],
 
     authenticatedUser: () => ({
@@ -902,14 +850,7 @@ export function createFakeBoard(
     },
 
     /** /<組織>/<プロジェクト>/_apis/... */
-    handleProject: async (
-      path: string,
-      url: URL,
-      method: string,
-      body: () => Promise<string>,
-      contentType = '',
-      ifMatch: string | null = null,
-    ): Promise<Handled> => {
+    handleProject: async (path: string, url: URL, method: string, body: () => Promise<string>, contentType = ''): Promise<Handled> => {
       if (path === 'wit/workitemtypes' && method === 'GET') {
         return { status: 200, body: workItemTypesJson(options.process ?? 'scrum') };
       }
@@ -943,35 +884,6 @@ export function createFakeBoard(
       const update = /^wit\/workitems\/(\d+)$/.exec(path);
       if (update && method === 'PATCH') {
         return updateWorkItem(Number(update[1]), JSON.parse(await body()) as FakeWorkItemPatch['ops'], url, contentType);
-      }
-      if (path === 'wiki/wikis' && method === 'GET') {
-        const wikis = [
-          ...(options.hasCodeWiki === true ? [{ id: CODE_WIKI_ID, name: 'docs', type: 'codeWiki' }] : []),
-          ...(options.hasProjectWiki === false ? [] : [{ id: WIKI_ID, name: 'project.wiki', type: 'projectWiki' }]),
-        ];
-        return { status: 200, body: { count: wikis.length, value: wikis } };
-      }
-      if (path === `wiki/wikis/${WIKI_ID}/pages` && method === 'PUT' && options.hasProjectWiki !== false) {
-        const { content } = JSON.parse(await body()) as { content?: unknown };
-        return putWikiPage(url.searchParams.get('path') ?? '', ifMatch, typeof content === 'string' ? content : '');
-      }
-      if (path === `wiki/wikis/${WIKI_ID}/pages` && method === 'GET' && options.hasProjectWiki !== false) {
-        const pagePath = url.searchParams.get('path') ?? '';
-        const page = wikiPageOf(pagePath);
-        if (page === null) return { status: 404, body: { message: 'WikiPageNotFoundException' } };
-        const includeContent = url.searchParams.get('includeContent') === 'true';
-        return {
-          status: 200,
-          body: { path: page.path, ...(includeContent ? { content: page.content } : {}) },
-          headers: { etag: `"${wikiVersions.get(page.path) ?? 1}"` },
-        };
-      }
-      if (path === `wiki/wikis/${CODE_WIKI_ID}/pages` && method === 'GET') {
-        return {
-          status: 200,
-          body: { path: url.searchParams.get('path') ?? '', content: '## ゴール\nコードの Wiki のページ' },
-          headers: { etag: '"9"' },
-        };
       }
       return null;
     },
