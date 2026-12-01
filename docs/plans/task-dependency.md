@@ -1,7 +1,7 @@
 # 計画: 依存リンクと「着手可能」の表示
 
 - ストーリー: [#22 依存リンクと「着手可能」の表示](https://github.com/y-oga-819/AzureDevOpsBoard/issues/22)
-- 関係する機能: `server/src/domain/work-item/task-readiness.ts`(新規)、`server/src/domain/work-item/task-dependency.ts`(新規)、`server/src/domain/sprint/sprint-backlog.ts`、`server/src/application/sprint-board/sprint-board-service.ts`、`server/src/application/task/task-dependency-service.ts`(新規)、`server/src/application/task/task-detail-service.ts`、`server/src/http/task-routes.ts`、`server/src/ports/data-source.ts`(読み取りを 1 つ足す)、`web/src/pages/SprintPage.tsx`、`web/src/pages/TaskDetail.tsx`、`web/src/pages/external-change.ts`
+- 関係する機能: `server/src/domain/work-item/task-readiness.ts`(新規)、`server/src/domain/work-item/task-dependency.ts`(新規)、`server/src/domain/work-item/task.ts`(集約に依存を足す・外すメソッドを足す。集約の境界は変えないので「その場で止まって聞くこと」には当たらない)、`server/src/domain/sprint/sprint-backlog.ts`、`server/src/application/sprint-board/sprint-board-service.ts`、`server/src/application/task/task-dependency-service.ts`(新規)、`server/src/application/task/task-detail-service.ts`、`server/src/http/task-routes.ts`、`server/src/ports/data-source.ts`(読み取りを 1 つ足す)、`web/src/pages/SprintPage.tsx`、`web/src/pages/TaskDetail.tsx`、`web/src/pages/external-change.ts`
 
 ## 現在の仕様
 
@@ -34,7 +34,8 @@
 | ポートの読み取り `listTasks(ids)`(モック版と DevOps 版。スプリントの外の依存の先を読む) | リストの表示、バックログ画面、線表でのバッジ(画面イメージに無い。Q5) |
 | タスク詳細の「依存するタスク」(表示、足す、外す)、候補の API、循環の確かめ | Feature の依存からタスクの着手可能を決めること(Q6) |
 | 外部で更新の対象に「依存するタスク」を足す | ドラッグで依存待ちのタスクを進行中にするのを止めること(状態ではなく表示。docs/design/data-mapping.md) |
-| サンプルデータの #137 に #136 への依存を足す(画面イメージの「依存待ち #136」に合わせる) | |
+| サンプルデータの #137 に #136 への依存を足す(画面イメージの「依存待ち #136」に合わせる) | DevOps 版で依存を足したとき、依存の先のタスクの版も上がる(Successor のリンクが付く)のを自分の変更として覚えること(#143) |
+| `docs/design/data-mapping.md` の取得の流れと、未決事項の「依存リンク」の行(#25 で確かめ済み)を直す | チームの外のタスクが依存の先のとき、それが変わっても取り込みが走らないこと(Q7) |
 
 ### 2-3. 全体像
 
@@ -109,10 +110,12 @@ predecessors: { id: number; title: string | null; state: 'todo' | 'inProgress' |
 |---|---|---|---|
 | Q1 | 依存の無い未着手のタスクにも「着手可能」を出すか | 出すと未着手のカードのほとんどに緑のバッジが付き、目立たなくなる。出さないと、依存の無いタスクと依存待ちでないことが見分けにくい | 出す(画面イメージの #134、#142 は依存が無くても「着手可能」) |
 | Q2 | 依存の先が取り下げられた・読めない(消された、ストーリーなどタスクでない)ときに待つか | 待たせると、もう終わらないタスクを永遠に待つ。待たせないと、読めないだけの依存を見落とす | 待たない。タスク詳細では「#N(読めません)」と出し、× で外せる |
-| Q3 | 依存を足すときの候補の範囲 | 全部のタスクだと選びきれない。狭すぎると別のストーリーのタスクを選べない | 同じスプリントのタスクと同じストーリーのタスクで、完了と自分と依存済みを除く。同じストーリーのものを先に、あとはタスクの順 |
+| Q3 | 依存を足すときの候補の範囲 | 全部のタスクだと選びきれない。狭すぎると別のストーリーのタスクを選べない | 同じスプリントのタスクと同じストーリーのタスクで、完了・自分・依存済み・タスク分解・足すと循環になるもの(分かっている範囲)を除く。同じストーリーのものを先に、あとはタスクの順。スプリントに入っていなければ同じストーリーだけ、親が無ければ同じスプリントだけ |
 | Q4 | 依存待ちが 2 件以上のときの文言 | 全部の番号を出すとカードが長くなる | 「依存待ち #135、#136」と全部出す(依存は多くないと見込む) |
 | Q5 | リストやバックログ画面にもバッジを出すか | 出すところが増えるほど、取り込みのたびの読み取りが増える | 出さない(画面イメージはカンバンだけ)。リストは後で要れば足す |
 | Q6 | Feature の依存(線表)からタスクの「依存待ち」を決めるか | 線表は「着手の順は強制しない」と決めた。タスクにまで効かせると、その決定と食い違う | 決めない。タスクの依存はタスクどうしのリンクだけで決める |
+| Q7 | チームの外(取り込みの範囲の外)のタスクが依存の先で、それが完了したとき、バッジをいつ変えるか | 取り込み(`listChangedSince`)はチームの範囲の作業項目しか見ないので、読み直しが走らず「依存待ち」のまま残る | 今はそのまま(画面を開き直すか、チームの範囲の他の変更で読み直したときに変わる)。困ったら取り込みの範囲を広げる |
+| Q8 | DevOps 版でも「＋ 依存を追加」と × を出すか | 書き込みは #143 まで作らないので、押しても準備中と出るだけになる | 出す(親を外すときと同じく、押したら準備中と出す。#143 で書けるようにしたら、画面は変えずに済む) |
 
 ## 4. 判断と捨てた案
 
@@ -139,7 +142,15 @@ predecessors: { id: number; title: string | null; state: 'todo' | 'inProgress' |
 
 ### D5 バッジはサーバーが決め、画面は出すだけ
 
-- 採用: カードに `readiness` を載せ、未着手の実タスクでなければ null。画面はカードを未着手の列でドラッグした直後も、読み直すまで前の値を出す(読み直しは保存のあとすぐ走る)。
+- 採用: カードに `readiness` を載せ、未着手の実タスクでなければ null。画面は未着手の列にあるカードにだけ出す(ドラッグで進行中へ動かした直後、読み直すまでの間に前のバッジを出さないため。業務の判定ではなく、どの列に出すかの表示の決まり)。
+
+### D6 外部で更新は依存の先の番号だけで比べる
+
+- 採用: 詳細の `predecessors` は依存の先の題名と状態も持つが、「依存するタスク」が変わったかは番号の集合で比べる。依存の先の状態が変わっただけで、このタスクを最後に変えた人の名前で知らせると事実と違うため。
+
+### D7 試用環境で確かめる
+
+- DevOps 版の `listTasks` を作るので、ADR-0017 に従い、マージの後に試用環境でスプリント画面を開き、別のスプリントのタスクを依存の先にしたタスク(DevOps の画面でリンクを張る)に「依存待ち」が出ることを Yuki に確かめてもらう。それまで #22 の Issue は開けておく。
 
 ## 5. テストケース一覧
 
@@ -154,7 +165,8 @@ predecessors: { id: number; title: string | null; state: 'todo' | 'inProgress' |
 | TASK-READINESS-3 | 終わっていない依存の先があれば、依存待ちとその番号を依存の順に返す | 新規 |
 | TASK-READINESS-4 | 取り下げたか読めない依存の先は待たない | 新規 |
 | TASK-READINESS-5 | タスク分解のタスクには出さない | 新規 |
-| TASK-READINESS-6 | 未着手でないタスクには出さない | 新規 |
+| TASK-READINESS-6 | 未着手でないタスクには出さない(進行中) | 新規 |
+| TASK-READINESS-7 | 未着手でないタスクには出さない(完了) | 新規 |
 
 ### 単体: ドメイン(server/tests/unit/task-dependency.test.ts)
 
@@ -184,7 +196,7 @@ predecessors: { id: number; title: string | null; state: 'todo' | 'inProgress' |
 | TASK-DEPENDENCY-API-3 | 依存を外すと保存し、もう無ければ保存しない | 新規 |
 | TASK-DEPENDENCY-API-4 | 自分や、たどると自分に戻るタスクを足そうとすると、何も保存せずに循環を返す | 新規 |
 | TASK-DEPENDENCY-API-5 | 無いか取り下げたタスクを足そうとすると、何も保存せずに見つからないを返す | 新規 |
-| TASK-DEPENDENCY-API-6 | 候補は同じスプリントと同じストーリーの完了していないタスクで、自分と依存済みを除き、同じストーリーのものを先に返す | 新規 |
+| TASK-DEPENDENCY-API-6 | 候補は同じスプリントと同じストーリーの完了していないタスクで、自分と依存済みとタスク分解と循環になるものを除き、同じストーリーのものを先に返す | 新規 |
 | TASK-DEPENDENCY-API-7 | タスクが無いか取り下げてあれば見つからない、接続設定が無ければ未設定を返す | 新規 |
 | TASK-DEPENDENCY-API-8 | 番号が正の数字でなければ、何もせずに 400 を返す | 新規 |
 
@@ -199,19 +211,20 @@ predecessors: { id: number; title: string | null; state: 'todo' | 'inProgress' |
 | TASK-DEPENDENCY-SCREEN-4 | 循環になるか、選んだタスクが見つからなければ、理由を出して足さない | 新規 |
 | TASK-DEPENDENCY-SCREEN-5 | DevOps 版で依存を変えると、準備中と出す | 新規 |
 | TASK-DEPENDENCY-SCREEN-6 | 候補が無ければ、選べるタスクが無いと出す | 新規 |
-| TASK-DEPENDENCY-SCREEN-7 | 開いている間に他の人が依存を変えたら、外部で更新で知らせる | 新規 |
+| TASK-DEPENDENCY-SCREEN-7 | 開いている間に他の人が依存を変えたら外部で更新で知らせ、依存の先の状態が変わっただけなら知らせない | 新規 |
 
 ### E2E(web/e2e/task-dependency.spec.ts)
 
 | ID | テスト名 | 状態 |
 |---|---|---|
-| E2E-TASK-DEPENDENCY-1 | 依存待ちのタスクの依存の先を完了にすると着手可能に変わり、タスク詳細で依存を足すと依存待ちになる | 新規 |
+| E2E-TASK-DEPENDENCY-1 | カンバンの未着手のカードに依存待ちが出て、タスク詳細で依存を足すと依存するタスクに出て、外すと消える | 新規 |
 
 ### 増えなかったもの
 
 - DevOps 版で依存を変える保存が断られること: 既存の `tasks.save` のテスト(DEVOPS-DATA-SOURCE)の決まりのまま。書き込みは別の Issue。
-- 自分の変更として覚えること: `own-saves` は `tasks.save` の結果の rev で覚えるので、項目によらない。
-- サンプルデータに #137 → #136 を足すこと: サンプルデータの整合のテスト(MOCK-DATA)が依存の先がタスクにあるかを見ているなら、それで守られる。
+- 自分の変更として覚えること: モック版は依存の先の版を変えないので、`own-saves` が保存したタスクの rev を覚える今の仕組みで足りる。DevOps 版は依存の先の版も上がるので、#143 で依存の先も覚える(親子のリンクの `withLinkedParents` と同じやり方)。
+- サンプルデータに #137 → #136 を足すこと: タスクの依存の先がサンプルデータにあるかを確かめるテストは無い(MOCK-DATA-6 は Feature だけ)。SPRINT-BOARD-API-20 と E2E が #136・#137 のバッジを見るので、それで足りる。
+- E2E は他の E2E が使わない #133(進行中)の詳細で依存を足し外しし、バッジは #136(メモだけを変える E2E と共有。依存は変えない)を見る。完了の件数は変えない(他の E2E と同じサーバーを使うため)。
 
 ## 6. PR の分割
 
