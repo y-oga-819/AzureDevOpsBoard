@@ -95,7 +95,10 @@ export interface Plan {
   goal: string | null;
 }
 
-export type Backlog = { kind: 'found'; pbis: BacklogRow[]; teamTasks: TeamTask[]; plan: Plan } | { kind: 'notConfigured' };
+/** epic は一覧を絞っている Epic(選んでいなければ null。計画 epic-select) */
+export type Backlog =
+  | { kind: 'found'; pbis: BacklogRow[]; teamTasks: TeamTask[]; plan: Plan; epic: { id: number; name: string } | null }
+  | { kind: 'notConfigured' };
 
 /** 計画のペインで選んだスプリントごとの、一覧の読み取りのキー。null は既定(サーバーが決める計画するスプリント) */
 export const backlogQueryKey = (sprintId: string | null) => [...BACKLOG_QUERY, sprintId ?? 'default'] as const;
