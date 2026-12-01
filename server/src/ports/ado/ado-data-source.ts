@@ -1,4 +1,5 @@
 import { isGuid } from '../../domain/connection/guid.js';
+import { SPRINT_NOTES_TAG, isSprintNotesTask } from '../../domain/sprint-notes/sprint-notes.js';
 import { organizationUrl } from '../../domain/connection/organization.js';
 import type { ConnectionSettings } from '../../domain/connection/settings.js';
 import { Pbi } from '../../domain/work-item/pbi.js';
@@ -496,8 +497,8 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         const item = await readTask(s, process, id);
         if (item === null) return null;
         const task = taskOf(process, item);
-        // 取り下げたタスクは読み取りに返さない(ポートの約束。計画 task-parking)
-        if (task.state === 'removed') return null;
+        // 取り下げたタスクとメモ用のタスクは読み取りに返さない(ポートの約束。計画 task-parking、devops-sprint-notes-read の D2)
+        if (task.state === 'removed' || isSprintNotesTask(task.tags)) return null;
         const parent = task.parentId === null ? null : await readPbi(s, process, task.parentId);
         return {
           task,
@@ -531,15 +532,34 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         });
         const typed = (types: readonly string[]) => changed.filter((item) => types.includes(text(item.fields['System.WorkItemType'])));
         return {
-          tasks: typed(process.taskTypes).map((item) => taskOf(process, item)),
+          // メモ用のタスクは取り込みに返さない(ADR-0024、計画 devops-sprint-notes-read の D2)
+          tasks: typed(process.taskTypes)
+            .filter((item) => !isNotesItem(item))
+            .map((item) => taskOf(process, item)),
           pbis: await pbisOf(s, process, typed(process.pbiTypes)),
         };
       },
       listEpicsAndFeatures: async () => reader.epicsAndFeatures(await target()),
       listPbisOfFeatures: pbisOfFeatures,
-      // メモ用のタスクの読み取りは DevOps 版の読み取りのストーリーで作る(ADR-0017、計画 sprint-notes の D6)
-      findSprintNotes: async () => {
-        throw new DataSourceError('notImplemented', 'スプリントのメモは、DevOps 版ではまだ使えません');
+      findSprintNotes: async (iterationPath) => {
+        const s = await target();
+        const [areaConditions, process] = await Promise.all([teamAreaConditions(s), processOf(s)]);
+        if (areaConditions.length === 0) return null;
+        // 同じスプリントを使う別のチームのメモを読まないよう、チームのエリアで絞る(計画 devops-sprint-notes-read の D1)
+        const ids = await wiqlIds(s, process, [
+          typeCondition(process.taskTypes),
+          `[System.IterationPath] = ${wiqlString(iterationPath)}`,
+          `[System.Tags] CONTAINS ${wiqlString(SPRINT_NOTES_TAG)}`,
+          ...stateExclusions(process, process.taskTypes, ['Removed']),
+          `(${areaConditions.join(' OR ')})`,
+        ]);
+        // WIQL は並び順で返すので、読んだ後に確かめ直して番号の小さい方を選ぶ(ポートの約束)
+        const [notes] = (await batch(s, ids, { $expand: 'Relations' }))
+          .filter((item) => process.taskTypes.includes(typeOf(item)) && !isRemoved(process, typeOf(item), stateNameOf(item)))
+          .map((item) => taskOf(process, item))
+          .filter((t) => isSprintNotesTask(t.tags) && t.iterationPath === iterationPath)
+          .sort((a, b) => a.id - b.id);
+        return notes ?? null;
       },
     },
     tasks: {
@@ -550,6 +570,10 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         return item === null ? null : Task.fromDto(taskOf(process, item));
       },
       save: async (task) => {
+        // メモ用のタスクの書き込みは、ゲート 2 のストーリー(#157)で作るまで送らない(計画 devops-sprint-notes-read の D3)
+        if (isSprintNotesTask(task.original.tags)) {
+          throw new DataSourceError('notImplemented', 'スプリントのメモの保存は、DevOps 版ではまだ使えません');
+        }
         const changed = task.changedFields();
         // タグを変える操作は今のアプリに無いので作らない(計画 devops-work-item-save の D5)
         if (changed.tags !== undefined) {
@@ -686,9 +710,22 @@ function personOf(value: unknown): Person | null {
   return typeof id === 'string' ? { id, displayName: text(displayName) } : null;
 }
 
-/** 子タスクとして扱う作業項目か。種類がタスクで、取り下げていない(計画 devops-backlog-read の D3) */
+/**
+ * 子タスクとして扱う作業項目か。種類がタスクで、取り下げていない(計画 devops-backlog-read の D3)。
+ * メモ用のタスクも除く。タスクを返す読み取りはどれもここを通るので、除き漏れを防げる(計画 devops-sprint-notes-read の D2)
+ */
 function isLiveTask(process: WorkItemProcess, item: WorkItem): boolean {
-  return process.taskTypes.includes(typeOf(item)) && !isRemoved(process, typeOf(item), stateNameOf(item));
+  return process.taskTypes.includes(typeOf(item)) && !isRemoved(process, typeOf(item), stateNameOf(item)) && !isNotesItem(item);
+}
+
+/** メモ用のタスク(タグ app-sprint-notes。大文字小文字を問わない)か(ADR-0024) */
+const isNotesItem = (item: WorkItem) => isSprintNotesTask(tagsOf(item));
+
+function tagsOf(item: WorkItem): string[] {
+  return text(item.fields['System.Tags'])
+    .split(';')
+    .map((t) => t.trim())
+    .filter((t) => t !== '');
 }
 
 /** 完了か取り下げの作業項目か(その種類の分類で) */
@@ -708,10 +745,7 @@ function taskOf(process: WorkItemProcess, item: WorkItem): TaskDto {
     description: text(f[DESCRIPTION]),
     parentId: linkedIds(item, PARENT_LINK)[0] ?? null,
     predecessorIds: linkedIds(item, PREDECESSOR_LINK),
-    tags: text(f['System.Tags'])
-      .split(';')
-      .map((t) => t.trim())
-      .filter((t) => t !== ''),
+    tags: tagsOf(item),
   };
 }
 

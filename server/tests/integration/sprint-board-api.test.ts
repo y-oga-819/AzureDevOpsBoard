@@ -60,10 +60,8 @@ const mockData = (seed: DataSourceSeed = sampleSeed(TODAY)) =>
 
 /** DevOps 版を、サンプルデータを入れた偽の DevOps サーバーと偽の az に向ける */
 async function devOpsData(settings: ConnectionSettings = チームAの設定) {
-  // DevOps 版はメモ用のタスクをまだ読み取りから除かないので、偽のサーバーには入れない(計画 sprint-notes の D6)
-  const seed = sampleSeed(TODAY);
-  const data = { ...seed, tasks: seed.tasks.filter((t) => !t.tags.includes('app-sprint-notes')) };
-  const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data } });
+  // 見本のデータのメモ用のタスクもそのまま入れる(メモとして読み、ボードには混ぜない。計画 devops-sprint-notes-read)
+  const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
   const az = new FakeAz();
   az.set('ok', [signedIn]);
   cleanups.push(
@@ -122,14 +120,10 @@ describe('スプリント画面の API', () => {
 
   it('SPRINT-BOARD-API-2 DevOps 版でも、偽の DevOps サーバーのデータから同じ形で返す', async () => {
     // why: モック版で作った画面が、DevOps 版でも同じに出ることを、ポートからリードモデルまで通して確かめるため
-    // メモ用のタスクの読み取りは DevOps 版でまだ作っていないので、メモを除いて比べる(計画 sprint-notes の D6)
-    const メモを除く = ({ status, body }: { status: number; body: Record<string, unknown> }) => ({
-      status,
-      body: { ...body, notes: null },
-    });
+    // メモ(ゴール・議題・NextAction・議事録)も含めて比べる(計画 devops-sprint-notes-read)
     const モック版 = await getSprintBoard(mockData());
     const DevOps版 = await getSprintBoard(await devOpsData());
-    expect(DevOps版).toEqual(メモを除く(モック版));
+    expect(DevOps版).toEqual(モック版);
   });
 
   it('SPRINT-BOARD-API-3 今日を含むスプリントが無ければ、無い理由と今日と、案内に使うスプリントの名前と期間と、DevOps のチームの設定の URL を返す', async () => {

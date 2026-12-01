@@ -41,7 +41,8 @@ export class GoalEdits extends TextEdits<'goal', string> {
     super({
       labels: { goal: 'ゴール' },
       conflictReminder: '先に DevOps でゴールが変わっていました。計画のペインで、残す内容を選んでください',
-      failureMessage: (err) => saveFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }),
+      // 何を変えられなかったかを「タスク」でなく「スプリントゴール」と出す(計画 devops-sprint-notes-read の D4)
+      failureMessage: (err) => saveFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }, 'スプリントゴール'),
       send,
       // 取り消すのは、そのスプリントを選んでいる読み取りだけ。全部を止めると、切り替えた先のスプリントの読み取りまで止まる
       cancelReads: (sprintId) => queryClient.cancelQueries({ queryKey: BACKLOG_QUERY, predicate: isPlanOf(sprintId) }),

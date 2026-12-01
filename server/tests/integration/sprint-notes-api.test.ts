@@ -358,13 +358,9 @@ describe('計画のペインでゴールを保存する', () => {
 });
 
 describe('DevOps 版のスプリントのメモ', () => {
-  it('SPRINT-NOTES-API-9 DevOps 版では、スプリント画面と計画のペインはメモを読めないと返し、ボードは出す。保存は準備中を返す', async () => {
-    // why: DevOps 版のメモの読み書きは別のストーリーで作るので、それまでスプリント画面と計画のペインを止めず、メモの欄だけ準備中と出すため(ADR-0017、計画 sprint-notes の D6)
-    const seed = sampleSeed(TODAY);
-    const devops = await startFakeDevOps({
-      seed: connectionSeed(),
-      board: { teamId: TEAM_A.id, data: { ...seed, tasks: seed.tasks.filter((t) => !t.tags.includes('app-sprint-notes')) } },
-    });
+  it('SPRINT-NOTES-API-9 DevOps 版では、スプリント画面と計画のペインはメモを読んで返し、保存は準備中を返して DevOps に書かない', async () => {
+    // why: DevOps 版で会議中にメモを見られるようにしつつ、書き込みはゲート 2 のストーリー(#157)で確かめるまで DevOps に届けないため(ADR-0017、計画 devops-sprint-notes-read の D3)
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
     const az = new FakeAz();
     az.set('ok', [signedIn]);
     cleanups.push(
@@ -375,14 +371,23 @@ describe('DevOps 版のスプリントのメモ', () => {
       settings: createMemorySettingsStore(チームAの設定),
       organizationBaseUrl: devops.organizationBaseUrl,
     });
-    const { ボード, 計画のゴール, 議題を送る, ゴールを送る } = アプリ(data);
-    const board = await ボード(S12);
+    const { メモ, 計画のゴール, 議題を送る, ゴールを送る } = アプリ(data);
+    const モック版 = アプリ(モック());
     expect({
-      ボード: [board.kind, board.notes],
+      メモ: await メモ(S12),
       計画のゴール: await 計画のゴール(S12),
+      // スプリント 12 はメモ用のタスクがあるので保存で、13 は無いので作成で断る
       議題: (await 議題を送る(S12, { changes: [{ list: 'agenda', op: 'add', text: 'x' }] })).status,
-      ゴール: (await ゴールを送る(S12, { base: '', goal: 'x' })).status,
+      ゴール: (await ゴールを送る(S13, { base: '', goal: 'x' })).status,
       作った: devops.workItemCreates().length,
-    }).toEqual({ ボード: ['found', null], 計画のゴール: null, 議題: 501, ゴール: 501, 作った: 0 });
+      書いた: devops.workItemPatches().length,
+    }).toEqual({
+      メモ: await モック版.メモ(S12),
+      計画のゴール: await モック版.計画のゴール(S12),
+      議題: 501,
+      ゴール: 501,
+      作った: 0,
+      書いた: 0,
+    });
   });
 });
