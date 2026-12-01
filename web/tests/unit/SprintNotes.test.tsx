@@ -108,6 +108,7 @@ describe('スプリント画面に朝会アジェンダ・NextAction・議事録
       日: screen.getByTestId('minutes-day').textContent,
       議事録: 議事録の欄().value,
       次の日: screen.getByRole('button', { name: '次の日' }).hasAttribute('disabled'),
+      保存先: screen.getByTestId('minutes-status').textContent,
     }).toEqual({
       見出し: ['朝会アジェンダ', 'NextAction'],
       議題: 議題12,
@@ -120,6 +121,7 @@ describe('スプリント画面に朝会アジェンダ・NextAction・議事録
       日: '11/27(金) 今日',
       議事録: 今日の議事録,
       次の日: true,
+      保存先: '日付ごとに、タスク「スプリント 12 のメモ」の説明へ自動で保存されます',
     });
   });
 
@@ -135,7 +137,7 @@ describe('スプリント画面に朝会アジェンダ・NextAction・議事録
 
 describe('議題と NextAction を 3 秒まとめて保存する', () => {
   it('SPRINT-NOTES-SCREEN-3 議題を Enter で足し、× で消すとすぐ見た目に出て、最後の操作から 3 秒後にまとめて送る', async () => {
-    // why: 朝会の操作をその場で画面に出しつつ、保存のたびに Wiki のコミットが増えないよう 1 回にまとめるため(ADR-0005、計画 sprint-notes の D3)
+    // why: 朝会の操作をその場で画面に出しつつ、保存のたびに DevOps の履歴が増えないよう 1 回にまとめるため(ADR-0024、計画 sprint-notes の D7)
     開く();
     await 朝会();
     足す('議題を追加', '  リリース日の確認  ');
@@ -232,7 +234,7 @@ describe('議題と NextAction を 3 秒まとめて保存する', () => {
   });
 
   it('SPRINT-NOTES-SCREEN-7 3 秒たつ前にスプリントを移ると、待っている操作をすぐ送る', async () => {
-    // why: 議題を足してすぐ次のスプリントを見に行っても、足した議題が Wiki に残るようにするため(計画 sprint-notes の D3)
+    // why: 議題を足してすぐ次のスプリントを見に行っても、足した議題が メモ用のタスクに残るようにするため(計画 sprint-notes の D7)
     開く();
     await 朝会();
     足す('議題を追加', 'リリース日の確認');
@@ -243,7 +245,7 @@ describe('議題と NextAction を 3 秒まとめて保存する', () => {
   });
 
   it('SPRINT-NOTES-SCREEN-11 議題を保存できなかったら知らせ、最新の内容を読み直す', async () => {
-    // why: Wiki に書けなかった議題を、書けたと思い込まないようにするため。権限が無いときは PIM の案内を出す(保存の失敗の文言とそろえる)
+    // why: メモ用のタスクに書けなかった議題を、書けたと思い込まないようにするため。権限が無いときは PIM の案内を出す(保存の失敗の文言とそろえる)
     開く({ 'POST /api/sprint-notes/s12/items': { status: 403, body: { error: 'forbidden' } } });
     await 朝会();
     const 読んだ回数 = () => vi.mocked(fetch).mock.calls.filter(([input]) => String(input).startsWith('/api/sprint-board')).length;
@@ -260,7 +262,7 @@ describe('議題と NextAction を 3 秒まとめて保存する', () => {
 
 describe('議事録を日付ごとに書く', () => {
   it('SPRINT-NOTES-SCREEN-8 議事録を書いて離れるか 3 秒止まると、その日の欄を送って保存済みを出す', async () => {
-    // why: 朝会で書いた議事録を手で保存しなくても Wiki に残り、残ったことが分かるようにするため(ADR-0005、ゴールとそろえる)
+    // why: 朝会で書いた議事録を手で保存しなくても、メモ用のタスクに残り、残ったことが分かるようにするため(ADR-0024、ゴールとそろえる)
     vi.setSystemTime(new Date(2026, 10, 27, 9, 15));
     開く();
     await 朝会();
@@ -305,5 +307,22 @@ describe('議事録を日付ごとに書く', () => {
     const panel = await screen.findByRole('group', { name: '議事録が競合しています' });
     fireEvent.click(within(panel).getByRole('button', { name: '両方を残して編集' }));
     expect(議事録の欄().value).toBe('自分のメモ\n他の人のメモ');
+  });
+
+  it('SPRINT-NOTES-SCREEN-12 メモを読めない接続では、メモの欄に準備中と出し、ゴールの欄を出さない', async () => {
+    // why: DevOps 版はメモ用のタスクをまだ読み書きできないので、書けない欄を出さず、カンバンはそのまま使えるようにするため(計画 sprint-notes の D6)
+    開く({ 'GET /api/sprint-board': () => ({ status: 200, body: sprintBoard({ notes: null }) }) });
+    const aside = await screen.findByRole('complementary', { name: '朝会' });
+    expect({
+      案内: aside.textContent,
+      入力欄: within(aside).queryAllByRole('textbox').length,
+      ゴール: screen.queryByRole('region', { name: 'スプリントゴール' }),
+      ボード: screen.getByRole('heading', { name: 'スプリントバックログ' }) !== null,
+    }).toEqual({
+      案内: 'この接続では、まだ朝会アジェンダ・NextAction・議事録を使えません(DevOps 版は準備中です)',
+      入力欄: 0,
+      ゴール: null,
+      ボード: true,
+    });
   });
 });

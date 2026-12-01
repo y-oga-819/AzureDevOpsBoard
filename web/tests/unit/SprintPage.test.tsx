@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/App';
 import type { NoCurrentSprintReason, SprintBoard } from '../../src/api/sprint-board';
 import { TEAM_B, signedInRoutes, stubApi, type ApiResponse, type Route } from '../support/fake-api';
-import { sprintBoard } from '../support/sprint-board';
+import { sprintBoard, sprintNotes } from '../support/sprint-board';
 
 /** そのパスで画面を開く。スプリント画面の API の応答は response(既定はスプリント 12) */
 const 開く = (path = '/', response: Route = { status: 200, body: sprintBoard() }, routes: Record<string, Route> = {}) => {
@@ -38,8 +38,8 @@ describe('スプリント画面の見出しとゴール', () => {
   });
 
   it('SPRINT-SCREEN-3 ゴールが無ければ、まだ書かれていないと出す', async () => {
-    // why: Wiki のページが無いのか、読み込めていないのかを取り違えないため(計画の D16)
-    開く('/', { status: 200, body: sprintBoard({ goal: null }) });
+    // why: ゴールが無いのか、読み込めていないのかを取り違えないため(計画 sprint-board の D16)
+    開く('/', { status: 200, body: sprintBoard({ notes: sprintNotes({ goal: '' }) }) });
     const goal = await screen.findByRole('region', { name: 'スプリントゴール' });
     expect(within(goal).getByText('ゴールはまだ書かれていません')).toBeInTheDocument();
   });

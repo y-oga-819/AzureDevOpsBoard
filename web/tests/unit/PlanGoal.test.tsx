@@ -66,7 +66,7 @@ describe('計画のペインでゴールを仮置きする', () => {
   });
 
   it('SPRINT-GOAL-SCREEN-2 入力欄から離れると、元にした値と書いたゴールを送り、保存した時刻を出す', async () => {
-    // why: 書いたゴールを手で保存しなくても Wiki に残り、残ったことが分かるようにするため(ADR-0005、PBI 詳細の「保存済み」とそろえる。計画 sprint-goal の D2)
+    // why: 書いたゴールを手で保存しなくても、メモ用のタスクに残り、残ったことが分かるようにするため(ADR-0024、PBI 詳細の「保存済み」とそろえる。計画 sprint-goal の D2)
     vi.setSystemTime(new Date(2026, 10, 27, 12, 6));
     開く();
     const 入力欄 = await 欄を待つ();
@@ -80,7 +80,7 @@ describe('計画のペインでゴールを仮置きする', () => {
   });
 
   it('SPRINT-GOAL-SCREEN-3 3 秒手を止めると、離れなくても保存する', async () => {
-    // why: 入力欄に書いたまま計画の話し合いを続けても、書いたゴールが Wiki に残るようにするため。打っている間は送らず、Wiki のコミットを増やしすぎない(ADR-0005)
+    // why: 入力欄に書いたまま計画の話し合いを続けても、書いたゴールが メモ用のタスクに残るようにするため。打っている間は送らず、DevOps の履歴を増やしすぎない
     開く();
     const 入力欄 = await 欄を待つ();
     fireEvent.change(入力欄, { target: { value: '担当' } });
@@ -125,24 +125,14 @@ describe('計画のペインでゴールを仮置きする', () => {
     });
   });
 
-  it('SPRINT-GOAL-SCREEN-5 見出しになる行があるか、送れなかったら、理由を出して入力を残す', async () => {
-    // why: 保存できなかったことを黙って済ませず、書いたゴールを失わずに直して保存し直せるようにするため(計画 sprint-goal の D3)
-    let 回 = 0;
-    開く({
-      'PUT /api/plan/s12/goal': () => {
-        回 += 1;
-        return 回 === 1 ? { status: 200, body: { kind: 'invalidGoal', reason: 'heading' } } : { status: 500, body: { error: 'failed' } };
-      },
-    });
+  it('SPRINT-GOAL-SCREEN-5 送れなかったら、理由を出して入力を残す', async () => {
+    // why: 保存できなかったことを黙って済ませず、書いたゴールを失わずに保存し直せるようにするため(計画 sprint-goal の D3)
+    開く({ 'PUT /api/plan/s12/goal': { status: 500, body: { error: 'failed' } } });
     const 入力欄 = await 欄を待つ();
-    fireEvent.change(入力欄, { target: { value: 'デモ\n## 次の節' } });
+    fireEvent.change(入力欄, { target: { value: 'デモ\n次の節' } });
     fireEvent.blur(入力欄);
-    const 見出し = (await within(計画()).findByRole('alert')).textContent;
-    fireEvent.change(欄(), { target: { value: 'デモ\n次の節' } });
-    fireEvent.blur(欄());
-    await waitFor(() => expect(within(計画()).getByRole('alert').textContent).not.toBe(見出し));
-    expect({ 見出し, 欄: 欄().value }).toEqual({
-      見出し: '行の先頭に「##」があると Wiki の見出しになるため保存できません。「##」を消してください',
+    expect({ 理由がある: (await within(計画()).findByRole('alert')).textContent !== '', 欄: 欄().value }).toEqual({
+      理由がある: true,
       欄: 'デモ\n次の節',
     });
   });
@@ -195,13 +185,13 @@ describe('計画のペインでゴールを仮置きする', () => {
     });
   });
 
-  it('SPRINT-GOAL-SCREEN-9 ゴールを読めなかったスプリントでは入力欄を使えず、理由を出す', async () => {
-    // why: Wiki の権限が無いときに、空の入力欄に書いて既存のゴールを上書きしたり、保存できずに書いた内容を失ったりしないようにするため(計画 sprint-goal の D11)
+  it('SPRINT-GOAL-SCREEN-9 ゴールを読めない接続では入力欄を使えず、準備中と出す', async () => {
+    // why: DevOps 版はメモ用のタスクをまだ読み書きできないので、空の入力欄に書いて保存できずに書いた内容を失わないようにするため(計画 sprint-goal の D11、sprint-notes の D6)
     開く({ 'GET /api/backlog': { status: 200, body: backlog(backlogRows(), teamTasks(), { ...plan(), goal: null }) } });
     const 入力欄 = await 欄を待つ();
     expect({ 使えない: 入力欄.disabled, 理由: within(計画()).getByTestId('goal-status').textContent }).toEqual({
       使えない: true,
-      理由: 'ゴールを読み込めませんでした。Wiki の権限か接続を確かめてください',
+      理由: 'この接続では、まだスプリントゴールを使えません(DevOps 版は準備中です)',
     });
   });
 });
