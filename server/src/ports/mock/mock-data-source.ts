@@ -160,7 +160,7 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
           changedAt: now().toISOString(),
           title: input.title,
           state: 'new',
-          featureId: null,
+          featureId: input.featureId,
           iterationPath: seed.rootPath,
           description: '',
           acceptanceCriteria: '',
