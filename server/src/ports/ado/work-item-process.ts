@@ -17,6 +17,9 @@ export interface WorkItemProcess {
   featureTypes: readonly string[];
   /** Epic として扱う種類(Feature のすぐ上のレベルの種類)。分からなければ空 */
   epicTypes: readonly string[];
+  /** 作るときの種類。バックログ設定の既定の種類で、既定が無いか扱う種類に無ければ扱う種類の 1 つ目(計画 devops-work-item-create の D2) */
+  defaultPbiType: string;
+  defaultTaskType: string;
   /** 並び順のフィールド。WIQL に入れるので、フィールド名の形だけを受け付ける */
   orderField: string;
   /** 種類ごとの状態。並びは DevOps の返す順 */
@@ -40,6 +43,12 @@ const typeNames = (level: unknown): string[] =>
     const name = asObject(t)?.name;
     return typeof name === 'string' && name !== '' ? [name] : [];
   });
+
+/** バックログの設定の 1 つのレベルの既定の種類。扱う種類(types)に無ければ types の 1 つ目 */
+function defaultTypeOf(level: unknown, types: readonly string[]): string {
+  const name = asObject(asObject(level)?.defaultWorkItemType)?.name;
+  return typeof name === 'string' && types.includes(name) ? name : (types[0] as string);
+}
 
 /**
  * Story より上のレベル(portfolioBacklogs)を rank の小さい順(下のレベルから)に並べ、1 つ目を Feature、2 つ目を Epic のレベルとする。
@@ -81,7 +90,15 @@ export function readProcess(backlogConfiguration: unknown, workItemTypes: unknow
     );
   }
   if ([...pbiTypes, ...taskTypes].some((t) => (states.get(t)?.length ?? 0) === 0)) return null;
-  return { pbiTypes, taskTypes, ...portfolioLevels(config), orderField, states };
+  return {
+    pbiTypes,
+    taskTypes,
+    defaultPbiType: defaultTypeOf(config.requirementBacklog, pbiTypes),
+    defaultTaskType: defaultTypeOf(config.taskBacklog, taskTypes),
+    ...portfolioLevels(config),
+    orderField,
+    states,
+  };
 }
 
 const categoryOf = (process: WorkItemProcess, type: string, name: string) =>
