@@ -21,6 +21,14 @@ export function createMockConnection(seed: ConnectionSeed): ConnectionPort {
       if (project === undefined) return { kind: 'projectNotFound' };
       return { kind: 'found', teams: project.teams.map(({ id, name }) => ({ id, name })) };
     },
+    listEpics: async ({ organization, projectId, teamId }) => {
+      const team = findOrganization(organization)
+        ?.projects.find((p) => p.id === projectId)
+        ?.teams.find((t) => t.id === teamId);
+      if (team === undefined) return { kind: 'teamNotFound' };
+      const epics = (seed.epics ?? []).filter((e) => e.teamId === teamId).map(({ id, name, state }) => ({ id, name, state }));
+      return { kind: 'found', epics };
+    },
     checkPermissions: async ({ teamId }) => {
       const permission = seed.permissions.find((p) => p.teamId === teamId) ?? { read: true, write: true };
       return { read: permission.read ? 'allowed' : 'denied', write: permission.write ? 'allowed' : 'denied' };

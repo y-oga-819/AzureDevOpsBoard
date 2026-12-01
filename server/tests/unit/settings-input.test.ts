@@ -43,4 +43,24 @@ describe('保存する接続設定を検査する', () => {
     // why: 間隔が短すぎると DevOps のスロットリングに当たり、ID は DevOps の URL のパスに入るので、別の組織や API に向く値を通さないため
     expect(validateSettingsInput(input(変更))).toEqual({ kind: 'invalid', field: 理由の欄 });
   });
+
+  it('SETTINGS-INPUT-7 Epic は選ばない(すべて)か、番号と名前で受け付ける', () => {
+    // why: Epic は選ばないことも許し(ADR-0020)、選んだときは名前を一覧の上の表示にだけ使い、絞り込みは番号で行うため
+    const results = [undefined, null, { id: 100, name: '案件管理アプリ' }].map((epic) => validateSettingsInput(input({ epic })));
+    expect(results).toEqual([
+      { kind: 'valid', settings: { organization: 'my-org', project, team, pollIntervalSeconds: 30 } },
+      { kind: 'valid', settings: { organization: 'my-org', project, team, pollIntervalSeconds: 30 } },
+      {
+        kind: 'valid',
+        settings: { organization: 'my-org', project, team, pollIntervalSeconds: 30, epic: { id: 100, name: '案件管理アプリ' } },
+      },
+    ]);
+  });
+
+  it('SETTINGS-INPUT-8 Epic の番号が正の整数でないか名前が空なら、Epic の欄で拒否する', () => {
+    // why: Epic の番号は DevOps の問い合わせ(WIQL)の条件に入るので、番号の形でない値を通さないため
+    const epics = [{ id: 1.5, name: 'x' }, { id: 0, name: 'x' }, { id: '100 OR 1=1', name: 'x' }, { id: 100, name: ' ' }, 'x'];
+    const results = epics.map((epic) => validateSettingsInput(input({ epic: epic as never })));
+    expect(results).toEqual(epics.map(() => ({ kind: 'invalid', field: 'epic' })));
+  });
 });

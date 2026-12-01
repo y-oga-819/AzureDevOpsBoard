@@ -1,7 +1,14 @@
 import { isGuid } from '../../domain/connection/guid.js';
 import { organizationUrl, parseOrganizationUrl } from '../../domain/connection/organization.js';
-import { validateSettingsInput, type ConnectionSettingsInput, type SettingsField } from '../../domain/connection/settings.js';
+import {
+  validateSettingsInput,
+  type ConnectionSettings,
+  type ConnectionSettingsInput,
+  type EpicChoice,
+  type SettingsField,
+} from '../../domain/connection/settings.js';
 import { signInCommand } from '../../domain/connection/sign-in-command.js';
+import { epicChoices } from '../../domain/backlog/epic-filter.js';
 import type { Check, ConnectionPort, Ref, SettingsStore } from '../../ports/connection.js';
 
 /**
@@ -14,7 +21,18 @@ export interface SettingsView {
   project: Ref;
   team: Ref;
   pollIntervalSeconds: number;
+  /** 選んでいなければ含めない(すべて) */
+  epic?: EpicChoice;
 }
+
+/** 画面に返す形。組織は URL に組み立て直す。Epic は選んでいるときだけ含める */
+const viewOf = ({ organization, project, team, pollIntervalSeconds, epic }: ConnectionSettings): SettingsView => ({
+  organizationUrl: organizationUrl(organization),
+  project,
+  team,
+  pollIntervalSeconds,
+  ...(epic === undefined ? {} : { epic }),
+});
 
 export type SignInView =
   | { kind: 'signedIn'; account: string; expiresAt: string }
@@ -37,8 +55,7 @@ export function createConnectionService(connection: ConnectionPort, settings: Se
     loadSettings: async (): Promise<{ kind: 'saved'; settings: SettingsView } | { kind: 'none' } | { kind: 'unreadable' }> => {
       const loaded = await settings.load();
       if (loaded.kind !== 'saved') return loaded;
-      const { organization, project, team, pollIntervalSeconds } = loaded.settings;
-      return { kind: 'saved', settings: { organizationUrl: organizationUrl(organization), project, team, pollIntervalSeconds } };
+      return { kind: 'saved', settings: viewOf(loaded.settings) };
     },
 
     saveSettings: async (
@@ -47,8 +64,7 @@ export function createConnectionService(connection: ConnectionPort, settings: Se
       const result = validateSettingsInput(input);
       if (result.kind === 'invalid') return result;
       await settings.save(result.settings);
-      const { organization, project, team, pollIntervalSeconds } = result.settings;
-      return { kind: 'saved', settings: { organizationUrl: organizationUrl(organization), project, team, pollIntervalSeconds } };
+      return { kind: 'saved', settings: viewOf(result.settings) };
     },
 
     signIn: async (rawOrganizationUrl: string | null, refresh: boolean): Promise<SignInView | InputError> => {
@@ -79,6 +95,16 @@ export function createConnectionService(connection: ConnectionPort, settings: Se
       if (!isGuid(projectId)) return { error: 'invalidProjectId' } as const;
       const result = await connection.listTeams(organization, projectId);
       return result.kind === 'found' ? { kind: 'found' as const, teams: [...result.teams].sort(byName) } : result;
+    },
+
+    /** チームの Epic の候補。終わった Epic は除き、バックログの順のまま返す(計画 epic-select の Q4) */
+    listEpics: async (rawOrganizationUrl: string, projectId: string, teamId: string) => {
+      const organization = organizationOf(rawOrganizationUrl);
+      if (typeof organization !== 'string') return organization;
+      if (!isGuid(projectId)) return { error: 'invalidProjectId' } as const;
+      if (!isGuid(teamId)) return { error: 'invalidTeamId' } as const;
+      const result = await connection.listEpics({ organization, projectId, teamId });
+      return result.kind === 'found' ? { kind: 'found' as const, epics: epicChoices(result.epics) } : result;
     },
 
     checkPermissions: async (

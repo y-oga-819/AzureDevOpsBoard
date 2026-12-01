@@ -107,3 +107,34 @@ for (const { create } of implementations) {
     });
   });
 }
+
+// Epic の候補はモック版だけにある。DevOps 版は #117 で implementations に入れて、同じテストを流す
+for (const { create } of implementations.filter((i) => i.name === 'モック版')) {
+  describe('接続の確認のポートの Epic の候補', () => {
+    it('CONNECTION-CONTRACT-10 チームの範囲の Epic を、状態とともにバックログの順で返す', async () => {
+      // why: 接続設定の画面で、選んだチームの Epic を、保存する前に候補として出すため(計画 epic-select)。範囲は listEpicsAndFeatures の inTeamScope と同じ
+      const port = await create(
+        connectionSeed({
+          epics: [
+            { teamId: TEAM_A.id, id: 90, name: '申請フォーム', state: 'done' },
+            { teamId: TEAM_READ_ONLY.id, id: 200, name: '別のチームの Epic', state: 'inProgress' },
+            { teamId: TEAM_A.id, id: 100, name: '案件管理アプリ', state: 'inProgress' },
+          ],
+        }),
+      );
+      expect(await port.listEpics(target(TEAM_A.id))).toEqual({
+        kind: 'found',
+        epics: [
+          { id: 90, name: '申請フォーム', state: 'done' },
+          { id: 100, name: '案件管理アプリ', state: 'inProgress' },
+        ],
+      });
+    });
+
+    it('CONNECTION-CONTRACT-11 無いチームなら、チームが見つからないを返す', async () => {
+      // why: 選んだあとにチームが消された・見られなくなったことを、ログインや権限の失敗と区別して知らせるため
+      const port = await create(connectionSeed());
+      expect(await port.listEpics(target('ffffffff-ffff-4fff-bfff-fffffffffff0'))).toEqual({ kind: 'teamNotFound' });
+    });
+  });
+}

@@ -1,4 +1,5 @@
 import type { ConnectionSettings } from '../domain/connection/settings.js';
+import type { PortfolioState } from './types.js';
 
 /**
  * 接続設定の画面が使うポート(計画: docs/plans/connection-settings.md)。
@@ -11,6 +12,17 @@ export interface ConnectionPort {
   listProjects(organization: string): Promise<{ kind: 'found'; projects: Ref[] } | { kind: 'organizationNotFound' }>;
   listTeams(organization: string, projectId: string): Promise<{ kind: 'found'; teams: Ref[] } | { kind: 'projectNotFound' }>;
   checkPermissions(target: ConnectionTarget): Promise<PermissionCheck>;
+  /**
+   * チームの範囲の Epic を、状態とともにバックログの順で。取り下げた Epic は返さない(計画 epic-select)。
+   * 範囲は BoardQuery.listEpicsAndFeatures の inTeamScope と同じ(チームのエリアの Epic と、チームのストーリーの Feature の親の Epic)
+   */
+  listEpics(target: ConnectionTarget): Promise<{ kind: 'found'; epics: EpicRef[] } | { kind: 'teamNotFound' }>;
+}
+
+export interface EpicRef {
+  id: number;
+  name: string;
+  state: PortfolioState;
 }
 
 export type SignInStatus =
@@ -60,4 +72,6 @@ export interface ConnectionSeed {
   }[];
   /** チームごとの権限。無いチームは読み書きできる */
   permissions: readonly { teamId: string; read: boolean; write: boolean }[];
+  /** チームごとの Epic(チームの範囲のもの)。配列の順番がバックログの順番。省くと無い */
+  epics?: readonly (EpicRef & { teamId: string })[];
 }

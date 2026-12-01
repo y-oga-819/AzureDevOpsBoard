@@ -35,7 +35,10 @@ export function PlanPane({
   plan: Plan;
   dragging: PlanDragging;
   onSelectSprint: (id: string) => void;
-  onOpenPbi: (id: number) => void;
+  /**
+   * カードのストーリーの詳細を開く。null なら開けない(一覧に無いストーリー。Epic で一覧を絞っても計画のペインは絞らないので、別の Epic のものが出る。計画 epic-select の D7)
+   */
+  onOpenPbi: (id: number) => (() => void) | null;
   /** 落としたあと(どの結果でも)。一覧を読み直す */
   onDropped: () => void;
   /** 落としたとき。ドラッグの様子を戻す */
@@ -125,7 +128,7 @@ export function PlanPane({
           checked={cardChecked[i] ?? 0}
           view={view}
           onToggle={toggle}
-          onOpen={() => onOpenPbi(card.pbi.id)}
+          onOpen={onOpenPbi(card.pbi.id)}
         />
       ))}
       {plan.teamTasks.length > 0 && (
@@ -187,7 +190,7 @@ function CardView({
   checked: number;
   view: (t: PlanTask) => boolean;
   onToggle: (tasks: readonly PlanTask[], planned: boolean) => void;
-  onOpen: () => void;
+  onOpen: (() => void) | null;
 }) {
   const name = `#${card.pbi.id} ${card.pbi.title}`;
   const shown = card.tasks.filter(counted).length;
@@ -196,9 +199,13 @@ function CardView({
     <section className="plan-card" aria-label={name}>
       <div className="plan-card-head">
         <div className="plan-card-title">
-          <button type="button" className="link-button" onClick={onOpen}>
-            {name}
-          </button>
+          {onOpen === null ? (
+            <span>{name}</span>
+          ) : (
+            <button type="button" className="link-button" onClick={onOpen}>
+              {name}
+            </button>
+          )}
           <div className="plan-card-note" data-testid="note">
             {card.decomposeOnly
               ? 'タスクがないため「タスク分解」を自動で作りました'

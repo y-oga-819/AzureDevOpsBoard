@@ -1,6 +1,8 @@
 import type { SettingsStore } from '../../ports/connection.js';
 import { DataSourceError, type DataSource } from '../../ports/data-source.js';
 import { backlogList, teamTaskList, type BacklogRow, type BacklogTeamTask } from '../../domain/backlog/backlog-list.js';
+import { storiesInEpic } from '../../domain/backlog/epic-filter.js';
+import type { EpicChoice } from '../../domain/connection/settings.js';
 import { planningSprint } from '../../domain/sprint/planning-sprint.js';
 import { sprintGoal, sprintPagePath } from '../../domain/wiki/sprint-page.js';
 import {
@@ -23,8 +25,12 @@ export interface PlanView {
   goal: string | null;
 }
 
-/** バックログ画面のリードモデル(ADR-0011)。画面はこれを出すだけにする。teamTasks は一覧の下のチームタスク(計画 task-parking)、plan は右の計画のペイン */
-export type BacklogView = { kind: 'found'; pbis: BacklogRow[]; teamTasks: BacklogTeamTask[]; plan: PlanView } | { kind: 'notConfigured' };
+/**
+ * バックログ画面のリードモデル(ADR-0011)。画面はこれを出すだけにする。teamTasks は一覧の下のチームタスク(計画 task-parking)、plan は右の計画のペイン。
+ * epic は一覧を絞っている Epic(選んでいなければ null。計画 epic-select)
+ */
+export type BacklogView =
+  { kind: 'found'; pbis: BacklogRow[]; teamTasks: BacklogTeamTask[]; plan: PlanView; epic: EpicChoice | null } | { kind: 'notConfigured' };
 
 /**
  * バックログ画面のクエリサービス(計画 backlog-list)。読むだけで、DevOps には書き込まない。
@@ -48,6 +54,18 @@ export function createBacklogService(data: DataSource, settings: SettingsStore, 
     }
   };
 
+  /**
+   * 一覧に出すストーリーを、接続設定で選んだ Epic で絞る(計画 epic-select)。Epic を選んでいなければ Epic と Feature を読まない
+   * (DevOps 版の読み取りが無いときにも、選んでいない人のバックログを読めるように)。
+   * Epic の名前は DevOps の今の名前を出し、見つからなければ設定に保存した名前を出す
+   */
+  const readEpicFilter = async (selected: EpicChoice | undefined) => {
+    if (selected === undefined) return null;
+    const { epics, features } = await data.query.listEpicsAndFeatures();
+    const current = epics.find((e) => e.id === selected.id);
+    return { features, epic: { id: selected.id, name: current?.title ?? selected.name } };
+  };
+
   return {
     /**
      * today は利用者の PC の日付(YYYY-MM-DD)。sprintId は計画のペインで選んだスプリント。
@@ -64,11 +82,17 @@ export function createBacklogService(data: DataSource, settings: SettingsStore, 
           const goal = chosen === null ? '' : await readGoal(load.settings.team.name, chosen.path);
           return { sprints, rootPath, options, chosen, goal };
         });
-        const [backlog, { sprints, rootPath, options, chosen, goal }] = await Promise.all([data.query.listBacklog(), sprintsAndGoal]);
+        const [backlog, filter, { sprints, rootPath, options, chosen, goal }] = await Promise.all([
+          data.query.listBacklog(),
+          readEpicFilter(load.settings.epic),
+          sprintsAndGoal,
+        ]);
+        const shownPbis = filter === null ? backlog.pbis : storiesInEpic(backlog.pbis, filter.features, filter.epic.id);
         const planningSprintPath = chosen?.path ?? null;
         return {
           kind: 'found',
-          pbis: backlogList({ pbis: backlog.pbis, tasks: backlog.tasks, sprints, rootPath, planningSprintPath }),
+          // 一覧だけを Epic で絞る。チームタスクと計画のペインはスプリントのチームの作業なので絞らない(計画 epic-select の Q2)
+          pbis: backlogList({ pbis: shownPbis, tasks: backlog.tasks, sprints, rootPath, planningSprintPath }),
           teamTasks: teamTaskList({ tasks: backlog.teamTasks, sprints, rootPath, planningSprintPath }),
           plan: {
             sprints: options.map(({ sprint, timing }) => ({
@@ -92,6 +116,7 @@ export function createBacklogService(data: DataSource, settings: SettingsStore, 
             previous: chosen === null ? null : previousLeftover(sprints, chosen.path, [...backlog.tasks, ...backlog.teamTasks], today),
             goal,
           },
+          epic: filter?.epic ?? null,
         };
       } catch (err) {
         // 読んでいる途中で接続設定が消された(DevOps 版は要求のたびに接続設定を読む)

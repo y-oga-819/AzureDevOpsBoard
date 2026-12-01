@@ -160,6 +160,60 @@ describe('接続設定の API', () => {
   });
 });
 
+describe('接続設定の Epic の API', () => {
+  const チームAのEpic = connectionSeed({
+    epics: [
+      { teamId: TEAM_A.id, id: 90, name: '申請フォーム', state: 'done' },
+      { teamId: TEAM_A.id, id: 100, name: '案件管理アプリ', state: 'inProgress' },
+      { teamId: TEAM_A.id, id: 140, name: '請求管理アプリ', state: 'new' },
+    ],
+  });
+  const epicsPath = (teamId: string) =>
+    `/api/connection/epics?organizationUrl=${orgUrl}&projectId=${PROJECT.id}&teamId=${encodeURIComponent(teamId)}`;
+
+  it('CONNECTION-API-10 Epic の候補を、終わっていないものだけバックログの順で返す', async () => {
+    // why: 終わった Epic を選んでもバックログにはほとんど何も出ないので、候補を増やさないため(計画 epic-select の Q4)。順は DevOps のバックログの順(優先順)のまま
+    const { get } = appWith({ connection: createMockConnection(チームAのEpic) });
+    expect(await get(epicsPath(TEAM_A.id))).toEqual({
+      status: 200,
+      body: {
+        kind: 'found',
+        epics: [
+          { id: 100, name: '案件管理アプリ' },
+          { id: 140, name: '請求管理アプリ' },
+        ],
+      },
+    });
+  });
+
+  it('CONNECTION-API-11 Epic を選んで保存すると、次に読んだときに選んだ Epic が返る', async () => {
+    // why: 接続設定の画面を開き直したときに、どの Epic で絞っているかを確かめられるようにするため
+    const { get, put } = appWith({ connection: createMockConnection(チームAのEpic) });
+    const epic = { id: 140, name: '請求管理アプリ' };
+    const saved = await put('/api/connection/settings', { ...settingsInput, epic });
+    const read = await get('/api/connection/settings');
+    expect({ saved: saved.status, read: read.body }).toEqual({
+      saved: 200,
+      read: {
+        kind: 'saved',
+        settings: { organizationUrl: 'https://dev.azure.com/my-org', project: PROJECT, team: TEAM_A, pollIntervalSeconds: 60, epic },
+      },
+    });
+  });
+
+  it('CONNECTION-API-12 Epic の候補を問い合わせるとき、チームの ID が GUID の形でなければ、問い合わせずに 400 を返す', async () => {
+    // why: ID は DevOps の URL のパスに入るので、../ などで同じホストの別の API にトークン付きで送らないため(docs/design/security.md)
+    const { get } = appWith({ connection: createMockConnection(チームAのEpic) });
+    expect(await get(epicsPath('../other'))).toEqual({ status: 400, body: { error: 'invalidTeamId' } });
+  });
+
+  it('CONNECTION-API-13 DevOps 版では、Epic の候補は準備中(501)を返す', async () => {
+    // why: DevOps 版の読み取りは別のストーリー(#117)で作るので、それまでは画面が「すべて」だけを出せるよう、準備中と分かる応答にするため
+    const { get } = await appWithDevOps();
+    expect((await get(epicsPath(TEAM_A.id))).status).toBe(501);
+  });
+});
+
 describe('DevOps の失敗を API の応答に変える', () => {
   it.each([
     {

@@ -135,6 +135,10 @@ export function createAdoConnection(options: AdoConnectionOptions = {}): Connect
     },
 
     checkPermissions: async (target) => ({ read: await readCheck(target), write: await writeCheck(target) }),
+    // DevOps 版は #117 で作る。それまでは準備中を返し、画面は Epic の欄に「すべて」だけを出す
+    listEpics: async () => {
+      throw new DataSourceError('notImplemented', 'Epic の候補の読み取りは、DevOps 版ではまだ使えません');
+    },
   };
 }
 

@@ -8,6 +8,13 @@ export interface ConnectionSettings {
   project: { id: string; name: string };
   team: { id: string; name: string };
   pollIntervalSeconds: PollIntervalSeconds;
+  /** バックログを絞る Epic(ADR-0020)。省くと絞らない(すべて)。name は表示のためだけで、絞り込みは id で行う */
+  epic?: EpicChoice;
+}
+
+export interface EpicChoice {
+  id: number;
+  name: string;
 }
 
 export type PollIntervalSeconds = 30 | 60;
@@ -18,9 +25,11 @@ export interface ConnectionSettingsInput {
   project: { id: string; name: string } | null;
   team: { id: string; name: string } | null;
   pollIntervalSeconds: number;
+  /** 省くか null なら選ばない(すべて) */
+  epic?: EpicChoice | null | undefined;
 }
 
-export type SettingsField = 'organization' | 'project' | 'team' | 'pollInterval';
+export type SettingsField = 'organization' | 'project' | 'team' | 'pollInterval' | 'epic';
 
 export type SettingsValidation = { kind: 'valid'; settings: ConnectionSettings } | { kind: 'invalid'; field: SettingsField };
 
@@ -31,16 +40,36 @@ export function validateSettingsInput(input: ConnectionSettingsInput): SettingsV
   return validate({ ...input, organization: organization.organization });
 }
 
-const FILE_VERSION = 1;
+/** 版 2 で Epic を足した。版 1 は Epic を選ばない設定として読む(計画 epic-select の D2) */
+const FILE_VERSION = 2;
+const READABLE_VERSIONS: readonly unknown[] = [1, 2];
 
-function validate(input: { organization: string; project: unknown; team: unknown; pollIntervalSeconds: unknown }): SettingsValidation {
+function validate(input: {
+  organization: string;
+  project: unknown;
+  team: unknown;
+  pollIntervalSeconds: unknown;
+  epic?: unknown;
+}): SettingsValidation {
   if (!isOrganizationName(input.organization)) return { kind: 'invalid', field: 'organization' };
   const project = ref(input.project);
   if (project === null) return { kind: 'invalid', field: 'project' };
   const team = ref(input.team);
   if (team === null) return { kind: 'invalid', field: 'team' };
   if (input.pollIntervalSeconds !== 30 && input.pollIntervalSeconds !== 60) return { kind: 'invalid', field: 'pollInterval' };
-  return { kind: 'valid', settings: { organization: input.organization, project, team, pollIntervalSeconds: input.pollIntervalSeconds } };
+  const settings: ConnectionSettings = { organization: input.organization, project, team, pollIntervalSeconds: input.pollIntervalSeconds };
+  if (input.epic === undefined || input.epic === null) return { kind: 'valid', settings };
+  const epic = epicChoice(input.epic);
+  if (epic === null) return { kind: 'invalid', field: 'epic' };
+  return { kind: 'valid', settings: { ...settings, epic } };
+}
+
+/** Epic。番号は DevOps の問い合わせ(WIQL)の条件に入るので、正の整数だけ。名前は表示のためだけ */
+function epicChoice(value: unknown): EpicChoice | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { id, name } = value as Record<string, unknown>;
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0 || typeof name !== 'string' || name.trim() === '') return null;
+  return { id, name };
 }
 
 /** プロジェクトかチーム。ID は DevOps の URL のパスに入るので GUID の形だけ。名前は表示のためだけ */
@@ -60,14 +89,15 @@ export function parseSettingsFile(text: string): { kind: 'saved'; settings: Conn
     return { kind: 'unreadable' };
   }
   if (typeof data !== 'object' || data === null) return { kind: 'unreadable' };
-  const { version, organization, project, team, pollIntervalSeconds } = data as Record<string, unknown>;
-  if (version !== FILE_VERSION || typeof organization !== 'string') return { kind: 'unreadable' };
-  const result = validate({ organization, project, team, pollIntervalSeconds });
+  const { version, organization, project, team, pollIntervalSeconds, epic } = data as Record<string, unknown>;
+  if (!READABLE_VERSIONS.includes(version) || typeof organization !== 'string') return { kind: 'unreadable' };
+  // 版 1 には Epic が無い。あっても読まない
+  const result = validate({ organization, project, team, pollIntervalSeconds, epic: version === 1 ? undefined : epic });
   return result.kind === 'valid' ? { kind: 'saved', settings: result.settings } : { kind: 'unreadable' };
 }
 
 /** 設定ファイルに書く中身(形式の版を入れる) */
 export function serializeSettings(settings: ConnectionSettings): string {
-  const { organization, project, team, pollIntervalSeconds } = settings;
-  return `${JSON.stringify({ version: FILE_VERSION, organization, project, team, pollIntervalSeconds }, null, 2)}\n`;
+  const { organization, project, team, pollIntervalSeconds, epic } = settings;
+  return `${JSON.stringify({ version: FILE_VERSION, organization, project, team, pollIntervalSeconds, epic: epic ?? null }, null, 2)}\n`;
 }

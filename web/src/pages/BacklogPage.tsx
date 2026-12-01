@@ -175,8 +175,17 @@ export function BacklogPage() {
           </div>
         )}
         <ParkingNoticeBar notice={parking.notice} />
+        {backlog.epic !== null && (
+          <div className="hint" data-testid="epic-filter">
+            {`Epic「${backlog.epic.name}」のストーリーだけを出しています。`}
+            <Link to="/connect">接続設定</Link>
+            で変えられます
+          </div>
+        )}
         {backlog.pbis.length === 0 ? (
-          <div className="notice is-info">未完了のストーリーはありません</div>
+          <div className="notice is-info">
+            {backlog.epic === null ? '未完了のストーリーはありません' : `Epic「${backlog.epic.name}」の未完了のストーリーはありません`}
+          </div>
         ) : (
           <div className="backlog-table">
             <div className="backlog-columns" aria-hidden="true">
@@ -266,7 +275,7 @@ export function BacklogPage() {
               plan={backlog.plan}
               dragging={dragging}
               onSelectSprint={setSprintId}
-              onOpenPbi={select}
+              onOpenPbi={(id) => (backlog.pbis.some((p) => p.id === id) ? () => select(id) : null)}
               onDropped={reload}
               onDragDone={() => {
                 setDraggingPbi(null);

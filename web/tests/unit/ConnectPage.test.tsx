@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { ConnectPage } from '../../src/pages/ConnectPage';
-import { OTHER_PROJECT, PROJECT, TEAM_A, TEAM_B, signedInRoutes, stubApi } from '../support/fake-api';
+import { EPIC_BILLING, EPIC_CASE, OTHER_PROJECT, PROJECT, TEAM_A, TEAM_B, signedInRoutes, stubApi } from '../support/fake-api';
 
 const COMMAND = 'az login --tenant 72f988bf-86f1-41af-91ab-2d7cd011db47 --allow-no-subscriptions';
 const loginSection = () => screen.getByRole('region', { name: '1. Azure CLIのログイン' });
@@ -182,5 +182,84 @@ describe('接続設定の画面で保存する', () => {
     stubApi({ ...signedInRoutes(), 'GET /api/connection/sign-in': { status: 401, body: { error: 'unauthorized' } } });
     render(<ConnectPage />);
     expect(await screen.findByText('アプリが再起動されました。画面を開き直してください')).toBeInTheDocument();
+  });
+});
+
+describe('接続設定の画面で Epic を選ぶ', () => {
+  const 保存した設定 = (epic?: { id: number; name: string }) => ({
+    status: 200,
+    body: {
+      kind: 'saved',
+      settings: {
+        organizationUrl: 'https://dev.azure.com/my-org',
+        project: PROJECT,
+        team: TEAM_A,
+        pollIntervalSeconds: 60,
+        ...(epic === undefined ? {} : { epic }),
+      },
+    },
+  });
+  const Epicの選択肢 = async () => {
+    const select = await screen.findByLabelText('Epic');
+    await within(select).findByRole('option', { name: EPIC_BILLING.name });
+    return within(select)
+      .getAllByRole('option')
+      .map((o) => `${o.textContent}${(o as HTMLOptionElement).selected ? '*' : ''}`);
+  };
+
+  it('CONNECT-SETTINGS-21 チームを選ぶと Epic の候補を出し、選んでいなければ「すべて」になる', async () => {
+    // why: チームは Epic を順に担当するので、選んだチームの Epic から選べるようにし、選ばない(すべて)ことも許すため(ADR-0020)。既定は「すべて」(計画 epic-select の Q3)
+    stubApi(signedInRoutes());
+    render(<ConnectPage />);
+    expect(await Epicの選択肢()).toEqual(['すべて*', '案件管理アプリ', '請求管理アプリ']);
+  });
+
+  it('CONNECT-SETTINGS-22 保存した Epic を選んだ状態で出し、候補に無くても選択肢に残す', async () => {
+    // why: 終わった Epic は候補に出ないが、保存しているなら、利用者が気づかずに絞り込みを外さないよう選んだまま見せるため(計画 epic-select の D5)
+    stubApi({ ...signedInRoutes(), 'GET /api/connection/settings': 保存した設定({ id: 90, name: '申請フォーム' }) });
+    render(<ConnectPage />);
+    expect(await Epicの選択肢()).toEqual(['すべて', '申請フォーム*', '案件管理アプリ', '請求管理アプリ']);
+  });
+
+  it('CONNECT-SETTINGS-23 Epic を選んで保存すると、Epic の番号と名前を送る', async () => {
+    // why: 絞り込みは番号で行い、名前は一覧の上に出すときに DevOps から読めなかったときだけ使うため
+    const 送った: unknown[] = [];
+    stubApi({
+      ...signedInRoutes(),
+      'PUT /api/connection/settings': (_url, init) => {
+        送った.push(JSON.parse(String(init?.body)));
+        return { status: 200, body: 保存した設定(EPIC_BILLING).body };
+      },
+    });
+    render(<ConnectPage />);
+    await Epicの選択肢();
+    fireEvent.change(screen.getByLabelText('Epic'), { target: { value: String(EPIC_BILLING.id) } });
+    fireEvent.click(screen.getByRole('button', { name: '保存してスプリント画面へ' }));
+    await screen.findByText('保存しました');
+    expect(送った).toEqual([
+      { organizationUrl: 'https://dev.azure.com/my-org', project: PROJECT, team: TEAM_A, pollIntervalSeconds: 60, epic: EPIC_BILLING },
+    ]);
+  });
+
+  it('CONNECT-SETTINGS-24 プロジェクトかチームを変えると、Epic は「すべて」に戻る', async () => {
+    // why: Epic はチームごとに違うので、前のチームの Epic を選んだまま保存すると、別のチームのバックログを存在しない Epic で絞ってしまうため
+    stubApi({ ...signedInRoutes(), 'GET /api/connection/settings': 保存した設定(EPIC_CASE) });
+    render(<ConnectPage />);
+    expect(await Epicの選択肢()).toContain('案件管理アプリ*');
+    fireEvent.change(screen.getByLabelText('チーム'), { target: { value: TEAM_B.id } });
+    expect(await Epicの選択肢()).toEqual(['すべて*', '案件管理アプリ', '請求管理アプリ']);
+  });
+
+  it('CONNECT-SETTINGS-25 Epic の候補を読めなければ、「すべて」だけを出して理由を添える', async () => {
+    // why: Epic は選ばなくても動くので、候補を読めない(DevOps 版は準備中、#117)ときもほかの設定は保存できるようにし、なぜ選べないかを分かるようにするため(計画 epic-select の D6)
+    stubApi({ ...signedInRoutes(), 'GET /api/connection/epics': { status: 501, body: { error: 'notImplemented' } } });
+    render(<ConnectPage />);
+    expect(await screen.findByText('この接続ではまだ Epic を選べません。すべてのストーリーを出します')).toBeInTheDocument();
+    const select = screen.getByLabelText('Epic');
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['すべて']);
   });
 });
