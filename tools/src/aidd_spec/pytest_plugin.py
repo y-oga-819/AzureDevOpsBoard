@@ -36,6 +36,15 @@ def _unescape(param_id: str) -> str:
         return param_id
 
 
+def _lines(function: object) -> list[list[int]]:
+    """デコレータを含むテスト関数の行の範囲(1 始まり、終わりを含む)。PR 本文の照合が使う。"""
+    try:
+        source, start = inspect.getsourcelines(function)  # type: ignore[arg-type]
+    except (OSError, TypeError):
+        return []
+    return [[start, start + len(source) - 1]]
+
+
 def _collect(item: pytest.Item, rootdir: Path) -> dict[str, Any]:
     function = getattr(item, "function", None)
     callspec = getattr(item, "callspec", None)
@@ -50,6 +59,7 @@ def _collect(item: pytest.Item, rootdir: Path) -> dict[str, Any]:
             if callspec is not None
             else {}
         ),
+        "lines": _lines(function) if function is not None else [],
     }
 
 

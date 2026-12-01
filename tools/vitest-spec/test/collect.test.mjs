@@ -29,6 +29,18 @@ test('describe の外のテストは、ファイル名を function にする', (
   assert.equal(byName['ID も describe も無いテスト'].function, 'sample.test.ts');
 });
 
+test('it と test は、呼び出し全体の行の範囲を lines に持つ', () => {
+  // why: PR 本文の照合(pr-body)が、差分の行をテストに重ねるのに使う
+  assert.deepEqual(byName['PBI-STATE-9 取り下げたPBIはタスクの状態に関係なく取り下げ'].lines, [[13, 16]]);
+  assert.deepEqual(byName['ID も describe も無いテスト'].lines, [[25, 27]]);
+});
+
+test('it.each の各行は、その行の範囲と、名前と本体の範囲を持つ', () => {
+  // why: 表の 1 行だけを変えたときは、その行のテストだけを挙げるため
+  assert.deepEqual(byName['PBI-STATE-1 実タスクが0件なら新規'].lines, [[5, 5], [7, 11]]);
+  assert.deepEqual(byName['PBI-STATE-2 タスク分解が未完了なら新規'].lines, [[6, 6], [7, 11]]);
+});
+
 test('全部で 5 件を集める', () => {
   assert.equal(items.length, 5);
 });

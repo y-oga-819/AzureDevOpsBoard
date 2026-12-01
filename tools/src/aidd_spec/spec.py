@@ -30,6 +30,8 @@ class SpecItem:
     layer: str
     why: str
     params: dict[str, str] = field(default_factory=dict)
+    # テストの行の範囲((始め, 終わり)、1 始まり、終わりを含む)。PR 本文の照合(pr_body)が使う
+    lines: tuple[tuple[int, int], ...] = ()
 
 
 def _readable(function: str) -> str:
@@ -88,6 +90,7 @@ def to_item(component: str, raw: dict[str, Any]) -> SpecItem:
         layer=_layer(raw["path"]),
         why=why,
         params=dict(raw.get("params", {})),
+        lines=tuple((int(a), int(b)) for a, b in raw.get("lines", [])),
     )
 
 

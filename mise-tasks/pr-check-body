@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+#MISE description="PR の本文に、この作業ブランチで足した・変えた・消したテストの ID が全部出ているかを照合する(テストは実行しない)"
+#MISE dir="{{config_root}}"
+#USAGE arg "<body>" help="PR の本文のファイル(docs/pull_request_template.md の形)"
+# 本文の「テストで保証している振る舞い」は計画から写して書く。写し漏れを止める(ID だけを照合し、テスト名は言い換えてよい)。
+# mise run pr(ドラフトでないとき)と CI(.github/workflows/pr-body.yml)が流す。
+set -euo pipefail
+source scripts/lib/vcs.sh
+source scripts/lib/spec.sh
+
+body="$(realpath "${usage_body}")"
+
+# ハーネスを取り込んだ直後など、テストを持つコンポーネントがまだ無いときは、照合するものが無いので通す
+if [[ -z "$(spec_collect_tasks)" ]]; then
+  echo "spec-collect タスクを持つコンポーネントが無いので、PR の本文の照合を飛ばす"
+  exit 0
+fi
+
+base="$(vcs_base_branch)"
+# plan:verify-changed と同じく、リモートのベースブランチがあればそれと比べる
+base_ref="origin/$base"
+git rev-parse --verify --quiet "$base_ref" >/dev/null || base_ref="$base"
+merge_base="$(git merge-base "$base_ref" HEAD)"
+
+work="$(mktemp -d)"
+collected=""
+trap 'rm -rf "$work" ${collected:+"$collected"}' EXIT
+# 前後の行は既定の 3 行のまま取る(-U0 は足した行の位置をずらすことがある)。改名は消したと足したに分ける
+git -c core.quotepath=off diff --no-color --no-ext-diff --no-renames "$merge_base" HEAD >"$work/branch.diff"
+collected="$(spec_collect_all)"
+
+mise run --quiet //tools:cli -- pr-body "$body" "$work/branch.diff" "$collected"/*.json

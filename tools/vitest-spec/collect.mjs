@@ -11,6 +11,8 @@
 //   param_id = テスト名(it.each なら各行の id の値)
 //   params   = it.each の各行の id 以外の列
 //   doc      = テストの本体の先頭の // why: の中身
+//   lines    = テストの行の範囲 [[始め, 終わり], ...](1 始まり、終わりを含む)。PR 本文の照合(pr-body)が使う。
+//              it / test は呼び出し全体。it.each の各行は、その行と、名前と本体の 2 つ
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, sep } from 'node:path';
 import ts from 'typescript';
@@ -83,6 +85,11 @@ function formatName(template, row) {
   return template.replace(/\$([A-Za-z_぀-ヿ一-鿿][\w぀-ヿ一-鿿]*)/g, (m, key) => (key in row ? String(row[key]) : m));
 }
 
+/** ノードの行の範囲(1 始まり、終わりを含む) */
+function lineRange(source, start, end) {
+  return [source.getLineAndCharacterOfPosition(start).line + 1, source.getLineAndCharacterOfPosition(end).line + 1];
+}
+
 export function collectFile(path, rootDir) {
   const text = readFileSync(path, 'utf8');
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
@@ -101,17 +108,19 @@ export function collectFile(path, rootDir) {
           const template = node.arguments[0] ? literalText(node.arguments[0]) : null;
           const doc = whyOf(node.arguments[1], source);
           const fn = suites.join(' > ') || basename(path);
+          const bodyRange = lineRange(source, node.arguments[0]?.getStart(source) ?? node.getStart(source), node.end);
           if (table && ts.isArrayLiteralExpression(table) && template !== null) {
             for (const el of table.elements) {
               const row = rowOf(el, source);
               if (!row) continue;
               const name = formatName(template, row);
               const { id: _id, ...params } = row;
-              items.push({ nodeid: `${rel}::${fn}::${name}`, path: rel, function: fn, doc, param_id: name, params });
+              const lines = [lineRange(source, el.getStart(source), el.end), bodyRange];
+              items.push({ nodeid: `${rel}::${fn}::${name}`, path: rel, function: fn, doc, param_id: name, params, lines });
             }
           } else {
             // 表をリテラルで書いていないテストは、名前が読めない。ID なしとして出し、test:ids で気づけるようにする
-            items.push({ nodeid: `${rel}::${fn}::${node.getStart(source)}`, path: rel, function: fn, doc, param_id: template ?? '(読めないテスト名)', params: {} });
+            items.push({ nodeid: `${rel}::${fn}::${node.getStart(source)}`, path: rel, function: fn, doc, param_id: template ?? '(読めないテスト名)', params: {}, lines: [lineRange(source, node.getStart(source), node.end)] });
           }
           return;
         }
@@ -128,7 +137,8 @@ export function collectFile(path, rootDir) {
         if (TEST_FUNCS.has(info.name)) {
           const fn = suites.join(' > ') || basename(path);
           const title = name ?? '(読めないテスト名)';
-          items.push({ nodeid: `${rel}::${fn}::${title}`, path: rel, function: fn, doc: whyOf(node.arguments[1], source), param_id: title, params: {} });
+          const lines = [lineRange(source, node.getStart(source), node.end)];
+          items.push({ nodeid: `${rel}::${fn}::${title}`, path: rel, function: fn, doc: whyOf(node.arguments[1], source), param_id: title, params: {}, lines });
           return;
         }
       }
