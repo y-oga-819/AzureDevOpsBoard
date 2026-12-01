@@ -79,3 +79,20 @@ def test_収集結果から層とファイルとテストごとの仕様一覧�
         "|---|---|---|---|---|\n"
         "| SHIPPING-1 | 本州等は閾値以上なら無料 | 本州等 | 5000 | 0 |\n"
     )
+
+
+def test_pytestの収集結果は_デコレータを含むテスト関数の行の範囲を持つ(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DOCS-SPEC-10
+
+    PR 本文の照合(pr-body)が、差分の行をテストに重ねるのに使う。
+    パラメータの行を変えても関数のテストとして挙がるよう、デコレータから数える。
+    """
+    pytester.makepyfile(**{"tests/unit/test_shipping": SAMPLE_TEST})
+    out = pytester.path / "collected.json"
+    monkeypatch.setenv("AIDD_SPEC_OUT", str(out))
+    pytester.runpytest("--collect-only", "-q", "-p", "aidd_spec.pytest_plugin")
+
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert [i["lines"] for i in payload["items"]] == [[[7, 14]], [[16, 17]]]
