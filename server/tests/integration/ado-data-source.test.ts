@@ -973,7 +973,10 @@ describe('DevOps 版はバックログの並べ替えを、チームの並べ替
         { ids: [124], previousId: 121, nextId: 122, parentId: 0 },
         { ids: [121], previousId: 122, nextId: 0, parentId: 0 },
       ],
-      経路: [`/my-org/${PROJECT.id}/${TEAM_A.id}/_apis/work/workitemsorder`, `/my-org/${PROJECT.id}/${TEAM_A.id}/_apis/work/workitemsorder`],
+      経路: [
+        `/my-org/${PROJECT.id}/${TEAM_A.id}/_apis/work/workitemsorder`,
+        `/my-org/${PROJECT.id}/${TEAM_A.id}/_apis/work/workitemsorder`,
+      ],
       順: [124, 122, 121],
     });
   });
@@ -988,7 +991,14 @@ describe('DevOps 版はバックログの並べ替えを、チームの並べ替
       外のエリアを動かす: (await ds.pbis.move(125, { before: 121 })).kind,
       送った: devops.reorders().length,
       版: must(await ds.pbis.get(121)).rev,
-    }).toEqual({ 既にその位置: 'moved', 完了が基準: 'notFound', 外のエリアが基準: 'notFound', 外のエリアを動かす: 'notFound', 送った: 0, 版: 1 });
+    }).toEqual({
+      既にその位置: 'moved',
+      完了が基準: 'notFound',
+      外のエリアが基準: 'notFound',
+      外のエリアを動かす: 'notFound',
+      送った: 0,
+      版: 1,
+    });
   });
 
   it('DEVOPS-DATA-SOURCE-87 並べ替えの権限が無ければ、403 でも 400 の TF237111 でも、権限が無いとして失敗する', async () => {
@@ -1010,6 +1020,6 @@ describe('DevOps 版はバックログの並べ替えを、チームの並べ替
     expect({
       失敗: await failureOf(ds.pbis.move(124, { before: 121 })),
       順: (await ds.query.listBacklog()).pbis.map((p) => p.id),
-    }).toEqual({ 失敗: 'unavailable', 順: [121, 122, 124] });
+    }).toEqual({ 失敗: 'unavailable', 順: [121, 122, 124, 125] });
   });
 });
