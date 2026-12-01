@@ -21,7 +21,7 @@ const カード = (lane: HTMLElement) =>
 const 列 = (lane: HTMLElement, name: '未着手' | '進行中' | '完了') => カード(within(lane).getByRole('list', { name }));
 const 失敗 = (status: number, body: unknown): ApiResponse => ({ status, body });
 
-describe('スプリント画面の見出し', () => {
+describe('スプリント画面の見出しとゴール', () => {
   it('SPRINT-SCREEN-1 起動するとスプリント画面が出て、スプリント名、期間、営業日の経過を出す', async () => {
     // why: デイリースクラムで開いたときに、今のスプリントと、何日目かがすぐ分かるようにするため
     開く();
@@ -30,11 +30,18 @@ describe('スプリント画面の見出し', () => {
     expect(screen.getByRole('link', { name: 'スプリント' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('SPRINT-SCREEN-2 スプリントゴールの欄は出さない', async () => {
-    // why: ゴールを置く Wiki のスプリントページが権限の都合で使えないと分かったので、置き場所の別案を考えるまで、書けない欄を見せないため(2026-12-01 Yuki)
+  it('SPRINT-SCREEN-2 スプリントゴールを出す', async () => {
+    // why: 会議の初めに、スプリントで目指すことを全員で確かめるため
     開く();
-    await 見出し();
-    expect(screen.queryByRole('region', { name: 'スプリントゴール' })).toBeNull();
+    const goal = await screen.findByRole('region', { name: 'スプリントゴール' });
+    expect(within(goal).getByText('ログインから案件一覧の表示までを、顧客デモで動かして見せられる状態にする')).toBeInTheDocument();
+  });
+
+  it('SPRINT-SCREEN-3 ゴールが無ければ、まだ書かれていないと出す', async () => {
+    // why: Wiki のページが無いのか、読み込めていないのかを取り違えないため(計画の D16)
+    開く('/', { status: 200, body: sprintBoard({ goal: null }) });
+    const goal = await screen.findByRole('region', { name: 'スプリントゴール' });
+    expect(within(goal).getByText('ゴールはまだ書かれていません')).toBeInTheDocument();
   });
 });
 

@@ -93,7 +93,8 @@ export interface Plan {
   previous: {
     name: string;
     openCount: number;
-  } | null;
+  } | null; /** 選んだスプリントのゴール(Wiki のスプリントページ)。無ければ ''。Wiki を読めなかったら null(計画 sprint-goal) */
+  goal: string | null;
 }
 
 /** epic は一覧を絞っている Epic(選んでいなければ null。計画 epic-select) */

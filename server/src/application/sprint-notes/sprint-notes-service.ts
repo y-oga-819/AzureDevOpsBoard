@@ -82,10 +82,10 @@ async function writeNotes<T>(data: DataSource, sprint: SprintDto, step: Step<T>)
   return attempt(true);
 }
 
-/** メモを読めない実装(DevOps 版は準備中)なら null(計画 sprint-notes の D6) */
-async function readable<T>(read: Promise<T>): Promise<T | null> {
+/** 読めた値を包んで返す。メモを読めない実装(DevOps 版は準備中)なら null(計画 sprint-notes の D6)。読めた値が null(メモが無い)と区別するため包む */
+async function readable<T>(read: Promise<T>): Promise<{ value: T } | null> {
   try {
-    return await read;
+    return { value: await read };
   } catch (err) {
     if (err instanceof DataSourceError && err.kind === 'notImplemented') return null;
     throw err;
@@ -105,7 +105,7 @@ export async function readSprintNotes(
     Promise.all([data.query.findSprintNotes(sprint.path), previous === undefined ? null : data.query.findSprintNotes(previous.path)]),
   );
   if (both === null) return null;
-  const [own, before] = both;
+  const [own, before] = both.value;
   return {
     ...sprintNotes(
       own?.description ?? null,
@@ -120,7 +120,7 @@ export async function readSprintNotes(
 /** 計画のペインのゴール。無ければ ''。メモを読めない実装なら null(計画 sprint-notes の D6) */
 export async function readSprintGoal(data: DataSource, sprint: SprintDto): Promise<string | null> {
   const notes = await readable(data.query.findSprintNotes(sprint.path));
-  return notes === null ? null : goalOf(notes?.description ?? '');
+  return notes === null ? null : goalOf(notes.value?.description ?? '');
 }
 
 /**

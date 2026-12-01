@@ -7,6 +7,7 @@ import { failureMessage } from './load-failure';
 import type { PlanEntryState } from './plan-entry';
 import { AddTask } from './AddTask';
 import { DevOpsLink } from './DevOpsLink';
+import { SprintNotes } from './SprintNotes';
 import { TaskDetail } from './TaskDetail';
 import { TASK_DETAIL_QUERY, useTaskEdits } from './task-edits';
 import {
@@ -332,7 +333,7 @@ function SprintBoardView({
   onViewChange: (view: View) => void;
   nav: ReactNode;
 }) {
-  const { sprint, progress } = board;
+  const { sprint, goal, progress } = board;
   const { elapsed, total } = sprint.businessDays;
   return (
     <div className="sprint">
@@ -346,7 +347,11 @@ function SprintBoardView({
         {nav}
       </div>
 
-      {/* スプリントゴールは Wiki の権限の都合で出さない(2026-12-01 Yuki。置き場所の別案を考えるまで) */}
+      <section className="card" aria-label="スプリントゴール">
+        <div className="label">スプリントゴール</div>
+        {goal === null ? <div className="goal is-empty">ゴールはまだ書かれていません</div> : <div className="goal">{goal}</div>}
+      </section>
+
       <section className="card" aria-labelledby="progress-title">
         <div className="progress-head">
           <h2 id="progress-title">進捗</h2>
@@ -366,7 +371,11 @@ function SprintBoardView({
         <div className="hint">濃い色＝完了、薄い色＝残り。計画外＝ストーリーに紐づかないチームタスク。</div>
       </section>
 
-      <Backlog board={board} view={view} onViewChange={onViewChange} />
+      {/* スプリントバックログの右に朝会アジェンダ・NextAction・議事録。幅が狭ければ下へ回る(画面イメージ。計画 sprint-notes) */}
+      <div className="sprint-columns">
+        <Backlog board={board} view={view} onViewChange={onViewChange} />
+        <SprintNotes sprintId={sprint.id} notes={board.notes} />
+      </div>
     </div>
   );
 }
@@ -458,7 +467,7 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
   };
 
   return (
-    <section className="card" aria-labelledby="backlog-title">
+    <section className="card sprint-backlog" aria-labelledby="backlog-title">
       <div className="backlog-head">
         <h2 id="backlog-title">スプリントバックログ</h2>
         <div className="toggle" role="group" aria-label="表示の切り替え">

@@ -57,6 +57,11 @@ export interface TextEditsOptions<F extends string, K extends string | number = 
    * そろえた値が元にした値と同じなら、送らず、閉じるときの確認にも数えない
    */
   normalize?: (value: string) => string;
+  /**
+   * 手を止めてから、離れなくても送るまでの時間(ゴールと議事録の 3 秒。ADR-0005)。無ければ、離れたときだけ送る。
+   * 数えはここに持つ(画面の部品が消えても、書きかけを送れるように)
+   */
+  idleMs?: number;
 }
 
 /** 12:06。保存できた時刻を PC の時刻の時:分で出す(計画 task-assignee の D8) */
@@ -70,6 +75,7 @@ export class TextEdits<F extends string, K extends string | number = number> {
   private items = new Map<K, TextEditState<F>>();
   private queues = new Map<K, Promise<void>>();
   private listeners = new Set<() => void>();
+  private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private version = 0;
   private readonly empty: TextEditState<F> = { drafts: {}, conflicts: {}, error: null, pending: 0, savedAt: null };
 
@@ -141,10 +147,34 @@ export class TextEdits<F extends string, K extends string | number = number> {
   /** 入力した。読んだ値(serverValue)は、書き始めたときだけ元にした値になる */
   edit(id: K, field: F, serverValue: string, value: string) {
     this.update(id, (s) => ({ ...s, drafts: { ...s.drafts, [field]: { base: s.drafts[field]?.base ?? serverValue, value } } }));
+    const idleMs = this.options.idleMs;
+    if (idleMs === undefined) return;
+    // 手を止めたら、離れなくても送る
+    this.stopTimer(id, field);
+    this.timers.set(
+      this.timerKey(id, field),
+      setTimeout(() => {
+        this.timers.delete(this.timerKey(id, field));
+        this.saveNow(id, field);
+      }, idleMs),
+    );
+  }
+
+  private timerKey(id: K, field: F) {
+    return `${String(id)}\u0000${field}`;
+  }
+
+  private stopTimer(id: K, field: F) {
+    const key = this.timerKey(id, field);
+    const timer = this.timers.get(key);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    this.timers.delete(key);
   }
 
   /** 入力欄から離れた。元にした値と違えば、その作業項目の保存の列に入れる(D2)。パネルがある間は何もしない */
   leave(id: K, field: F) {
+    this.stopTimer(id, field);
     const draft = this.of(id).drafts[field];
     if (draft === undefined || this.of(id).conflicts[field] !== undefined) return;
     if (this.normalize(draft.value) === draft.base) {
