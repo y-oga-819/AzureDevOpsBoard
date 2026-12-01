@@ -1,5 +1,6 @@
 import { badgeLabel } from '../backlog/backlog-list.js';
-import type { EpicDto, FeatureDto, PbiDto, SprintDto } from '../../ports/types.js';
+import { pbiIteration, pbiState } from '../work-item/pbi-rollup.js';
+import type { EpicDto, FeatureDto, PbiDto, SprintDto, TaskDto } from '../../ports/types.js';
 
 /**
  * 線表(計画 feature-timeline)。選んだアプリ(Epic)の Feature を、Feature どうしの依存(Predecessor)から列に並べ、
@@ -87,6 +88,33 @@ export function chooseApp(
   return { options, selected: selected?.id ?? null };
 }
 
+/**
+ * バックログにある Story の状態とスプリントを、バックログ画面と同じく子タスクから計算した値にする(計画 devops-timeline-read の D2)。
+ * バックログに無い Story(完了、チームのエリアの外)は子タスクを読んでいないので、Story 自身の値のまま
+ */
+export function storiesAsInBacklog(
+  stories: readonly PbiDto[],
+  backlog: { pbis: readonly PbiDto[]; tasks: readonly TaskDto[] },
+  sprints: readonly SprintDto[],
+): PbiDto[] {
+  const inBacklog = new Set(backlog.pbis.map((p) => p.id));
+  const byParent = new Map<number, TaskDto[]>();
+  for (const task of backlog.tasks) {
+    if (task.parentId === null) continue;
+    byParent.set(task.parentId, [...(byParent.get(task.parentId) ?? []), task]);
+  }
+  return stories.map((story) => {
+    if (!inBacklog.has(story.id)) return story;
+    const tasks = byParent.get(story.id) ?? [];
+    // どのスプリントにも入っていなければ、空のパス(どのスプリントのバッジも付かない)にする
+    return {
+      ...story,
+      state: pbiState({ current: story.state, tasks, sprints }),
+      iterationPath: pbiIteration({ tasks, sprints, rootPath: '' }),
+    };
+  });
+}
+
 /** Story のバッジ。チームのスプリントに入っていなければ null */
 const storyOf = (pbi: PbiDto, sprints: readonly SprintDto[]): TimelineStory => {
   const sprint = sprints.find((s) => s.path === pbi.iterationPath);
@@ -98,12 +126,20 @@ const storyOf = (pbi: PbiDto, sprints: readonly SprintDto[]): TimelineStory => {
   };
 };
 
-/** Feature の無い Story: 未完了の Story のうち、親が無いか、親の番号が Feature の一覧に無いもの(計画の D8) */
-export function looseStories(backlog: readonly PbiDto[], features: readonly FeatureDto[], sprints: readonly SprintDto[]): TimelineStory[] {
+/**
+ * Feature の無い Story: 未完了の Story のうち、親が無いか、親の番号が Feature の一覧に無いもの(計画 feature-timeline の D8)。
+ * 未完了かは Story 自身の状態で見て、出す状態とスプリントは子タスクから計算する。子タスクが全部完了なら、バックログ画面と同じく完了として残す(計画 devops-timeline-read の D2)
+ */
+export function looseStories(
+  backlog: { pbis: readonly PbiDto[]; tasks: readonly TaskDto[] },
+  features: readonly FeatureDto[],
+  sprints: readonly SprintDto[],
+): TimelineStory[] {
   const featureIds = new Set(features.map((f) => f.id));
-  return backlog
-    .filter((p) => p.state !== 'done' && p.state !== 'removed' && (p.featureId === null || !featureIds.has(p.featureId)))
-    .map((p) => storyOf(p, sprints));
+  const loose = backlog.pbis.filter(
+    (p) => p.state !== 'done' && p.state !== 'removed' && (p.featureId === null || !featureIds.has(p.featureId)),
+  );
+  return storiesAsInBacklog(loose, backlog, sprints).map((p) => storyOf(p, sprints));
 }
 
 /** 互いにたどり着ける集まり(強連結成分。Tarjan の方法)。edges は番号 → 先の番号 */
