@@ -80,14 +80,20 @@ const 完了条件 =
   '・ログイン後、自分が見られる案件だけが一覧に出る\n・50件を超えるときはページで切り替えられる\n・一覧はバックログの優先順に並ぶ';
 
 describe('PBI を作る API', () => {
-  it('PBI-EDIT-API-1 PBI を作ると、整えたタイトルで新規の状態でバックログの最後に入り、番号を返す', async () => {
+  it('PBI-EDIT-API-1 PBI を作ると、整えたタイトルで新規の状態でバックログの最後に入り、番号を返す(Feature を省くと Feature なし)', async () => {
     // why: リファインメントで出た新しい PBI を、DevOps に切り替えずに足すため。並べ替えは後で行うので、まずは最後に入れる(計画 pbi-detail の Q3)
     const data = mockData();
     const res = await 呼ぶ(data, 'POST', '', { title: '  CSV を\n書き出す ' });
     const id = (res.body as { pbi: { id: number } }).pbi.id;
-    expect({ res, 作った: await PBI(data, id), 一覧の最後: (await 一覧の番号(data)).at(-1) }).toEqual({
+    expect({
+      res,
+      作った: await PBI(data, id),
+      Feature: must(await data.pbis.get(id)).featureId,
+      一覧の最後: (await 一覧の番号(data)).at(-1),
+    }).toEqual({
       res: { status: 200, body: { kind: 'created', pbi: { id } } },
       作った: { rev: 1, title: 'CSV を 書き出す', state: 'new', iterationPath: ルート, description: '', acceptanceCriteria: '' },
+      Feature: null,
       一覧の最後: id,
     });
   });
@@ -104,6 +110,74 @@ describe('PBI を作る API', () => {
       ],
       一覧: before,
     });
+  });
+
+  it('PBI-EDIT-API-14 Feature を選んで作ると、その Feature の下に作る', async () => {
+    // why: リファインメントで足すストーリーを、その場で選んだ Feature(Epic)に属させ、DevOps の画面で親を付け直さなくて済むようにするため(ADR-0020、計画 story-feature-on-create)
+    const data = mockData();
+    const res = await 呼ぶ(data, 'POST', '', { title: 'CSV を書き出す', featureId: 111 });
+    const id = (res.body as { pbi: { id: number } }).pbi.id;
+    expect({ res, Feature: must(await data.pbis.get(id)).featureId }).toEqual({
+      res: { status: 200, body: { kind: 'created', pbi: { id } } },
+      Feature: 111,
+    });
+  });
+
+  it('PBI-EDIT-API-15 候補に無い Feature(終わった、接続設定の Epic と別の Epic)を選ぶと、作らずに Feature が見つからないを返す', async () => {
+    // why: 画面の候補は開いたときに読んだものなので、その後に終わった Feature の下や、絞った一覧から見えない所にストーリーを作らないため(計画 story-feature-on-create の Q4、D2)
+    const data = mockData();
+    const before = await 一覧の番号(data);
+    const results = [
+      // #109 は終わった Feature
+      await 呼ぶ(data, 'POST', '', { title: '題名', featureId: 109 }),
+      // #111 は案件管理アプリ(#100)の Feature。接続設定では申請フォーム(#90)を選んでいる
+      await 呼ぶ(data, 'POST', '', { title: '題名', featureId: 111 }, { ...チームAの設定, epic: { id: 90, name: '申請フォーム' } }),
+    ];
+    expect({ results, 一覧: await 一覧の番号(data) }).toEqual({
+      results: [
+        { status: 200, body: { kind: 'featureNotFound' } },
+        { status: 200, body: { kind: 'featureNotFound' } },
+      ],
+      一覧: before,
+    });
+  });
+
+  it('PBI-EDIT-API-16 Feature の候補は接続設定の Epic で絞って返し、接続設定が無ければ notConfigured を返す', async () => {
+    // why: 作る欄で選べる Feature を、作ったストーリーが一覧に出る範囲にそろえるため(計画 story-feature-on-create の D1、D2)
+    const 候補 = async (settings: ConnectionSettings | null) => {
+      const res = await アプリ(mockData(), settings).request('/api/pbis/feature-choices', { headers });
+      return { status: res.status, body: (await res.json()) as unknown };
+    };
+    const 案件管理アプリ = {
+      epic: { id: 100, name: '案件管理アプリ' },
+      features: [
+        { id: 110, name: 'ログイン' },
+        { id: 114, name: '案件データの取り込み' },
+        { id: 111, name: '案件一覧' },
+        { id: 113, name: '監査' },
+        { id: 112, name: '案件詳細' },
+        { id: 108, name: '通知' },
+      ],
+    };
+    expect({
+      すべて: await 候補(チームAの設定),
+      申請フォーム: await 候補({ ...チームAの設定, epic: { id: 90, name: '申請フォーム' } }),
+      接続設定なし: await 候補(null),
+    }).toEqual({
+      すべて: { status: 200, body: { kind: 'found', groups: [案件管理アプリ] } },
+      申請フォーム: { status: 200, body: { kind: 'found', groups: [] } },
+      接続設定なし: { status: 200, body: { kind: 'notConfigured' } },
+    });
+  });
+
+  it('PBI-EDIT-API-17 Feature の番号が正の整数でも null でもなければ、作らずに 400 を返す', async () => {
+    // why: 形の合わない値を受け付けず、ほかの API の番号と同じく正の整数だけをデータソースに渡すため
+    const data = mockData();
+    const before = await 一覧の番号(data);
+    const results = await Promise.all(
+      ['111', 0, -1, 1.5].map(async (featureId) => (await 呼ぶ(data, 'POST', '', { title: '題名', featureId })).status),
+    );
+    expect({ results, 一覧: await 一覧の番号(data) }).toEqual({ results: [400, 400, 400, 400], 一覧: before });
   });
 });
 
