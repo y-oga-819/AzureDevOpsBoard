@@ -256,7 +256,7 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
               </dd>
             </div>
             <div className="field">
-              <dt>親PBI</dt>
+              <dt>親ストーリー</dt>
               <dd className="value">
                 {found.parent === null
                   ? 'なし(チームタスク)'

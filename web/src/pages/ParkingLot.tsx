@@ -135,7 +135,7 @@ export function ParkingLot({ tasks, parking, onChanged }: { tasks: TeamTask[]; p
       <div className="parking-head">
         <h2 id="parking-title">チームタスク</h2>
         <span className="parking-sub">
-          PBIにしないチームのタスク。右の計画へドラッグでスプリントに入り、PBIへドラッグでそのPBIのタスクになります
+          ストーリーにしないチームのタスク。右の計画へドラッグでスプリントに入り、ストーリーへドラッグでそのストーリーのタスクになります
         </span>
       </div>
       {tasks.length === 0 ? (

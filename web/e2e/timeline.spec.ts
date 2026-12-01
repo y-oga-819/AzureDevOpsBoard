@@ -10,8 +10,8 @@ test.describe('線表を開く', () => {
     const login = page.getByRole('group', { name: '#110 ログイン' });
     await expect(login.getByText('ボトルネック')).toBeVisible();
     await expect(login.getByTestId('after-count')).toHaveText('後に 4 件');
-    await page.getByRole('group', { name: '#111 案件一覧' }).getByRole('button', { name: '▶ Story 3 件' }).click();
-    await expect(page.getByRole('list', { name: '#111 の Story' }).getByRole('listitem')).toHaveCount(3);
+    await page.getByRole('group', { name: '#111 案件一覧' }).getByRole('button', { name: '▶ ストーリー 3 件' }).click();
+    await expect(page.getByRole('list', { name: '#111 のストーリー' }).getByRole('listitem')).toHaveCount(3);
     await page.getByRole('group', { name: '#111 案件一覧' }).getByRole('button', { name: '#111 案件一覧' }).click();
     await expect(page.getByRole('group', { name: '#113 監査' })).toHaveClass(/is-dim/);
     await expect(login).not.toHaveClass(/is-dim/);

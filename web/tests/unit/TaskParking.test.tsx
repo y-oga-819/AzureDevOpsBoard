@@ -25,7 +25,7 @@ const 開く = async ({ attach = 付けた, remove = 取り下げた, team }: { 
 };
 const チームタスク = () => screen.getByRole('region', { name: 'チームタスク' });
 const チームタスクの行 = (name: string) => within(チームタスク()).getByRole('listitem', { name });
-const PBIの行 = (name: string) => within(screen.getByRole('list', { name: 'PBI の一覧' })).getByRole('listitem', { name });
+const PBIの行 = (name: string) => within(screen.getByRole('list', { name: 'ストーリーの一覧' })).getByRole('listitem', { name });
 const 呼んだ = (path: string) =>
   vi
     .mocked(fetch)
@@ -43,10 +43,10 @@ describe('チームタスクを出す', () => {
   it('PARKING-SCREEN-1 PBI の一覧の下に、チームタスクの見出し、説明、タスクの行と入っているスプリントと × と追加欄を出す', async () => {
     // why: PBI にしないチームの作業を、バックログ画面の中で見て、足して、片付けられるようにするため(画面イメージのバックログ画面)。スプリントに入っているものも出し、どのスプリントかを見せる(プロダクトバックログに無い作業がスプリントにあることが分かるように。2026-11-29 Yuki)
     await 開く();
-    const 一覧の後 = screen.getByRole('list', { name: 'PBI の一覧' }).compareDocumentPosition(チームタスク());
+    const 一覧の後 = screen.getByRole('list', { name: 'ストーリーの一覧' }).compareDocumentPosition(チームタスク());
     expect({
       一覧の後: (一覧の後 & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
-      説明: within(チームタスク()).getByText(/^PBIにしないチームの/).textContent,
+      説明: within(チームタスク()).getByText(/^ストーリーにしないチームの/).textContent,
       行: within(チームタスク())
         .getAllByRole('listitem')
         .map((li) => li.getAttribute('aria-label')),
@@ -59,7 +59,7 @@ describe('チームタスクを出す', () => {
       追加欄: within(チームタスク()).getByRole('textbox', { name: 'スプリント未設定のチームタスクを追加' }).getAttribute('placeholder'),
     }).toEqual({
       一覧の後: true,
-      説明: 'PBIにしないチームのタスク。右の計画へドラッグでスプリントに入り、PBIへドラッグでそのPBIのタスクになります',
+      説明: 'ストーリーにしないチームのタスク。右の計画へドラッグでスプリントに入り、ストーリーへドラッグでそのストーリーのタスクになります',
       行: [
         '#141 PIM申請の手順をWikiに書く',
         '#170 READMEのセットアップ手順を直す',

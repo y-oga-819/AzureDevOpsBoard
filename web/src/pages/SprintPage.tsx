@@ -250,7 +250,7 @@ function EmptySprint({
           {planNext !== null && (
             <>
               <br />
-              バックログからPBIを選んで、スプリントの計画を始めましょう。
+              バックログからストーリーを選んで、スプリントの計画を始めましょう。
             </>
           )}
         </p>
@@ -309,7 +309,7 @@ function SprintBoardView({
             </div>
           )}
         </div>
-        <div className="hint">濃い色＝完了、薄い色＝残り。計画外＝PBIに紐づかないチームタスク。</div>
+        <div className="hint">濃い色＝完了、薄い色＝残り。計画外＝ストーリーに紐づかないチームタスク。</div>
       </section>
 
       <Backlog board={board} view={view} onViewChange={onViewChange} />
@@ -376,7 +376,7 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
     })),
     {
       key: 'team',
-      title: 'チームタスク(PBIなし)',
+      title: 'チームタスク(ストーリーなし)',
       isTeam: true,
       parentId: null,
       count: `${board.teamLane.doneCount}/${board.teamLane.totalCount}`,
@@ -540,12 +540,12 @@ function CompletedPbis({ pbis, open, onToggle }: { pbis: CompletedPbi[]; open: b
   return (
     <div className="completed">
       <div className="completed-head">
-        <button type="button" className="lane-toggle" aria-label="完了したPBIを開く" aria-expanded={open} onClick={onToggle}>
+        <button type="button" className="lane-toggle" aria-label="完了したストーリーを開く" aria-expanded={open} onClick={onToggle}>
           {open ? '▼' : '▶'}
         </button>
-        <span>完了したPBI {pbis.length}件</span>
+        <span>完了したストーリー {pbis.length}件</span>
         <span className="spacer" />
-        <span className="hint">タスクが全部終わった PBI は、ここに畳まれます</span>
+        <span className="hint">タスクが全部終わったストーリーは、ここに畳まれます</span>
       </div>
       {open && (
         <ul className="completed-list">

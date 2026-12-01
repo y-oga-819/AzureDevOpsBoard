@@ -12,7 +12,7 @@ const 開く = (response: Route = { status: 200, body: backlog() }, routes: Reco
   window.history.pushState({}, '', '/backlog');
   render(<App />);
 };
-const 一覧 = () => screen.findByRole('list', { name: 'PBI の一覧' });
+const 一覧 = () => screen.findByRole('list', { name: 'ストーリーの一覧' });
 const 行 = (name: string) => screen.getByRole('listitem', { name });
 /** 行の中の文字(タスクを開いていないとき) */
 const 行の文字 = (name: string) => {
@@ -118,7 +118,7 @@ describe('バックログ画面の一覧', () => {
   it('BACKLOG-SCREEN-6 未完了の PBI が無ければ、無いと出す', async () => {
     // why: 空の一覧だけだと、読み込めていないのか PBI が無いのか分からないため(計画の 3-5 の 10)
     開く({ status: 200, body: backlog([]) });
-    expect(await screen.findByText('未完了の PBI はありません')).toBeInTheDocument();
+    expect(await screen.findByText('未完了のストーリーはありません')).toBeInTheDocument();
   });
 });
 
