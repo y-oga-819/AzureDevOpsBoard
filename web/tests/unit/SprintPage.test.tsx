@@ -248,7 +248,15 @@ describe('スプリント画面の空の状態', () => {
   /** 今日を含むスプリントが無いときの応答。今日は 2026-11-30(月) */
   const 空 = (reason: NoCurrentSprintReason): Route => ({
     status: 200,
-    body: { kind: 'noCurrentSprint', today: '2026-11-30', reason, previous: null, next: null, planNext: null, devOps: null } satisfies SprintBoard,
+    body: {
+      kind: 'noCurrentSprint',
+      today: '2026-11-30',
+      reason,
+      previous: null,
+      next: null,
+      planNext: null,
+      devOps: null,
+    } satisfies SprintBoard,
   });
   const S1 = { name: 'スプリント 1', startDate: '2026-12-01', finishDate: '2026-12-14' };
   const S13 = { name: 'スプリント 13', startDate: '2026-12-15', finishDate: '2026-12-28' };

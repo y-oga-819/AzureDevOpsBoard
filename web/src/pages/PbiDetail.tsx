@@ -5,6 +5,7 @@ import { createPbi, fetchFeatureChoices, removePbi, type CreatePbiResult, type F
 import { AddTask } from './AddTask';
 import { PBI_STATE_LABELS, SprintBadges, TASK_STATE_LABELS } from './backlog-parts';
 import { ConflictPanel } from './ConflictPanel';
+import { DevOpsLink } from './DevOpsLink';
 import { createFailureMessage, saveFailureMessage } from './load-failure';
 import { sendPbi, type Notice } from './plan-drop';
 import { usePbiEdits, type PbiField } from './pbi-edits';
@@ -16,7 +17,7 @@ const FIELD_LABELS: Record<PbiField, string> = { title: 'タイトル', descript
  * 右のペインの PBI の詳細(画面イメージのバックログ画面の詳細タブ。計画 pbi-detail)。一覧の行をそのまま出す(D1)。
  * タイトル・説明・完了条件は入力欄を離れると保存し、書きかけと保存の様子は PBI を移っても消えない所(pbi-edits)に持つ(D10)。
  * 状態とスプリントはタスクから自動で決まるので、人が変えられるのは取り下げだけ。
- * 「スプリント 13 に追加」は計画のペインで選んでいるスプリントに入れる(計画 plan-entry)。「DevOpsで開く」(#30)は、作るストーリーまで出さない(D9)
+ * 「スプリント 13 に追加」は計画のペインで選んでいるスプリントに入れる(計画 plan-entry)。「DevOpsで開く ↗」は作業項目の画面を新しいタブで開く(計画 devops-links の D4)
  */
 export function PbiDetail({
   pbi,
@@ -224,6 +225,11 @@ export function PbiDetail({
       <div className="save-status">
         <span className="dot" aria-hidden="true" />
         変更は自動で保存されます{busy ? ' ・ 保存しています…' : text.savedAt === null ? '' : ` ・ ${text.savedAt} 保存済み`}
+        {pbi.devOpsUrl !== null && (
+          <DevOpsLink url={pbi.devOpsUrl} className="save-status-link">
+            DevOpsで開く ↗
+          </DevOpsLink>
+        )}
       </div>
     </div>
   );

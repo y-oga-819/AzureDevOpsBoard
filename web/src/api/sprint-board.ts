@@ -100,6 +100,8 @@ export type SprintBoard =
       /** 今日のスプリントか。違えば「今日のスプリントへ」を出す */
       isCurrent: boolean;
       planNext: PlanNext;
+      /** 見ているスプリントの DevOps のタスクボード。null なら「DevOpsで開く ↗」を出さない(計画 devops-links) */
+      devOpsUrl: string | null;
     }
   /** 今日を含むスプリントが無い。today はサーバーが使った今日(YYYY-MM-DD) */
   | {
@@ -109,6 +111,8 @@ export type SprintBoard =
       previous: SprintRef | null;
       next: SprintRef | null;
       planNext: PlanNext;
+      /** 空の状態から開く DevOps の画面。sprint は次のスプリント、teamSettings はチームの設定。null なら出さない(計画 devops-links の D3) */
+      devOps: { kind: 'sprint' | 'teamSettings'; url: string } | null;
     }
   /** 見ていたスプリントが見つからない(DevOps で消されたか、日付が外された) */
   | { kind: 'sprintNotFound' }

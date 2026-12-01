@@ -247,6 +247,36 @@ a.button {
   align-items: center;
   text-decoration: none;
 }
+/* DevOps の画面を新しいタブで開くリンク(計画 devops-links)。画面イメージのとおり、見出しの右と詳細の下は文字のリンク */
+.devops-link {
+  font-size: 13px;
+  color: var(--primary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.devops-link:hover {
+  text-decoration: underline;
+}
+.save-status .save-status-link {
+  margin-left: auto;
+  font-size: 12px;
+}
+/* 空の状態の「スプリント N の計画を始める」と「DevOpsでスプリントを見る ↗」を並べる */
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.devops-link.button.is-large {
+  height: 44px;
+  padding: 0 16px;
+  color: var(--ink);
+}
+.devops-link.button:hover {
+  text-decoration: none;
+}
 .sprint-nav .plan-link {
   padding: 0 14px;
   font-size: 13px;
@@ -332,6 +362,7 @@ a.button {
 .sprint-nav {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 .sprint-nav .button {
