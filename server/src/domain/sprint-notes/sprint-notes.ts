@@ -55,7 +55,10 @@ function withSection(html: string, name: SectionName, body: (current: string | n
   const index = parts.findIndex((p) => p.name === name);
   if (index >= 0) {
     const part = parts[index] as HeadingPart;
-    return joinHeadingParts(preamble, parts.map((p, i) => (i === index ? { ...part, body: body(part.body) } : p)));
+    return joinHeadingParts(
+      preamble,
+      parts.map((p, i) => (i === index ? { ...part, body: body(part.body) } : p)),
+    );
   }
   const added: HeadingPart = { heading: `<h2>${escapeHtml(name)}</h2>`, name, body: body(null) };
   const laterNames = SECTIONS.slice(SECTIONS.indexOf(name) + 1) as readonly string[];
@@ -191,7 +194,10 @@ export function withMinutes(html: string, date: string, text: string): string {
     const index = parts.findIndex((p) => p.name === date);
     if (index >= 0) {
       const part = parts[index] as HeadingPart;
-      return joinHeadingParts(preamble, parts.map((p, i) => (i === index ? { ...part, body: htmlOfText(text) } : p)));
+      return joinHeadingParts(
+        preamble,
+        parts.map((p, i) => (i === index ? { ...part, body: htmlOfText(text) } : p)),
+      );
     }
     const added: HeadingPart = { heading: `<h3>${date}</h3>`, name: date, body: htmlOfText(text) };
     const at = parts.findIndex((p) => DATE.test(p.name) && p.name > date);
