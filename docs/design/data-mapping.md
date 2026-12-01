@@ -27,7 +27,9 @@ PBI とタスクは、Boards の標準のフィールド・タグ・リンクだ
 | PBI のスプリント | 「タスクが入っている一番新しいスプリント」を `System.IterationPath` に書き戻す |
 | タスク | チームのバックログ設定でタスクのレベルに当たる種類(Task)。`System.Title`・`System.State`(未着手=Proposed、進行中=InProgress、完了=Completed の分類で対応させる。Scrum は To Do/In Progress/Done、Agile は New/Active/Closed)・`System.AssignedTo`・`System.IterationPath`・`System.Description`(メモ) |
 | 種類と状態の一覧(プロセスの設定) | チームのバックログ設定(`work/backlogconfiguration`)で種類と並び順のフィールドを、プロジェクトの作業項目の種類の一覧(`wit/workitemtypes`)で種類ごとの状態と分類を読む。Bug の分類の種類は PBI にもタスクにもしない。接続設定ごとに、アプリの起動中は覚えておく([計画 devops-process-config](../plans/devops-process-config.md)) |
-| 親子 | `System.LinkTypes.Hierarchy-Reverse`(タスク → 親 PBI、PBI → 親 Feature、Feature → 親 Epic) |
+| 親子 | `System.LinkTypes.Hierarchy-Reverse`(タスク → 親 PBI、PBI → 親 Feature、Feature → 親 Epic)。リンクを読まない取得ではフィールド `System.Parent` で読む。親の種類が Feature(Epic)のレベルの種類のときだけ、親の Feature(Epic)として扱う([計画 devops-epic-feature-read](../plans/devops-epic-feature-read.md)) |
+| Feature・Epic のレベル | チームのバックログ設定の Story より上のレベル(`portfolioBacklogs`)を `rank` の小さい順に並べ、1 つ目を Feature、2 つ目を Epic のレベルとする |
+| Feature の依存 | `System.LinkTypes.Dependency-Reverse`(Predecessor。タスクの依存と同じ向き) |
 | Feature・Epic | 読み取り専用の値(集約にしない)。チームのエリアの外にあっても、PBI の親として読む。Epic はアプリの開発ごとの単位(プロジェクトに当たる)で、チームは Epic を順に担当する。接続の設定で Epic を選ぶと、バックログ画面と計画をその Epic の下の PBI に絞る(スプリント画面は絞らない) |
 | 依存 | `System.LinkTypes.Dependency-Reverse`(Predecessor) |
 | チームタスク | 親なしの Task |

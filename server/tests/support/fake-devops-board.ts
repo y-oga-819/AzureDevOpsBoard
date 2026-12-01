@@ -1,5 +1,5 @@
 import type { DataSourceSeed } from '../../src/ports/seed.js';
-import type { PbiFields, PbiState, Person, TaskFields, TaskState } from '../../src/ports/types.js';
+import type { PbiFields, PbiState, Person, PortfolioState, TaskFields, TaskState } from '../../src/ports/types.js';
 
 /**
  * 偽の DevOps サーバーの、チームの Boards と Wiki の読み取り(テスト用。計画 sprint-board)。
@@ -17,6 +17,9 @@ import type { PbiFields, PbiState, Person, TaskFields, TaskState } from '../../s
  *   まとめての取得の fields に、そのプロセスに無いフィールド(Agile の BacklogPriority など)を指定すると 400(推測)
  * - seed の配列の順番を、プロセスの並び順のフィールド(Scrum は BacklogPriority、Agile は StackRank)の値にする(PBI もタスクも)。WIQL の並び順がそのフィールドでなければ 400
  * - PBI のリンクには、子のタスクへのリンク(Hierarchy-Forward)を seed のタスクの順で入れる(推測。計画 devops-backlog-read)
+ * - seed の Epic と Feature も作業項目として持つ(計画 devops-epic-feature-read の D6)。種類の名前はプロセスの表で決め、バックログ設定の Story より上のレベルに rank を付けて返す
+ *   PBI の親は featureId、Feature の親は epicId、依存の先は predecessorIds のリンクにする(parentIds で親を差し替えられる)。親があればフィールド System.Parent も返す(推測)
+ *   inTeamScope が false の Epic と Feature は、チームのエリアの外(`<プロジェクト>\別のチーム`)に置く
  * - Wiki のページの本文は `includeContent=true` のときだけ返す
  * - Wiki のページは seed を写して持つ。下のページがあれば、途中のページもある(本文は空)として扱う(計画 devops-wiki-save の D6)
  *   PUT は `If-Match` が今の版(`"<版>"`)と合えば書き換えて版を 1 増やし 200、合わなければ wikiMismatchStatus(既定は 412)。
@@ -48,6 +51,8 @@ export interface FakeBoardOptions {
   unreadableIds?: readonly number[];
   /** 優先順の値(BacklogPriority)が無い作業項目 */
   noPriorityIds?: readonly number[];
+  /** 作業項目ごとの親(seed の parentId・featureId・epicId より優先する。Epic の直下の Story などを作るため) */
+  parentIds?: Record<number, number>;
   /** seed のタスクのうち、種類をタスク以外(Bug など)にする作業項目 */
   workItemTypes?: Record<number, string>;
   /** 作業項目ごとの、最後に変えた人(System.ChangedBy) */
@@ -99,6 +104,10 @@ export const PROCESSES: Record<
     taskType: string;
     orderField: string;
     taskStates: Record<TaskState, string>;
+    /** Story より上のレベルの種類(Feature と Epic)と、seed の状態を置く名前 */
+    featureType: string;
+    epicType: string;
+    portfolioStates: Record<PortfolioState | 'removed', string>;
     types: FakeType[];
   }
 > = {
@@ -112,6 +121,9 @@ export const PROCESSES: Record<
     taskType: 'Task',
     orderField: 'Microsoft.VSTS.Common.BacklogPriority',
     taskStates: { todo: 'To Do', inProgress: 'In Progress', done: 'Done', removed: 'Removed' },
+    featureType: 'Feature',
+    epicType: 'Epic',
+    portfolioStates: { new: 'New', inProgress: 'In Progress', done: 'Done', removed: 'Removed' },
     types: [
       {
         name: 'Product Backlog Item',
@@ -167,6 +179,9 @@ export const PROCESSES: Record<
     taskType: 'Task',
     orderField: 'Microsoft.VSTS.Common.StackRank',
     taskStates: { todo: 'New', inProgress: 'Active', done: 'Closed', removed: 'Removed' },
+    featureType: 'Feature',
+    epicType: 'Epic',
+    portfolioStates: { new: 'New', inProgress: 'Active', done: 'Closed', removed: 'Removed' },
     types: [
       {
         name: 'User Story',
@@ -227,6 +242,9 @@ export const PROCESSES: Record<
     taskType: 'Work',
     orderField: 'Custom.Rank',
     taskStates: { todo: 'Queued', inProgress: 'Doing', done: 'Finished', removed: 'Discarded' },
+    featureType: 'Capability',
+    epicType: 'Theme',
+    portfolioStates: { new: 'Idea', inProgress: 'Building', done: 'Shipped', removed: 'Dropped' },
     types: [
       {
         name: 'Story',
@@ -266,7 +284,7 @@ export const PROCESSES: Record<
         ],
       },
       {
-        name: 'Feature',
+        name: 'Capability',
         states: [
           ['Idea', 'Proposed'],
           ['Building', 'InProgress'],
@@ -275,7 +293,7 @@ export const PROCESSES: Record<
         ],
       },
       {
-        name: 'Epic',
+        name: 'Theme',
         states: [
           ['Idea', 'Proposed'],
           ['Building', 'InProgress'],
@@ -316,6 +334,7 @@ export function createFakeBoard(
     'System.AssignedTo',
     'System.Tags',
     'Microsoft.VSTS.Common.AcceptanceCriteria',
+    'System.Parent',
     process.orderField,
   ]);
   /** 更新で変えた状態の名前。seed の状態より優先する */
@@ -323,7 +342,7 @@ export function createFakeBoard(
   // 更新で書き換えるので写して持つ(テストごとに同じ seed を使うため)
   const data = structuredClone(options.data) as Omit<DataSourceSeed, 'tasks' | 'pbis'> & {
     tasks: (TaskFields & { id: number })[];
-    pbis: (PbiFields & { id: number })[];
+    pbis: (PbiFields & { id: number; featureId?: number | null })[];
   };
   const now = options.now ?? (() => new Date());
   const revs = new Map<number, number>();
@@ -364,7 +383,8 @@ export function createFakeBoard(
 
   const items = () => {
     const defaultArea = `${projectName}\\${teamName}`;
-    const areaOf = (id: number) => options.areaPaths?.[id] ?? defaultArea;
+    const areaOf = (id: number, inTeamScope = true) =>
+      options.areaPaths?.[id] ?? (inTeamScope ? defaultArea : `${projectName}\\別のチーム`);
     const changedAtOf = (id: number) => changedAt.get(id) ?? DEFAULT_CHANGED_AT;
     const tasks = data.tasks.map((t, index) => ({
       id: t.id,
@@ -374,18 +394,14 @@ export function createFakeBoard(
       areaPath: areaOf(t.id),
       changedAt: changedAtOf(t.id),
       priority: (index + 1) * 10,
+      parent: t.parentId,
+      predecessors: t.predecessorIds,
       fields: {
         'System.Title': t.title,
         'System.Description': t.description,
         'System.Tags': t.tags.join('; '),
         ...(t.assignedTo === null ? {} : { 'System.AssignedTo': identity(t.assignedTo) }),
       },
-      relations: [
-        ...(t.parentId === null
-          ? []
-          : [{ rel: 'System.LinkTypes.Hierarchy-Reverse', url: `https://fake/_apis/wit/workItems/${t.parentId}` }]),
-        ...t.predecessorIds.map((id) => ({ rel: 'System.LinkTypes.Dependency-Reverse', url: `https://fake/_apis/wit/workItems/${id}` })),
-      ],
     }));
     const pbis = data.pbis.map((p, index) => {
       const pbiType = pbiTypeOf(index);
@@ -397,17 +413,60 @@ export function createFakeBoard(
         areaPath: areaOf(p.id),
         changedAt: changedAtOf(p.id),
         priority: (index + 1) * 10,
+        parent: p.featureId ?? null,
+        predecessors: [] as readonly number[],
         fields: {
           'System.Title': p.title,
           'System.Description': p.description,
           'Microsoft.VSTS.Common.AcceptanceCriteria': p.acceptanceCriteria,
         },
-        relations: data.tasks
-          .filter((t) => t.parentId === p.id)
-          .map((t) => ({ rel: 'System.LinkTypes.Hierarchy-Forward', url: `https://fake/_apis/wit/workItems/${t.id}` })),
       };
     });
-    return [...tasks, ...pbis];
+    const portfolio = <T extends { id: number; title: string; state: PortfolioState | 'removed'; inTeamScope?: boolean }>(
+      list: readonly T[],
+      type: string,
+      parentOf: (item: T) => number | null,
+      predecessorsOf: (item: T) => readonly number[],
+    ) =>
+      list.map((item, index) => ({
+        id: item.id,
+        type,
+        state: stateNames.get(item.id) ?? process.portfolioStates[item.state],
+        iterationPath: data.rootPath,
+        areaPath: areaOf(item.id, item.inTeamScope),
+        changedAt: changedAtOf(item.id),
+        priority: (index + 1) * 10,
+        parent: parentOf(item),
+        predecessors: predecessorsOf(item),
+        fields: { 'System.Title': item.title, 'System.Description': '' },
+      }));
+    const all = [
+      ...tasks,
+      ...pbis,
+      ...portfolio(
+        data.features ?? [],
+        process.featureType,
+        (f) => f.epicId,
+        (f) => f.predecessorIds,
+      ),
+      ...portfolio(
+        data.epics ?? [],
+        process.epicType,
+        () => null,
+        () => [],
+      ),
+    ].map((item) => ({ ...item, parent: options.parentIds?.[item.id] ?? item.parent }));
+    const link = (rel: string, id: number) => ({ rel, url: `https://fake/_apis/wit/workItems/${id}` });
+    // 親子は両方向のリンクにする。子のリンクは seed の順(タスク → PBI → Feature)
+    return all.map(({ parent, predecessors, ...item }) => ({
+      ...item,
+      fields: { ...item.fields, ...(parent === null ? {} : { 'System.Parent': parent }) },
+      relations: [
+        ...(parent === null ? [] : [link('System.LinkTypes.Hierarchy-Reverse', parent)]),
+        ...all.filter((child) => child.parent === item.id).map((child) => link('System.LinkTypes.Hierarchy-Forward', child.id)),
+        ...predecessors.map((id) => link('System.LinkTypes.Dependency-Reverse', id)),
+      ],
+    }));
   };
 
   const teamAreas = () => options.teamAreas ?? [{ value: `${projectName}\\${teamName}`, includeChildren: true }];
@@ -688,13 +747,14 @@ export function createFakeBoard(
   };
 }
 
-/** チームのバックログ設定(work/backlogconfiguration)の応答。Bug はタスクとして扱う設定(asTasks)にし、タスクのレベルにも Bug を並べる */
+/** チームのバックログ設定(work/backlogconfiguration)の応答。Bug はタスクとして扱う設定(asTasks)にし、タスクのレベルにも Bug を並べる。各レベルに rank を付ける */
 export function backlogConfigurationJson(name: FakeProcess) {
   const process = PROCESSES[name];
   const typeRef = (type: string) => ({ name: type, url: `https://fake/_apis/wit/workItemTypes/${encodeURIComponent(type)}` });
   return {
     requirementBacklog: {
       id: 'Microsoft.RequirementCategory',
+      rank: 1,
       name: 'Stories',
       type: 'requirement',
       workItemTypes: process.pbiTypes.map((t) => typeRef(t.name)),
@@ -702,14 +762,16 @@ export function backlogConfigurationJson(name: FakeProcess) {
     },
     taskBacklog: {
       id: 'Microsoft.TaskCategory',
+      rank: 0,
       name: 'Tasks',
       type: 'task',
       workItemTypes: [typeRef(process.taskType), typeRef('Bug')],
       defaultWorkItemType: typeRef(process.taskType),
     },
+    // rank は小さいほど下のレベル(推測。計画 devops-epic-feature-read の D2)。配列は上のレベルから並べる
     portfolioBacklogs: [
-      { id: 'Microsoft.EpicCategory', name: 'Epics', type: 'portfolio', workItemTypes: [typeRef('Epic')] },
-      { id: 'Microsoft.FeatureCategory', name: 'Features', type: 'portfolio', workItemTypes: [typeRef('Feature')] },
+      { id: 'Microsoft.EpicCategory', name: 'Epics', type: 'portfolio', rank: 3, workItemTypes: [typeRef(process.epicType)] },
+      { id: 'Microsoft.FeatureCategory', name: 'Features', type: 'portfolio', rank: 2, workItemTypes: [typeRef(process.featureType)] },
     ],
     bugWorkItems: { id: 'Microsoft.BugCategory', name: 'Bugs', workItemTypes: [typeRef('Bug')] },
     backlogFields: { typeFields: { Order: process.orderField, Activity: 'Microsoft.VSTS.Common.Activity' } },
