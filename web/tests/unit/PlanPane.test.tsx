@@ -37,7 +37,7 @@ const カード = (name: string) => within(計画()).getByRole('region', { name 
 const チェック = (name: string | RegExp) => within(計画()).getByRole<HTMLInputElement>('checkbox', { name });
 const 件数 = () => screen.getByTestId('plan-total').textContent;
 const 落とす場所 = () => screen.getByTestId('plan-drop');
-const 行 = (name: string) => within(screen.getByRole('list', { name: 'PBI の一覧' })).getByRole('listitem', { name });
+const 行 = (name: string) => within(screen.getByRole('list', { name: 'ストーリーの一覧' })).getByRole('listitem', { name });
 const 呼んだ = (method: string, path: string) =>
   vi
     .mocked(fetch)
@@ -81,7 +81,7 @@ describe('計画のペインを出す', () => {
         ['詳細', 'false'],
       ],
       スプリント: ['スプリント 12 ・ 11/25(水)〜12/8(火) ・ 実施中', 'スプリント 13 ・ 12/9(水)〜12/22(火) ・ 次'],
-      カード: ['#122 案件一覧を表示できる', '#126 担当者で案件を絞り込む', 'チームタスク(PBIなし)'],
+      カード: ['#122 案件一覧を表示できる', '#126 担当者で案件を絞り込む', 'チームタスク(ストーリーなし)'],
       説明: '2 / 2 件を今回やる・完了 1 件',
       チェック: [
         ['#136 一覧画面のテーブル', true, false],
@@ -89,12 +89,12 @@ describe('計画のペインを出す', () => {
         ['#138 タスク分解自動生成', true, false],
         ['#141 PIM申請の手順をWikiに書く進行中', true, true],
       ],
-      落とす場所: 'PBI、またはチームタスクをここへドラッグ未完了でスプリント未設定のタスクが、チェック済みで入ります',
-      件数: 'スプリント 12 に入るタスク4件(PBI 2件分、チームタスク 1件)',
+      落とす場所: 'ストーリー、またはチームタスクをここへドラッグ未完了でスプリント未設定のタスクが、チェック済みで入ります',
+      件数: 'スプリント 12 に入るタスク4件(ストーリー 2件分、チームタスク 1件)',
       注意書き: [
         'チェックしたタスクだけがスプリントに入ります(タスクのIteration Pathを設定)',
         '完了済みのタスクは表示しません(終わったスプリントのまま)',
-        'タスクが0件のPBIを入れると、「タスク分解」タスクを自動で作ります',
+        'タスクが0件のストーリーを入れると、「タスク分解」タスクを自動で作ります',
         '前スプリントの未完了タスクは、レトロでスプリントから外してある前提です',
       ],
     });
@@ -106,9 +106,9 @@ describe('計画のペインを出す', () => {
     await 計画を待つ();
     fireEvent.click(within(行('#124 案件の詳細画面')).getByRole('button', { name: '#124 案件の詳細画面' }));
     const 詳細 = screen.getByRole('tabpanel', { name: '詳細' });
-    const 詳細の見出し = within(詳細).getByText(/^PBI #124/).textContent;
+    const 詳細の見出し = within(詳細).getByText(/^ストーリー #124/).textContent;
     fireEvent.click(screen.getByRole('tab', { name: 'スプリント計画' }));
-    expect({ 詳細の見出し, 計画に戻った: 計画() !== null }).toEqual({ 詳細の見出し: 'PBI #124 ・ 優先順 3', 計画に戻った: true });
+    expect({ 詳細の見出し, 計画に戻った: 計画() !== null }).toEqual({ 詳細の見出し: 'ストーリー #124 ・ 優先順 3', 計画に戻った: true });
   });
 
   it('PLAN-SCREEN-3 別のスプリントに入っているタスクと進行中のタスクは、チェックできずに理由を出す', async () => {
@@ -147,7 +147,7 @@ describe('計画のペインを出す', () => {
     const 読み込み中 = screen.queryByText('読み込んでいます…');
     const 前のカード = within(計画()).getAllByRole('region').length;
     遅い.返す({ status: 200, body: backlog(backlogRows(), teamTasks(), 次) });
-    await waitFor(() => expect(件数()).toBe('スプリント 13 に入るタスク0件(PBI 0件分)'));
+    await waitFor(() => expect(件数()).toBe('スプリント 13 に入るタスク0件(ストーリー 0件分)'));
     expect({
       読み込み中,
       前のカード,
@@ -196,7 +196,7 @@ describe('チェックの付け外しをまとめて保存する', () => {
     await 進める(600);
     await waitFor(() => expect(読んだ回数()).toBeGreaterThan(前に読んだ));
     expect({ すぐの件数, 待っている間, 送った: 呼んだ('PUT', '/api/plan/s12/tasks') }).toEqual({
-      すぐの件数: 'スプリント 12 に入るタスク3件(PBI 2件分、チームタスク 1件)',
+      すぐの件数: 'スプリント 12 に入るタスク3件(ストーリー 2件分、チームタスク 1件)',
       待っている間: 0,
       送った: [
         {
@@ -454,7 +454,7 @@ describe('選んだスプリントのまま PBI を書く', () => {
     );
     await 計画を待つ();
     fireEvent.change(within(計画()).getByRole('combobox', { name: '計画するスプリント' }), { target: { value: S13_ID } });
-    await waitFor(() => expect(件数()).toBe('スプリント 13 に入るタスク0件(PBI 0件分)'));
+    await waitFor(() => expect(件数()).toBe('スプリント 13 に入るタスク0件(ストーリー 0件分)'));
     fireEvent.click(within(行('#122 案件一覧を表示できる')).getByRole('button', { name: '#122 案件一覧を表示できる' }));
     const 詳細 = screen.getByRole('tabpanel', { name: '詳細' });
     const タイトル = within(詳細).getByRole<HTMLInputElement>('textbox', { name: 'タイトル' });

@@ -72,10 +72,15 @@ describe('スプリント画面のカンバンとリスト', () => {
         進行中: 列(レーン('#121 SAMLでログインできる'), '進行中'),
         完了: 列(レーン('#121 SAMLでログインできる'), '完了'),
       },
-      チームタスク: 列(レーン('チームタスク(PBIなし)'), '完了'),
-      計画外の印: within(レーン('チームタスク(PBIなし)')).queryByText('計画外') !== null,
+      チームタスク: 列(レーン('チームタスク(ストーリーなし)'), '完了'),
+      計画外の印: within(レーン('チームタスク(ストーリーなし)')).queryByText('計画外') !== null,
     }).toEqual({
-      lanes: ['#121 SAMLでログインできる', '#122 案件一覧を表示できる', '#123 デモ用のサンプルデータを用意する', 'チームタスク(PBIなし)'],
+      lanes: [
+        '#121 SAMLでログインできる',
+        '#122 案件一覧を表示できる',
+        '#123 デモ用のサンプルデータを用意する',
+        'チームタスク(ストーリーなし)',
+      ],
       '#121': { 未着手: [134], 進行中: [133], 完了: [131, 132] },
       チームタスク: [140],
       計画外の印: true,
@@ -116,9 +121,9 @@ describe('スプリント画面のカンバンとリスト', () => {
     // why: もう話すことの無い PBI で画面を埋めず、終わったものも確かめられるようにするため(計画の D4)
     開く();
     await 見出し();
-    const button = screen.getByRole('button', { name: '完了したPBIを開く' });
+    const button = screen.getByRole('button', { name: '完了したストーリーを開く' });
     const 畳んだとき = {
-      件数: screen.queryByText('完了したPBI 1件') !== null,
+      件数: screen.queryByText('完了したストーリー 1件') !== null,
       一覧: screen.queryByText('#120 開発環境を用意する(3/3)') !== null,
     };
     fireEvent.click(button);
@@ -156,14 +161,14 @@ describe('スプリント画面を人で絞り込む', () => {
     expect({
       押されている: screen.getByRole('button', { name: 'dev1' }).getAttribute('aria-pressed'),
       レーン: screen.getAllByRole('region', { name: /^#\d+ |^チームタスク/ }).map((r) => r.getAttribute('aria-label')),
-      カード: [カード(レーン('#121 SAMLでログインできる')), カード(レーン('チームタスク(PBIなし)'))],
+      カード: [カード(レーン('#121 SAMLでログインできる')), カード(レーン('チームタスク(ストーリーなし)'))],
       列の件数: ['未着手', '進行中', '完了'].map(
         (name) => screen.getByRole('heading', { level: 3, name: new RegExp(`^${name}`) }).textContent,
       ),
       レーンの件数: within(レーン('#121 SAMLでログインできる')).queryByText('2/4') !== null,
     }).toEqual({
       押されている: 'true',
-      レーン: ['#121 SAMLでログインできる', 'チームタスク(PBIなし)'],
+      レーン: ['#121 SAMLでログインできる', 'チームタスク(ストーリーなし)'],
       カード: [[133, 131, 132], [141]],
       列の件数: ['未着手 0', '進行中 2', '完了 2'],
       レーンの件数: true,

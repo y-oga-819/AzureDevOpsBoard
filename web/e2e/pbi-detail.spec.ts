@@ -5,13 +5,13 @@ test.describe('バックログ画面で PBI を足して書き、取り下げる
     // why: 右のペインからの作成・保存・取り下げが、PBI の API とモック版の保存まで利用者と同じ経路でつながることを確かめるため。
     // 全部の spec が同じモック版サーバーを使うので、このテストで作った PBI だけを書き換えて取り下げる(他の spec が見る一覧を変えない)
     await page.goto('/backlog');
-    await page.getByRole('button', { name: '＋ PBIを追加' }).click();
+    await page.getByRole('button', { name: '＋ ストーリーを追加' }).click();
     const pane = page.getByRole('tabpanel', { name: '詳細' });
-    const input = pane.getByRole('textbox', { name: '新しい PBI のタイトル' });
+    const input = pane.getByRole('textbox', { name: '新しいストーリーのタイトル' });
     await input.fill('E2E で足した PBI');
     await input.press('Enter');
     await expect(pane.getByRole('textbox', { name: 'タイトル' })).toHaveValue('E2E で足した PBI');
-    const items = page.getByRole('list', { name: 'PBI の一覧' }).getByRole('listitem');
+    const items = page.getByRole('list', { name: 'ストーリーの一覧' }).getByRole('listitem');
     await expect(items.last()).toHaveAccessibleName(/E2E で足した PBI$/);
     const name = (await items.last().getAttribute('aria-label')) ?? '';
 

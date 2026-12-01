@@ -25,7 +25,7 @@ const 開く = (routes: Record<string, Route> = {}) => {
   window.history.pushState({}, '', '/backlog');
   render(<App />);
 };
-const 一覧 = () => screen.findByRole('list', { name: 'PBI の一覧' });
+const 一覧 = () => screen.findByRole('list', { name: 'ストーリーの一覧' });
 /** 右のペインの詳細のタブ(計画 sprint-planning-tab で右のペインにタブが付いた) */
 const ペイン = () => screen.getByRole('tabpanel', { name: '詳細' });
 const 行 = (name: string) => screen.getByRole('listitem', { name });
@@ -63,7 +63,7 @@ describe('PBI の詳細を見る', () => {
     const tasks = within(pane).getByRole('list', { name: 'タスク' });
     expect({
       選ぶ前,
-      見出し: within(pane).getByText('PBI #122 ・ 優先順 1').textContent,
+      見出し: within(pane).getByText('ストーリー #122 ・ 優先順 1').textContent,
       タイトル: 欄(pane, 'タイトル').value,
       状態: within(pane).getByTestId('pbi-state').textContent,
       スプリント: within(pane)
@@ -81,8 +81,8 @@ describe('PBI の詳細を見る', () => {
       ],
       タブ: within(pane).queryByRole('tab'),
     }).toEqual({
-      選ぶ前: 'PBI のタイトルを押すと、ここに詳細を出します',
-      見出し: 'PBI #122 ・ 優先順 1',
+      選ぶ前: 'ストーリーのタイトルを押すと、ここに詳細を出します',
+      見出し: 'ストーリー #122 ・ 優先順 1',
       タイトル: '案件一覧を表示できる',
       状態: '進行中',
       スプリント: ['スプリント 11', 'スプリント 12(計画するスプリント)'],
@@ -118,8 +118,8 @@ describe('PBI の詳細を見る', () => {
     // why: リファインメントで上から順に PBI を開いていくとき、一覧に戻って探さずに次へ進めるようにするため(画面イメージの ↑ ↓)
     開く();
     const pane = await 選ぶ('#122 案件一覧を表示できる');
-    const 前 = () => within(pane).getByRole('button', { name: '前のPBI' });
-    const 次 = () => within(pane).getByRole('button', { name: '次のPBI' });
+    const 前 = () => within(pane).getByRole('button', { name: '前のストーリー' });
+    const 次 = () => within(pane).getByRole('button', { name: '次のストーリー' });
     const 先頭 = { 前: 押せない(前()), 次: 押せない(次()) };
     fireEvent.click(次());
     const 二番目 = 欄(pane, 'タイトル').value;
@@ -220,7 +220,7 @@ describe('PBI のタイトル・説明・完了条件を書く', () => {
   });
 });
 
-const 一覧要素 = () => screen.getByRole('list', { name: 'PBI の一覧' });
+const 一覧要素 = () => screen.getByRole('list', { name: 'ストーリーの一覧' });
 
 describe('PBI を取り下げる', () => {
   it('PBI-DETAIL-SCREEN-6 取り下げるを押すと確かめてから取り下げ、一覧を読み直して詳細を閉じる。やめるなら何もしない', async () => {
@@ -316,14 +316,14 @@ describe('PBI を追加する', () => {
       },
     });
     await 一覧();
-    fireEvent.click(screen.getByRole('button', { name: '＋ PBIを追加' }));
-    const input = within(ペイン()).getByRole('textbox', { name: '新しい PBI のタイトル' });
+    fireEvent.click(screen.getByRole('button', { name: '＋ ストーリーを追加' }));
+    const input = within(ペイン()).getByRole('textbox', { name: '新しいストーリーのタイトル' });
     fireEvent.change(input, { target: { value: 'CSV を書き出す' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     const 理由 = (await within(ペイン()).findByRole('alert')).textContent;
     const 残った = (input as HTMLInputElement).value;
     fireEvent.keyDown(input, { key: 'Enter' });
-    await within(ペイン()).findByText('PBI #300 ・ 優先順 5');
+    await within(ペイン()).findByText('ストーリー #300 ・ 優先順 5');
     expect({ 理由, 残った, タイトル: 欄(ペイン(), 'タイトル').value, 送った: 送った() }).toEqual({
       理由: 'タイトルは 255 文字までです',
       残った: 'CSV を書き出す',
@@ -366,13 +366,15 @@ describe('書きかけと PBI の切り替え', () => {
     const pane = await 選ぶ('#122 案件一覧を表示できる');
     fireEvent.change(欄(pane, '完了条件'), { target: { value: '・書きかけ' } });
     fireEvent.blur(欄(pane, '完了条件'));
-    fireEvent.click(within(pane).getByRole('button', { name: '次のPBI' }));
-    const notice = await screen.findByText('PBI #122: 書き込む権限がありません。PIM で writer を有効にしてから、もう一度操作してください');
+    fireEvent.click(within(pane).getByRole('button', { name: '次のストーリー' }));
+    const notice = await screen.findByText(
+      'ストーリー #122: 書き込む権限がありません。PIM で writer を有効にしてから、もう一度操作してください',
+    );
     const 次の欄 = { タイトル: 欄(pane, 'タイトル').value, 完了条件: 欄(pane, '完了条件').value };
-    fireEvent.click(within(pane).getByRole('button', { name: '前のPBI' }));
+    fireEvent.click(within(pane).getByRole('button', { name: '前のストーリー' }));
     expect({ 送った: 送った(), 知らせ: notice.textContent, 次の欄, 戻った: 欄(pane, '完了条件').value }).toEqual({
       送った: [{ path: '/api/pbis/122/acceptance-criteria', body: { base: 完了条件, acceptanceCriteria: '・書きかけ' } }],
-      知らせ: 'PBI #122: 書き込む権限がありません。PIM で writer を有効にしてから、もう一度操作してください',
+      知らせ: 'ストーリー #122: 書き込む権限がありません。PIM で writer を有効にしてから、もう一度操作してください',
       次の欄: { タイトル: '担当者で案件を絞り込む', 完了条件: '' },
       戻った: '・書きかけ',
     });
@@ -435,7 +437,7 @@ describe('書きかけと PBI の切り替え', () => {
     await within(pane).findByText('#126 は一覧からなくなりました');
     await waitFor(() => expect(screen.queryByRole('listitem', { name: '#126 担当者で案件を絞り込む' })).toBeNull());
     expect({ 失敗, 開いたまま }).toEqual({
-      失敗: 'PBI を変えられませんでした。少し待ってから、もう一度操作してください',
+      失敗: 'ストーリーを変えられませんでした。少し待ってから、もう一度操作してください',
       開いたまま: '案件の詳細画面',
     });
   });
