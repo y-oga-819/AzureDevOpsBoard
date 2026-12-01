@@ -24,15 +24,51 @@ export function recordOwnSaves(data: DataSource): { data: DataSource; ownSaves: 
     saves.push({ id: item.id, rev: item.rev, baseRev: null, baseChangedAt: null });
     return item;
   };
+  /**
+   * 親子のリンクを付け外しする書き込み。DevOps ではリンクの相手(親のストーリー)にも版が付くので、書く前と後に親を読み、
+   * 版がちょうど 1 つ上がっていたら自分の変更として覚える。2 つ以上なら他の人の変更が混ざっているので覚えない(計画 devops-work-item-create の D8)
+   */
+  const withLinkedParents = async <R>(parentIds: readonly (number | null)[], write: () => Promise<R>, wrote: (result: R) => boolean) => {
+    const ids = [...new Set(parentIds.filter((id): id is number => id !== null))];
+    const before = await Promise.all(ids.map((id) => data.pbis.get(id)));
+    const result = await write();
+    if (!wrote(result)) return result;
+    for (const parent of before) {
+      if (parent === null) continue;
+      const after = await data.pbis.get(parent.id);
+      if (after !== null && after.rev === parent.rev + 1) {
+        saves.push({ id: parent.id, rev: after.rev, baseRev: parent.rev, baseChangedAt: parent.changedAt });
+      }
+    }
+    return result;
+  };
   return {
     ownSaves: { list: () => saves },
     data: {
       ...data,
       tasks: {
         ...data.tasks,
-        save: async (task) => remember(task, await data.tasks.save(task)),
+        save: async (task) => {
+          const parentChanged = task.changedFields().parentId !== undefined;
+          const parents = parentChanged ? [task.original.parentId, task.fields.parentId] : [];
+          return remember(
+            task,
+            await withLinkedParents(
+              parents,
+              () => data.tasks.save(task),
+              (result) => result.kind === 'saved',
+            ),
+          );
+        },
         saveAll: async (tasks) => (await data.tasks.saveAll(tasks)).map((result, i) => remember(tasks[i] ?? null, result)),
-        create: async (input) => created(await data.tasks.create(input)),
+        create: async (input) =>
+          created(
+            await withLinkedParents(
+              [input.parentId],
+              () => data.tasks.create(input),
+              () => true,
+            ),
+          ),
       },
       pbis: {
         ...data.pbis,
