@@ -95,8 +95,8 @@ describe('外部で更新のお知らせ', () => {
     const 読み取り = 順に(
       詳細({ lastChange: dev2が(時刻(10, 30)) }),
       詳細({ rev: 5, state: 'done', lastChange: { by: 'dev1', byMe: true, at: 時刻(10, 45) } }),
-      // スプリントだけが変わった
-      詳細({ rev: 6, state: 'done', sprintName: 'スプリント 13', lastChange: dev2が(時刻(10, 46)) }),
+      // 詳細に出さない項目(依存やタグ)だけが変わった
+      詳細({ rev: 6, state: 'done', lastChange: dev2が(時刻(10, 46)) }),
     );
     開く({ 'GET /api/sync': 取り込み(), 'GET /api/tasks/134': 読み取り.route });
     const drawer = await 詳細を開いて待つ();
@@ -104,7 +104,6 @@ describe('外部で更新のお知らせ', () => {
     await 取り込む(読み取り);
     const 自分の変更 = お知らせ(drawer);
     await 取り込む(読み取り);
-    await within(drawer).findByText('スプリント 13');
     expect({ 開いたとき, 自分の変更, 出さない項目: お知らせ(drawer) }).toEqual({ 開いたとき: null, 自分の変更: null, 出さない項目: null });
   });
 

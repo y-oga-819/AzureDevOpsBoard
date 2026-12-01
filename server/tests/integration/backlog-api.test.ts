@@ -60,7 +60,10 @@ type Row = {
   sprints: { label: string; name: string; isPlanning: boolean }[];
   tasks: { id: number; title: string; state: string; sprint: { name: string; isPlanning: boolean } | null }[];
   newTaskSprint: { id: string; name: string } | null;
+  devOpsUrl: string;
 };
+/** 作業項目の DevOps の URL(計画 devops-links) */
+const 作業項目のURL = (id: number) => `https://dev.azure.com/my-org/${encodeURIComponent('スクラムアプリ')}/_workitems/edit/${id}`;
 const 行 = (body: Record<string, unknown>) => body.pbis as Row[];
 
 const PBI = async (data: DataSource, id: number) => {
@@ -137,8 +140,15 @@ describe('バックログの API', () => {
         ],
         newTaskSprint: { id: S12_ID, name: 'スプリント 12' },
         toPlan: { tasks: 0, decompose: false },
+        devOpsUrl: 作業項目のURL(122),
       },
     });
+  });
+
+  it('BACKLOG-API-9 一覧のストーリーごとに、DevOps の作業項目の URL を返す', async () => {
+    // why: ストーリーの詳細の「DevOpsで開く ↗」で、そのストーリーを DevOps の作業項目の画面で開けるようにするため(計画 devops-links の D4)
+    const rows = 行(await バックログを読む(mockData()).then((r) => r.body));
+    expect(rows.map((r) => r.devOpsUrl)).toEqual(rows.map((r) => 作業項目のURL(r.id)));
   });
 
   it('BACKLOG-API-2 保存されている状態が計算した値と違っても、一覧は計算した状態を返し、DevOps には書き込まない', async () => {

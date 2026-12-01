@@ -872,10 +872,10 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
     ]);
   });
 
-  it('DEVOPS-DATA-SOURCE-73 ストーリーの作成は、要求のレベルの既定の種類で、タイトル・バックログの一番上のパス・チームの既定のエリアだけを送り、親のリンクを付けない', async () => {
-    // why: チームが決めた既定の種類(1 つ目とは限らない)で作り、親の Feature はこのストーリーでは付けないため(計画 devops-work-item-create の D2、D4、Q2)
+  it('DEVOPS-DATA-SOURCE-73 Feature なしのストーリーの作成は、要求のレベルの既定の種類で、タイトル・バックログの一番上のパス・チームの既定のエリアだけを送り、親のリンクを付けない', async () => {
+    // why: チームが決めた既定の種類(1 つ目とは限らない)で作り、Feature を選ばなければ親を付けないため(計画 devops-work-item-create の D2、D4、devops-story-feature-link)
     const { ds, devops } = await setupWithFake({ process: 'custom', defaultPbiType: 'Ticket' });
-    const created = await ds.pbis.create({ title: '新しいストーリー' });
+    const created = await ds.pbis.create({ title: '新しいストーリー', featureId: null });
     expect({
       送った: devops.workItemCreates().map((c) => ({ type: c.type, ops: 送った項目(c.ops) })),
       読み直し: must(await ds.pbis.get(created.id)).fields.state,
@@ -932,7 +932,7 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
     const エリアが無い = await setupWithFake({ teamAreas: [] });
     expect({
       無いスプリント: await failureOf(断られる.ds.tasks.create({ title: '題名', parentId: null, iterationPath: 'スクラムアプリ\\無い' })),
-      エリアが無い: await failureOf(エリアが無い.ds.pbis.create({ title: '題名' })),
+      エリアが無い: await failureOf(エリアが無い.ds.pbis.create({ title: '題名', featureId: null })),
       作った: (await 断られる.ds.query.listBacklog()).teamTasks.length,
       エリアが無いときに送った: エリアが無い.devops.workItemCreates().length,
     }).toEqual({ 無いスプリント: 'unavailable', エリアが無い: 'unavailable', 作った: 0, エリアが無いときに送った: 0 });
@@ -941,9 +941,114 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
   it('DEVOPS-DATA-SOURCE-77 作成の URL のパスには、プロセスの設定で読んだ種類の名前をエンコードして入れる', async () => {
     // why: URL のパスに入れる値で別の API へトークン付きで送らないよう、DevOps から読んだ種類の名前だけを、区切りにならない形で入れるため(docs/design/security.md、計画 devops-work-item-create の Q3)
     const { ds, devops } = await setupWithFake({ process: 'agile' });
-    await ds.pbis.create({ title: '題名' });
+    await ds.pbis.create({ title: '題名', featureId: null });
     expect(devops.requests().filter((r) => r.includes('/_apis/wit/workitems/$'))).toEqual([
       `/my-org/${PROJECT.id}/_apis/wit/workitems/$User%20Story`,
     ]);
+  });
+
+  it('DEVOPS-DATA-SOURCE-90 Feature を付けたストーリーの作成は、同じ 1 回の要求で、その Feature への親のリンクを足す', async () => {
+    // why: 作ってから別の要求でリンクを足すと、途中で失敗したときに Feature の無いストーリーが残り、線表にも Epic の絞り込みにも出ないため(計画 devops-story-feature-link の D1)
+    const { ds, devops } = await setupWithFake({
+      data: data({
+        pbis: [pbi(121)],
+        tasks: [],
+        features: [{ id: 411, title: 'Feature 411', state: 'new', epicId: 501, predecessorIds: [] }],
+        epics: [{ id: 501, title: 'Epic 501', state: 'inProgress' }],
+      }),
+    });
+    const created = await ds.pbis.create({ title: '新しいストーリー', featureId: 411 });
+    expect({
+      送った: devops.workItemCreates().map((c) => 送った項目(c.ops)),
+      更新: devops.workItemPatches().length,
+      featureId: created.featureId,
+    }).toEqual({
+      送った: [
+        [
+          ['add', '/fields/System.Title', '新しいストーリー'],
+          ['add', '/fields/System.IterationPath', 'スクラムアプリ'],
+          ['add', '/fields/System.AreaPath', AREA],
+          ['add', '/relations/-', 親のリンク(411)],
+        ],
+      ],
+      更新: 0,
+      featureId: 411,
+    });
+  });
+});
+
+describe('DevOps 版はバックログの並べ替えを、チームの並べ替えの API で書く', () => {
+  /** 並び順が 121, 122, 123, 124 のバックログ。123 は完了、125 はチームのエリアの外 */
+  const 並べ替えのデータ = () =>
+    data({
+      pbis: [pbi(121), pbi(122), { ...pbi(123), state: 'done' }, pbi(124), pbi(125)],
+      tasks: [],
+    });
+  const 外のエリア = { areaPaths: { 125: 'スクラムアプリ\\別のチーム' } };
+
+  it('DEVOPS-DATA-SOURCE-85 並べ替えは、チームの並べ替えの API に、動かすストーリーと、DevOps の今の順から決めた前後の作業項目を送る', async () => {
+    // why: 並び順の値は DevOps に付けさせ、完了で一覧に出ないストーリーをまたいでも、DevOps の今の順で基準のすぐ前(後ろ)に入れるため(計画 devops-backlog-reorder の D1)
+    const { ds, devops } = await setupWithFake({ data: 並べ替えのデータ(), ...外のエリア });
+    const 前へ = await ds.pbis.move(124, { before: 122 });
+    const 後ろへ = await ds.pbis.move(121, { after: 122 });
+    expect({
+      結果: [前へ.kind, 後ろへ.kind],
+      送った: devops.reorders(),
+      経路: devops.requests().filter((r) => r.includes('workitemsorder')),
+      順: (await ds.query.listBacklog()).pbis.map((p) => p.id),
+    }).toEqual({
+      結果: ['moved', 'moved'],
+      送った: [
+        { ids: [124], previousId: 121, nextId: 122, parentId: 0 },
+        { ids: [121], previousId: 122, nextId: 0, parentId: 0 },
+      ],
+      経路: [
+        `/my-org/${PROJECT.id}/${TEAM_A.id}/_apis/work/workitemsorder`,
+        `/my-org/${PROJECT.id}/${TEAM_A.id}/_apis/work/workitemsorder`,
+      ],
+      順: [124, 122, 121],
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-86 既にその位置にあるか、基準が完了かチームのエリアの外なら、並べ替えの API を呼ばない', async () => {
+    // why: 何も変えないのに版を上げない。チームのバックログに出ていないストーリーの前後に入れないため(計画 devops-backlog-reorder の D2、D3)
+    const { ds, devops } = await setupWithFake({ data: 並べ替えのデータ(), ...外のエリア });
+    expect({
+      既にその位置: (await ds.pbis.move(121, { before: 122 })).kind,
+      完了が基準: (await ds.pbis.move(121, { before: 123 })).kind,
+      外のエリアが基準: (await ds.pbis.move(121, { after: 125 })).kind,
+      外のエリアを動かす: (await ds.pbis.move(125, { before: 121 })).kind,
+      送った: devops.reorders().length,
+      版: must(await ds.pbis.get(121)).rev,
+    }).toEqual({
+      既にその位置: 'moved',
+      完了が基準: 'notFound',
+      外のエリアが基準: 'notFound',
+      外のエリアを動かす: 'notFound',
+      送った: 0,
+      版: 1,
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-87 並べ替えの権限が無ければ、403 でも 400 の TF237111 でも、権限が無いとして失敗する', async () => {
+    // why: Readers の人(#25 で確かめた)や PIM の writer が切れた人に、「届きません」ではなく権限が無いことを知らせるため
+    const 結果 = async (status: 400 | 403) => {
+      const connection = connectionSeed({ permissions: [{ teamId: TEAM_A.id, read: true, write: status !== 400 }] });
+      const { ds, devops } = await setupWithFake({ data: 並べ替えのデータ() }, { connection });
+      if (status === 403)
+        devops.respond('_apis/work/workitemsorder', { status: 403, body: JSON.stringify({ message: 'TF401019: access denied' }) });
+      return failureOf(ds.pbis.move(124, { before: 121 }));
+    };
+    expect({ 'TF237111 の 400': await 結果(400), 403: await 結果(403) }).toEqual({ 'TF237111 の 400': 'forbidden', 403: 'forbidden' });
+  });
+
+  it('DEVOPS-DATA-SOURCE-88 DevOps が並べ替えを受け付けなければ、届かないときと同じ失敗(unavailable)にする', async () => {
+    // why: 並べ替えられたように見せず、画面が知らせを出して DevOps の今の順に読み直すため(計画 backlog-reorder)
+    const { ds, devops } = await setupWithFake({ data: 並べ替えのデータ() });
+    devops.respond('_apis/work/workitemsorder', { status: 400, body: JSON.stringify({ message: 'VS403000: invalid reorder' }) });
+    expect({
+      失敗: await failureOf(ds.pbis.move(124, { before: 121 })),
+      順: (await ds.query.listBacklog()).pbis.map((p) => p.id),
+    }).toEqual({ 失敗: 'unavailable', 順: [121, 122, 124, 125] });
   });
 });

@@ -1,4 +1,6 @@
 import type { ConnectionSeed } from '../../src/ports/connection.js';
+import type { DataSourceSeed } from '../../src/ports/seed.js';
+import type { FakeBoardOptions } from './fake-devops-board.js';
 
 /** 接続の確認のテストで使う値。ID は GUID の形にする(ドメインの検査を通るように) */
 export const TENANT = '72f988bf-86f1-41af-91ab-2d7cd011db47';
@@ -33,3 +35,27 @@ export const connectionSeed = (change: Partial<ConnectionSeed> = {}): Connection
   ],
   ...change,
 });
+
+/**
+ * 接続の確認の seed の Epic を、偽の DevOps サーバーのチーム A の Boards の作業項目にする(計画 devops-epic-choices の D4)。
+ * チーム A の Epic はチーム A のエリアに、別のチームの Epic はチームの外のエリアに置く。配列の順番が並び順になる。
+ * 偽のサーバーは Boards を 1 チームにしか持たないので、契約テストで候補を読むのはチーム A だけにする
+ */
+export function epicBoard(epics: NonNullable<ConnectionSeed['epics']>): FakeBoardOptions & { data: DataSourceSeed } {
+  const me = { id: 'dev1', displayName: 'dev1' };
+  return {
+    teamId: TEAM_A.id,
+    data: {
+      me,
+      members: [me],
+      rootPath: PROJECT.name,
+      sprints: [],
+      workingDays: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+      teamDaysOff: [],
+      pbis: [],
+      tasks: [],
+      wikiPages: [],
+      epics: epics.map(({ teamId, id, name, state }) => ({ id, title: name, state, inTeamScope: teamId === TEAM_A.id })),
+    },
+  };
+}

@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createAdoConnection, type AdoConnectionOptions } from '../../src/ports/ado/ado-connection.js';
 import type { ConnectionSeed } from '../../src/ports/connection.js';
 import { DataSourceError } from '../../src/ports/data-source.js';
+import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
+import { createMemorySettingsStore } from '../../src/ports/mock/mock-connection.js';
+import type { DataSourceSeed } from '../../src/ports/seed.js';
 import { FakeAz } from '../support/fake-az.js';
+import { backlogConfigurationJson, type FakeBoardOptions } from '../support/fake-devops-board.js';
 import { startFakeDevOps } from '../support/fake-devops.js';
 import { OTHER_TENANT, PROJECT, TEAM_A, TENANT, connectionSeed, signedIn } from '../support/connection-seed.js';
 
@@ -132,5 +136,124 @@ describe('DevOps 版の一覧と権限の確認', () => {
     devops.respond('wit/workitems', { status: 400, body: JSON.stringify({ message: 'TF401320: Rule Error for field Remaining Work.' }) });
     const result = await port.checkPermissions({ organization: 'my-org', projectId: PROJECT.id, teamId: TEAM_A.id });
     expect(result.write).toBe('unknown');
+  });
+});
+
+describe('DevOps 版の Epic の候補', () => {
+  const OTHER = 'スクラムアプリ\\チームB';
+  const story = (id: number, featureId: number, state: 'committed' | 'done' = 'committed') => ({
+    id,
+    title: `ストーリー ${id}`,
+    state,
+    iterationPath: 'スクラムアプリ',
+    description: '',
+    acceptanceCriteria: '',
+    featureId,
+  });
+  const feature = (id: number, epicId: number | null, predecessorIds: number[] = []) => ({
+    id,
+    title: `Feature ${id}`,
+    state: 'inProgress' as const,
+    epicId,
+    predecessorIds,
+  });
+  const epic = (id: number, state: 'inProgress' | 'done' | 'removed' = 'inProgress') => ({ id, title: `Epic ${id}`, state });
+  const boardData = (change: Partial<DataSourceSeed>): DataSourceSeed => ({
+    me: { id: 'dev1', displayName: 'dev1' },
+    members: [],
+    rootPath: 'スクラムアプリ',
+    sprints: [],
+    workingDays: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
+    teamDaysOff: [],
+    pbis: [],
+    tasks: [],
+    wikiPages: [],
+    ...change,
+  });
+
+  /** 同じ偽の DevOps サーバーに、接続の確認と、チーム A を保存したデータの取り口をつなぐ */
+  async function setupWithBoard(board: FakeBoardOptions & { data: DataSourceSeed }) {
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board });
+    const az = new FakeAz();
+    az.set('ok', [signedIn]);
+    cleanups.push(
+      () => devops.close(),
+      () => az.restore(),
+    );
+    const port = createAdoConnection({ organizationBaseUrl: devops.organizationBaseUrl });
+    const settings = createMemorySettingsStore({ organization: 'my-org', project: PROJECT, team: TEAM_A, pollIntervalSeconds: 30 });
+    const ds = createAdoDataSource({ settings, organizationBaseUrl: devops.organizationBaseUrl });
+    return { devops, port, ds };
+  }
+  const teamA = { organization: 'my-org', projectId: PROJECT.id, teamId: TEAM_A.id };
+
+  it('DEVOPS-CONNECTION-14 Epic の候補は、データの取り口がチームの範囲とする Epic と同じものを同じ順で返す', async () => {
+    // why: 接続設定で選べる Epic と、バックログを絞るときに使う Epic の範囲がずれると、選んだ Epic でストーリーが出なかったり、別のチームの Epic を選べたりするため(計画 devops-epic-choices の D1)
+    const { port, ds } = await setupWithBoard({
+      teamId: TEAM_A.id,
+      data: boardData({
+        pbis: [story(121, 411), story(122, 412), story(123, 413, 'done')],
+        features: [feature(411, 501, [415]), feature(412, 504), feature(413, 505), feature(415, 503)],
+        epics: [epic(505, 'done'), epic(501), epic(502), epic(503), epic(504), epic(506, 'removed')],
+      }),
+      // チームのエリアにあるのは、ストーリー 121・123 と Epic 502・505・506 だけ。
+      // 501 はチームのストーリーの Feature の親、503 は依存の先の Feature の親だけ、504 はエリアの外のストーリーの Feature の親だけ
+      areaPaths: { 122: OTHER, 411: OTHER, 412: OTHER, 413: OTHER, 415: OTHER, 501: OTHER, 503: OTHER, 504: OTHER },
+    });
+    const { epics } = await ds.query.listEpicsAndFeatures();
+    const result = await port.listEpics(teamA);
+    expect({
+      候補: result,
+      データの取り口の範囲: epics.filter((e) => e.inTeamScope).map((e) => ({ id: e.id, name: e.title, state: e.state })),
+    }).toEqual({
+      候補: {
+        kind: 'found',
+        epics: [
+          { id: 505, name: 'Epic 505', state: 'done' },
+          { id: 501, name: 'Epic 501', state: 'inProgress' },
+          { id: 502, name: 'Epic 502', state: 'inProgress' },
+        ],
+      },
+      データの取り口の範囲: [
+        { id: 505, name: 'Epic 505', state: 'done' },
+        { id: 501, name: 'Epic 501', state: 'inProgress' },
+        { id: 502, name: 'Epic 502', state: 'inProgress' },
+      ],
+    });
+  });
+
+  it('DEVOPS-CONNECTION-15 プロセスに Epic のレベルが無ければ、候補を空で返す', async () => {
+    // why: Epic を使わない(Feature より上のレベルが無い)プロセスのチームでも、接続設定を「すべて」で保存できるようにするため(計画 devops-epic-choices の Q1)
+    const { devops, port } = await setupWithBoard({
+      teamId: TEAM_A.id,
+      data: boardData({ pbis: [story(121, 411)], features: [feature(411, 501)], epics: [epic(501)] }),
+    });
+    const config = backlogConfigurationJson('scrum');
+    devops.respond('work/backlogconfiguration', {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...config, portfolioBacklogs: config.portfolioBacklogs.filter((b) => b.rank === 2) }),
+    });
+    expect(await port.listEpics(teamA)).toEqual({ kind: 'found', epics: [] });
+  });
+
+  it('DEVOPS-CONNECTION-16 Epic の候補は、読むたびにプロセスの設定を読み直す', async () => {
+    // why: 接続設定の画面は、管理者が DevOps の設定を直した後に確かめ直す場所なので、アプリを起動し直さなくても新しい設定で候補を出すため(計画 devops-epic-choices の D1)
+    const { devops, port } = await setupWithBoard({
+      teamId: TEAM_A.id,
+      data: boardData({ pbis: [story(121, 411)], features: [feature(411, 501)], epics: [epic(501)] }),
+    });
+    const config = backlogConfigurationJson('scrum');
+    devops.respond('work/backlogconfiguration', {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...config, portfolioBacklogs: config.portfolioBacklogs.filter((b) => b.rank === 2) }),
+    });
+    const before = await port.listEpics(teamA);
+    devops.clearResponses();
+    expect({ 直す前: before, 直した後: await port.listEpics(teamA) }).toEqual({
+      直す前: { kind: 'found', epics: [] },
+      直した後: { kind: 'found', epics: [{ id: 501, name: 'Epic 501', state: 'inProgress' }] },
+    });
   });
 });

@@ -13,6 +13,7 @@ import {
   TENANT,
   UNKNOWN_PROJECT_ID,
   connectionSeed,
+  epicBoard,
   signedIn,
 } from '../support/connection-seed.js';
 
@@ -32,7 +33,8 @@ const implementations: { name: string; create: CreateConnection }[] = [
   {
     name: 'DevOps 版',
     create: async (seed) => {
-      const devops = await startFakeDevOps({ seed });
+      // seed の Epic は、チーム A の Boards の作業項目として偽の DevOps サーバーに入れる(計画 devops-epic-choices の D4)
+      const devops = await startFakeDevOps({ seed, ...(seed.epics === undefined ? {} : { board: epicBoard(seed.epics) }) });
       const az = new FakeAz();
       az.set('ok', seed.signedIn === null ? [] : [seed.signedIn]);
       cleanups.push(
@@ -108,8 +110,7 @@ for (const { create } of implementations) {
   });
 }
 
-// Epic の候補はモック版だけにある。DevOps 版は #117 で implementations に入れて、同じテストを流す
-for (const { create } of implementations.filter((i) => i.name === 'モック版')) {
+for (const { create } of implementations) {
   describe('接続の確認のポートの Epic の候補', () => {
     it('CONNECTION-CONTRACT-10 チームの範囲の Epic を、状態とともにバックログの順で返す', async () => {
       // why: 接続設定の画面で、選んだチームの Epic を、保存する前に候補として出すため(計画 epic-select)。範囲は listEpicsAndFeatures の inTeamScope と同じ

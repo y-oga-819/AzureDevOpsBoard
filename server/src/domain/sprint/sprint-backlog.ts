@@ -1,10 +1,8 @@
 import type { PbiDto, Person, TaskDto, TaskState } from '../../ports/types.js';
+import { isDecomposeTask } from '../work-item/decompose.js';
+import { taskReadiness, type Readiness } from '../work-item/task-readiness.js';
 
-/** 「タスク分解」のタスクに付けるタグ(データの置き場所) */
-export const DECOMPOSE_TAG = 'app-decompose';
-
-/** 「タスク分解」のタスクか。実タスクは、これに当たらないタスク(データの置き場所の用語) */
-export const isDecomposeTask = (task: { tags: readonly string[] }) => task.tags.includes(DECOMPOSE_TAG);
+export { DECOMPOSE_TAG, isDecomposeTask } from '../work-item/decompose.js';
 
 export interface TaskCard {
   id: number;
@@ -16,6 +14,8 @@ export interface TaskCard {
   assignee: Person | null;
   /** 「タスク分解」のタスク(自動で作られたもの) */
   isDecompose: boolean;
+  /** 着手可能か依存待ちか。未着手の実タスクでなければ null(計画 task-dependency) */
+  readiness: Readiness;
 }
 
 export interface Columns {
@@ -67,10 +67,21 @@ export interface SprintBacklogInput {
   /** バックログの順に並んだ、親の PBI */
   parents: readonly PbiDto[];
   members: readonly Person[];
+  /** 依存の先の状態。スプリントのタスクに無い依存の先を読んだもの(計画 task-dependency の D1)。読めないものは無い */
+  predecessorStates?: ReadonlyMap<number, TaskState>;
+}
+
+/** スプリントのタスクの依存の先のうち、スプリントのタスクに無いもの。スプリント画面はこれだけを読み足す(計画 task-dependency の D1) */
+export function outsidePredecessorIds(tasks: readonly TaskDto[]): number[] {
+  const inSprint = new Set(tasks.map((t) => t.id));
+  return [...new Set(tasks.flatMap((t) => t.predecessorIds))].filter((id) => !inSprint.has(id));
 }
 
 /** スプリントバックログ(PBI ごとのレーン、チームタスクのレーン、完了した PBI、人) */
-export function sprintBacklog({ tasks, parents, members }: SprintBacklogInput): SprintBacklog {
+export function sprintBacklog({ tasks, parents, members, predecessorStates = new Map() }: SprintBacklogInput): SprintBacklog {
+  const inSprint = new Map(tasks.map((t) => [t.id, t.state]));
+  const stateOf = (id: number) => inSprint.get(id) ?? predecessorStates.get(id);
+  const cardsOf = (list: readonly TaskDto[]) => cardsWith(list, stateOf);
   const byParent = new Map<number, TaskDto[]>();
   const teamTasks: TaskDto[] = [];
   for (const task of tasks) {
@@ -109,7 +120,7 @@ function laneCount(list: readonly TaskDto[]): LaneCount {
   return { doneCount, totalCount: list.length, doneRatio: list.length === 0 ? 0 : doneCount / list.length };
 }
 
-function cardsOf(list: readonly TaskDto[]): { tasks: TaskCard[]; columns: Columns } {
+function cardsWith(list: readonly TaskDto[], stateOf: (id: number) => TaskState | undefined): { tasks: TaskCard[]; columns: Columns } {
   const cards = list.map((t): TaskCard => ({
     id: t.id,
     rev: t.rev,
@@ -117,6 +128,7 @@ function cardsOf(list: readonly TaskDto[]): { tasks: TaskCard[]; columns: Column
     state: t.state,
     assignee: t.assignedTo,
     isDecompose: isDecomposeTask(t),
+    readiness: taskReadiness(t, stateOf),
   }));
   return {
     tasks: cards,

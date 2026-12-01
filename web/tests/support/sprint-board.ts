@@ -8,14 +8,25 @@ const dev1 = { id: 'dev1', displayName: 'dev1' };
 const dev2 = { id: 'dev2', displayName: 'dev2' };
 
 /** rev は画面がサーバーに送り返すだけの値。送り返したことが分かるよう、タスクごとに違う値にする */
-const card = (id: number, title: string, state: TaskState, assignee: typeof dev1 | null, isDecompose = false): TaskCard => ({
+const card = (
+  id: number,
+  title: string,
+  state: TaskState,
+  assignee: typeof dev1 | null,
+  isDecompose = false,
+  readiness: TaskCard['readiness'] = null,
+): TaskCard => ({
   id,
   rev: id - 130,
   title,
   state,
   assignee,
   isDecompose,
+  readiness,
 });
+/** 着手可能(依存の先が全部終わった未着手のタスク)と、依存待ち(終わっていない依存の先の番号)。サーバーが決める(計画 task-dependency) */
+const ready: TaskCard['readiness'] = { kind: 'ready' };
+const waiting = (...on: number[]): TaskCard['readiness'] => ({ kind: 'waiting', on });
 const columnsOf = (tasks: TaskCard[]) => ({
   todo: tasks.filter((t) => t.state === 'todo'),
   inProgress: tasks.filter((t) => t.state === 'inProgress'),
@@ -36,18 +47,18 @@ const lane121 = [
   card(131, 'IdPの設定値を環境変数に移す', 'done', dev1),
   card(132, '/auth/login のリダイレクトを実装', 'done', dev1),
   card(133, 'ACSでアサーションを検証する', 'inProgress', dev1),
-  card(134, 'ログイン失敗時のエラー画面', 'todo', null),
+  card(134, 'ログイン失敗時のエラー画面', 'todo', null, false, ready),
 ];
 const lane122 = [
   card(135, '一覧APIをWIQLで実装', 'inProgress', dev2),
-  card(136, '一覧画面のテーブル', 'todo', null),
-  card(137, '並べ替えAPIの呼び出し', 'todo', null),
+  card(136, '一覧画面のテーブル', 'todo', null, false, waiting(135)),
+  card(137, '並べ替えAPIの呼び出し', 'todo', null, false, waiting(136)),
 ];
 const lane123 = [card(138, 'タスク分解', 'todo', null, true)];
 const teamTasks = [
   card(140, 'CIのNode.jsを更新', 'done', dev2),
   card(141, 'PIM申請の手順をWikiに書く', 'inProgress', dev1),
-  card(142, '依存ライブラリの脆弱性対応', 'todo', null),
+  card(142, '依存ライブラリの脆弱性対応', 'todo', null, false, ready),
 ];
 
 export const sprintBoard = (change: Partial<Extract<SprintBoard, { kind: 'found' }>> = {}): SprintBoard => ({
@@ -71,5 +82,7 @@ export const sprintBoard = (change: Partial<Extract<SprintBoard, { kind: 'found'
   next: { id: 's13' },
   isCurrent: true,
   planNext: { id: 's13', name: 'スプリント 13' },
+  // DevOps のタスクボードの URL(サーバーが組み立てる。計画 devops-links)
+  devOpsUrl: 'https://dev.azure.com/my-org/project/_sprints/taskboard/team/project/s12',
   ...change,
 });

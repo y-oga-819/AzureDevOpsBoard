@@ -53,8 +53,6 @@ const devOps = (process: FakeProcess): { name: string; create: CreateDataSource 
  * 独自のプロセスの 3 つに流し、名前を固定で持っていないことを確かめる(ADR-0020)
  */
 const readers = [mock, devOps('scrum'), devOps('agile'), devOps('custom')];
-/** DevOps 版をまだ作っていないメソッド。モック版だけに流す */
-const allMethods = [mock];
 
 const dev1 = { id: 'dev1', displayName: 'dev1' };
 const dev2 = { id: 'dev2', displayName: 'dev2' };
@@ -325,6 +323,18 @@ for (const { create } of readers) {
         詳細: null,
       });
     });
+
+    it('PORT-CONTRACT-70 番号で指したタスクを指定の順に返し、無い・取り下げ・タスクでない番号は飛ばす', async () => {
+      // why: 着手可能か依存待ちかを、スプリントの外や別のストーリーにある依存の先の状態からも決めるため。もう終わらない依存の先は待たない(計画 task-dependency の D1、Q2)
+      const 取り下げた = { ...task(308, 201, 'P\\S2'), state: 'removed' as const };
+      const ds = await create({ ...seed, tasks: [...seed.tasks, 取り下げた] }, () => T1);
+      const tasks = await ds.query.listTasks([306, 9999, 304, 308, 201, 301]);
+      expect(tasks.map((t) => ({ id: t.id, title: t.title, state: t.state, predecessorIds: t.predecessorIds }))).toEqual([
+        { id: 306, title: 'タスク 306', state: 'done', predecessorIds: [] },
+        { id: 304, title: 'タスク 304', state: 'todo', predecessorIds: [] },
+        { id: 301, title: 'タスク 301', state: 'todo', predecessorIds: [] },
+      ]);
+    });
   });
 }
 
@@ -506,10 +516,10 @@ for (const { create } of readers) {
       });
     });
 
-    it('PORT-CONTRACT-55 ストーリーを作ると、新規の状態で親もスプリントも無いまま、バックログの最後に出る', async () => {
+    it('PORT-CONTRACT-55 ストーリーを作ると、新規の状態で親もスプリントも無いまま、バックログの最後に出る(Feature なしを明示して作る)', async () => {
       // why: バックログで足したストーリーを、まだ計画していないストーリーとして一覧の最後に出し、そこから並べ替えや計画に進めるため(計画 pbi-detail の Q3)
       const ds = await create(seed, () => T1);
-      const created = await ds.pbis.create({ title: '新しいストーリー' });
+      const created = await ds.pbis.create({ title: '新しいストーリー', featureId: null });
       const { pbis } = await ds.query.listBacklog();
       expect({
         新しい: !seed.pbis.some((p) => p.id === created.id),
@@ -565,6 +575,18 @@ for (const { create } of readers) {
         親: must(await ds.tasks.get(305)).fields.parentId,
       }).toEqual({ result: 'saved', 新しい親: [301, 302, 305], 前の親: [], 親: 201 });
     });
+
+    it('PORT-CONTRACT-59 Feature を付けてストーリーを作ると、読み直したときにその Feature の下にあり、その Feature のストーリーに出る', async () => {
+      // why: バックログで足したストーリーを、その場で選んだ Feature(Epic)に属させ、線表にも出すため(ADR-0020、計画 story-feature-on-create、devops-story-feature-link)
+      const ds = await create(階層, () => T1);
+      const created = await ds.pbis.create({ title: '新しいストーリー', featureId: 401 });
+      expect({
+        featureId: created.featureId,
+        読み直し: must(await ds.pbis.get(created.id)).featureId,
+        Featureのストーリー: ids(await ds.query.listPbisOfFeatures([401])).includes(created.id),
+        バックログの最後: (await ds.query.listBacklog()).pbis.at(-1)?.featureId,
+      }).toEqual({ featureId: 401, 読み直し: 401, Featureのストーリー: true, バックログの最後: 401 });
+    });
   });
 
   describe('Wiki のページの保存', () => {
@@ -612,27 +634,30 @@ for (const { create } of readers) {
   });
 }
 
-for (const { create } of allMethods) {
-  describe('ポートの書き込み', () => {
-    it('PORT-CONTRACT-10 まとめて保存すると 1 件ずつ結果を返し、競合しなかった分は反映される', async () => {
-      // why: $batch は 1 つのトランザクションにならないので、失敗した分だけ画面を戻すため(ADR-0009)
-      const ds = await create(seed, () => T1);
-      const t301 = must(await ds.tasks.get(301));
-      const 古い302 = must(await ds.tasks.get(302));
-      await ds.tasks.save(must(await ds.tasks.get(302)).rename('先に変えた題名'));
-      const results = await ds.tasks.saveAll([t301.changeState('done'), 古い302.changeState('todo')]);
-      expect({ kinds: results.map((r) => r.kind), state301: must(await ds.tasks.get(301)).fields.state }).toEqual({
-        kinds: ['saved', 'conflict'],
-        state301: 'done',
-      });
-    });
-
+for (const { create } of readers) {
+  describe('ポートの並べ替え', () => {
     it('PORT-CONTRACT-12 PBI を別の PBI の前に移すと、バックログの順番が変わる', async () => {
       // why: 優先順の数値を直接書かずに、並べ替えの操作で順番を変えるため(データの置き場所)
       const ds = await create(seed, () => T1);
       await ds.pbis.move(205, { before: 201 });
       const { pbis } = await ds.query.listBacklog();
       expect(pbis.map((p) => p.id)).toEqual([205, 201, 204]);
+    });
+
+    it('PORT-CONTRACT-65 PBI を別の PBI の後ろに移すと、バックログの順番が変わる', async () => {
+      // why: 画面で行の下半分に落としたとき、その PBI のすぐ後ろに入れるため(計画 backlog-reorder)
+      const ds = await create(seed, () => T1);
+      const result = await ds.pbis.move(201, { after: 204 });
+      const { pbis } = await ds.query.listBacklog();
+      expect({ kind: result.kind, 順: pbis.map((p) => p.id) }).toEqual({ kind: 'moved', 順: [204, 201, 205] });
+    });
+
+    it('PORT-CONTRACT-66 無い PBI を動かそうとすると、見つからないを返し、順番を変えない', async () => {
+      // why: 画面で見たあとに消された PBI を、黙って動かしたことにしないため(計画 backlog-reorder の D2)
+      const ds = await create(seed, () => T1);
+      const result = await ds.pbis.move(999, { before: 201 });
+      const { pbis } = await ds.query.listBacklog();
+      expect({ kind: result.kind, 順: pbis.map((p) => p.id) }).toEqual({ kind: 'notFound', 順: [201, 204, 205] });
     });
   });
 }

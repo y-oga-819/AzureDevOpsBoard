@@ -23,8 +23,14 @@ export function pbiRoutes(data: DataSource, settings: SettingsStore): Hono {
   routes.post('/', async (c) => {
     const body = await bodyOf(c.req);
     if (body === null || typeof body.title !== 'string') return c.json({ error: 'invalidRequest' }, 400);
-    return c.json(await service.createPbi(body.title));
+    // 親の Feature は省くか null なら親なし。それ以外は正の整数だけ受け付ける(計画 story-feature-on-create)
+    const featureId = body.featureId ?? null;
+    if (featureId !== null && !isId(featureId)) return c.json({ error: 'invalidRequest' }, 400);
+    return c.json(await service.createPbi(body.title, featureId));
   });
+
+  /** ストーリーを作るときの親の Feature の候補 */
+  routes.get('/feature-choices', async (c) => c.json(await service.featureChoices()));
 
   /** 文字の項目を変える API。key は本文の値の名前 */
   const text = (path: string, key: string, change: (id: number, base: string, value: string) => Promise<unknown>) => {

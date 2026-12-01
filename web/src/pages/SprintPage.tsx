@@ -6,6 +6,7 @@ import { changeTaskState } from '../api/tasks';
 import { failureMessage } from './load-failure';
 import type { PlanEntryState } from './plan-entry';
 import { AddTask } from './AddTask';
+import { DevOpsLink } from './DevOpsLink';
 import { TaskDetail } from './TaskDetail';
 import { TASK_DETAIL_QUERY, useTaskEdits } from './task-edits';
 import {
@@ -37,6 +38,17 @@ const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
  * 画面で行うのは、人のチップでカードを隠すことと、見えているカードを数えることだけ(計画の D5)。
  */
 export function SprintPage() {
+  // 大きく表示。画面の中だけで覚え、スプリントを移っても続き、ほかの画面へ移ると戻る(計画 large-display の D3)
+  const [large, setLarge] = useState(false);
+  return (
+    // 大きく表示の間は、画面の枠の CSS が左のメニューを隠す(計画 large-display)
+    <div className={large ? 'sprint-page is-large' : 'sprint-page'}>
+      <SprintScreen large={large} onLargeChange={setLarge} />
+    </div>
+  );
+}
+
+function SprintScreen({ large, onLargeChange }: { large: boolean; onLargeChange: (large: boolean) => void }) {
   // 見ているスプリント。画面の中だけで覚え、開き直すと今日のスプリントに戻る(計画 sprint-navigation の D1)
   const [sprintId, setSprintId] = useState<string | undefined>(undefined);
   // カンバンとリストの切り替えは、スプリントを移っても残す(計画 sprint-navigation の D13)
@@ -48,8 +60,22 @@ export function SprintPage() {
     placeholderData: keepPreviousData,
   });
   const moving = query.isPlaceholderData;
-  const nav = (refs: { previous: SprintRef | null; next: SprintRef | null; isCurrent: boolean; planNext?: PlanNext }) => (
-    <SprintNav {...refs} planNext={refs.planNext ?? null} disabled={moving} onMove={setSprintId} />
+  const nav = (refs: {
+    previous: SprintRef | null;
+    next: SprintRef | null;
+    isCurrent: boolean;
+    planNext?: PlanNext;
+    devOpsUrl?: string | null;
+  }) => (
+    <SprintNav
+      {...refs}
+      planNext={refs.planNext ?? null}
+      devOpsUrl={refs.devOpsUrl ?? null}
+      disabled={moving}
+      onMove={setSprintId}
+      large={large}
+      onLargeChange={onLargeChange}
+    />
   );
 
   if (query.isPending) {
@@ -85,6 +111,7 @@ export function SprintPage() {
         today={board.today}
         reason={board.reason}
         planNext={board.planNext}
+        devOps={board.devOps}
         nav={nav({ previous: board.previous, next: board.next, isCurrent: true })}
       />
     );
@@ -109,7 +136,13 @@ export function SprintPage() {
       board={board}
       view={view}
       onViewChange={setView}
-      nav={nav({ previous: board.previous, next: board.next, isCurrent: board.isCurrent, planNext: board.planNext })}
+      nav={nav({
+        previous: board.previous,
+        next: board.next,
+        isCurrent: board.isCurrent,
+        planNext: board.planNext,
+        devOpsUrl: board.devOpsUrl,
+      })}
     />
   );
 }
@@ -123,16 +156,23 @@ function SprintNav({
   next,
   isCurrent,
   planNext,
+  devOpsUrl,
   disabled,
   onMove,
+  large,
+  onLargeChange,
 }: {
   previous: SprintRef | null;
   next: SprintRef | null;
   isCurrent: boolean;
   /** 「次のスプリントを計画」の行き先。null なら出さない(計画 plan-entry の D2) */
   planNext: PlanNext;
+  /** 見ているスプリントの DevOps のタスクボード。null なら出さない(空の状態と見つからないときは本文の側に出す。計画 devops-links の D3、D6) */
+  devOpsUrl: string | null;
   disabled: boolean;
   onMove: (sprintId: string | undefined) => void;
+  large: boolean;
+  onLargeChange: (large: boolean) => void;
 }) {
   return (
     <div className="sprint-nav">
@@ -147,7 +187,12 @@ function SprintNav({
       <button type="button" className="button" disabled={disabled || next === null} onClick={() => onMove(next?.id)}>
         次 ›
       </button>
+      {/* 会議で映すための大きく表示。押されている間は文言を変えず、押された見た目にする(計画 large-display の D5、D6) */}
+      <button type="button" className={large ? 'button is-on' : 'button'} aria-pressed={large} onClick={() => onLargeChange(!large)}>
+        大きく表示
+      </button>
       {planNext !== null && <PlanLink sprint={planNext}>次のスプリントを計画</PlanLink>}
+      {devOpsUrl !== null && <DevOpsLink url={devOpsUrl}>DevOpsで開く ↗</DevOpsLink>}
     </div>
   );
 }
@@ -221,17 +266,19 @@ function emptyMessage(reason: NoCurrentSprintReason): { heading: string; body: R
 
 /**
  * 画面イメージのスプリント画面(開始前・空の状態)。次に始まるスプリントがあれば、計画を始める文とリンクを出す(計画 plan-entry の D3)。
- * DevOps へのリンクは #30 で足す
+ * DevOps へのリンクは、次のスプリントがあればそのスプリント、無ければチームの設定を開く(計画 devops-links の D3)
  */
 function EmptySprint({
   today,
   reason,
   planNext,
+  devOps,
   nav,
 }: {
   today: string;
   reason: NoCurrentSprintReason;
   planNext: PlanNext;
+  devOps: { kind: 'sprint' | 'teamSettings'; url: string } | null;
   nav: ReactNode;
 }) {
   const headingId = useId();
@@ -254,7 +301,18 @@ function EmptySprint({
             </>
           )}
         </p>
-        {planNext !== null && <PlanLink sprint={planNext}>{`${planNext.name} の計画を始める`}</PlanLink>}
+        {(planNext !== null || devOps !== null) && (
+          <div className="empty-actions">
+            {planNext !== null && <PlanLink sprint={planNext}>{`${planNext.name} の計画を始める`}</PlanLink>}
+            {/* 画面イメージのとおり、次のスプリントはボタンの見た目、チームの設定は文字のリンクにする */}
+            {devOps?.kind === 'sprint' && (
+              <DevOpsLink url={devOps.url} className="button is-large">
+                DevOpsでスプリントを見る ↗
+              </DevOpsLink>
+            )}
+            {devOps?.kind === 'teamSettings' && <DevOpsLink url={devOps.url}>DevOpsのチーム設定を開く ↗</DevOpsLink>}
+          </div>
+        )}
         <div className="note">スプリントは DevOps のチーム設定で管理しています(作成・日付の変更はチーム管理者)</div>
       </section>
     </div>
@@ -671,6 +729,12 @@ function KanbanCard({
       </button>
       <div className="task-meta">
         {card.isDecompose && <span className="badge">自動生成</span>}
+        {/* 未着手の列にあるカードにだけ出す。動かした直後、読み直すまでの間に前の印を出さないため(計画 task-dependency の D5) */}
+        {card.state === 'todo' && card.readiness !== null && (
+          <span className={card.readiness.kind === 'ready' ? 'badge is-ready' : 'badge is-waiting'}>
+            {card.readiness.kind === 'ready' ? '着手可能' : `依存待ち ${card.readiness.on.map((id) => `#${id}`).join('、')}`}
+          </span>
+        )}
         <span className={card.assignee === null ? 'who is-none' : 'who'}>{card.assignee?.displayName ?? '未割当'}</span>
       </div>
     </li>

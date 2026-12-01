@@ -235,10 +235,46 @@ select {
   border-color: var(--field-line);
   color: var(--disabled);
 }
+/* 押されている間のボタン(「大きく表示」。人のチップの選ばれた見た目に合わせる。計画 large-display の D6) */
+.button.is-on {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
 /* ボタンの見た目のリンク(「次のスプリントを計画」「スプリント N の計画を始める」) */
 a.button {
   display: inline-flex;
   align-items: center;
+  text-decoration: none;
+}
+/* DevOps の画面を新しいタブで開くリンク(計画 devops-links)。画面イメージのとおり、見出しの右と詳細の下は文字のリンク */
+.devops-link {
+  font-size: 13px;
+  color: var(--primary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.devops-link:hover {
+  text-decoration: underline;
+}
+.save-status .save-status-link {
+  margin-left: auto;
+  font-size: 12px;
+}
+/* 空の状態の「スプリント N の計画を始める」と「DevOpsでスプリントを見る ↗」を並べる */
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.devops-link.button.is-large {
+  height: 44px;
+  padding: 0 16px;
+  color: var(--ink);
+}
+.devops-link.button:hover {
   text-decoration: none;
 }
 .sprint-nav .plan-link {
@@ -326,6 +362,7 @@ a.button {
 .sprint-nav {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 .sprint-nav .button {
@@ -355,6 +392,24 @@ a.button {
   font-size: 12px;
   color: var(--sub);
   margin-top: 4px;
+}
+/*
+ * 大きく表示(計画 large-display)。スプリント画面の中身を zoom でまとめて拡大し、左のメニューを隠して幅の上限を外す。
+ * 倍率は、1920px の画面で今の最大の幅とほぼ同じ配置になる 1.5 倍、狭い画面ではカンバンの 3 列が窮屈にならない 1.25 倍(D2)
+ */
+.app-body:has(.sprint-page.is-large) .app-nav {
+  display: none;
+}
+.sprint-page.is-large {
+  zoom: 1.25;
+}
+@media (min-width: 1600px) {
+  .sprint-page.is-large {
+    zoom: 1.5;
+  }
+}
+.sprint-page.is-large .sprint {
+  max-width: none;
 }
 .sprint {
   max-width: 1240px;
@@ -682,6 +737,15 @@ a.button {
   background: #efefec;
   color: var(--sub);
 }
+/* 着手可能と依存待ち(画面イメージのカンバンの未着手のカード。計画 task-dependency) */
+.badge.is-ready {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.badge.is-waiting {
+  background: #fdebd8;
+  color: var(--warning);
+}
 .badge.is-unplanned {
   background: #fdebd8;
   color: var(--warning);
@@ -839,6 +903,83 @@ a.button {
   font: inherit;
   font-size: 17px;
   font-weight: 700;
+}
+/* 依存するタスク(画面イメージのタスク詳細ドロワー。計画 task-dependency) */
+.dependencies {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dependencies-head {
+  font-size: 12px;
+  color: var(--sub);
+}
+.dependencies .hint {
+  color: var(--sub);
+  font-size: 12px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+  background: #efefec;
+  color: var(--ink);
+  font-size: 12px;
+}
+.chip.is-done {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.chip.is-unknown {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.chip-remove {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.chip-remove::before {
+  content: '×';
+}
+.chip-add {
+  align-self: flex-start;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px dashed #c9cbcf;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--sub);
+  font-size: 12px;
+}
+.dependency-pick {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.dependency-pick select {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  padding: 0 8px;
+  background: var(--surface);
+  color: var(--ink);
 }
 .memo {
   display: flex;
@@ -1983,4 +2124,16 @@ a.button {
   font-size: 13px;
   font-weight: 400;
   color: var(--sub);
+}
+/* ストーリーを追加する欄の親の Feature(計画 story-feature-on-create) */
+.feature-select {
+  display: block;
+  width: 100%;
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
 }

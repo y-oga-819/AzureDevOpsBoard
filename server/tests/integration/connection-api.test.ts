@@ -4,14 +4,14 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/http/app.js';
 import { createAdoConnection } from '../../src/ports/ado/ado-connection.js';
-import type { ConnectionPort, SettingsStore } from '../../src/ports/connection.js';
+import type { ConnectionPort, ConnectionSeed, SettingsStore } from '../../src/ports/connection.js';
 import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed } from '../../src/ports/mock/sample-seed.js';
 import { createFileSettingsStore } from '../../src/ports/settings/file-settings-store.js';
 import { FakeAz, fakeToken } from '../support/fake-az.js';
 import { startFakeDevOps, type FakeResponse } from '../support/fake-devops.js';
-import { PROJECT, TEAM_A, TEAM_READ_ONLY, TENANT, connectionSeed, signedIn } from '../support/connection-seed.js';
+import { PROJECT, TEAM_A, TEAM_READ_ONLY, TENANT, connectionSeed, epicBoard, signedIn } from '../support/connection-seed.js';
 
 const PORT = 4870;
 const TOKEN = 'test-session-token';
@@ -52,9 +52,8 @@ function appWith({ connection, settings, logs = [] }: { connection: ConnectionPo
 }
 
 /** DevOps 版を偽の DevOps サーバーと偽の az に向けて差し込む */
-async function appWithDevOps(logs: string[] = []) {
-  const seed = connectionSeed();
-  const devops = await startFakeDevOps({ seed });
+async function appWithDevOps(logs: string[] = [], seed: ConnectionSeed = connectionSeed()) {
+  const devops = await startFakeDevOps({ seed, ...(seed.epics === undefined ? {} : { board: epicBoard(seed.epics) }) });
   const az = new FakeAz();
   az.set('ok', [signedIn]);
   cleanups.push(
@@ -207,10 +206,19 @@ describe('接続設定の Epic の API', () => {
     expect(await get(epicsPath('../other'))).toEqual({ status: 400, body: { error: 'invalidTeamId' } });
   });
 
-  it('CONNECTION-API-13 DevOps 版では、Epic の候補は準備中(501)を返す', async () => {
-    // why: DevOps 版の読み取りは別のストーリー(#117)で作るので、それまでは画面が「すべて」だけを出せるよう、準備中と分かる応答にするため
-    const { get } = await appWithDevOps();
-    expect((await get(epicsPath(TEAM_A.id))).status).toBe(501);
+  it('CONNECTION-API-13 DevOps 版でも、チームの終わっていない Epic を候補として返す', async () => {
+    // why: 本物の DevOps につないだときも、接続設定の画面で Epic を選んでバックログを絞れるようにするため(計画 devops-epic-choices)
+    const { get } = await appWithDevOps(
+      [],
+      connectionSeed({
+        epics: [
+          { teamId: TEAM_A.id, id: 90, name: '申請フォーム', state: 'done' },
+          { teamId: TEAM_READ_ONLY.id, id: 200, name: '別のチームの Epic', state: 'inProgress' },
+          { teamId: TEAM_A.id, id: 100, name: '案件管理アプリ', state: 'inProgress' },
+        ],
+      }),
+    );
+    expect(await get(epicsPath(TEAM_A.id))).toEqual({ status: 200, body: { kind: 'found', epics: [{ id: 100, name: '案件管理アプリ' }] } });
   });
 });
 

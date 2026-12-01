@@ -21,6 +21,8 @@ const TODAY = '2026-11-27';
 const staticRoot = mkdtempSync(join(tmpdir(), 'board-web-'));
 writeFileSync(join(staticRoot, 'index.html'), '<!doctype html><title>バックログ</title>');
 const headers = { host: `127.0.0.1:${PORT}`, cookie: `board_session=${TOKEN}` };
+/** 接続設定のプロジェクトの DevOps の URL(計画 devops-links) */
+const プロジェクトのURL = `https://dev.azure.com/my-org/${encodeURIComponent('スクラムアプリ')}`;
 const チームAの設定: ConnectionSettings = { organization: 'my-org', project: PROJECT, team: TEAM_A, pollIntervalSeconds: 30 };
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -122,8 +124,9 @@ describe('スプリント画面の API', () => {
     expect(DevOps版).toEqual(モック版);
   });
 
-  it('SPRINT-BOARD-API-3 今日を含むスプリントが無ければ、無い理由と今日と、案内に使うスプリントの名前と期間だけを返す', async () => {
-    // why: 今日を含むスプリントが無くても、画面がエラーではなく、理由ごとの案内を出せるようにするため。ID と Iteration のパスは画面で使わないので返さない
+  it('SPRINT-BOARD-API-3 今日を含むスプリントが無ければ、無い理由と今日と、案内に使うスプリントの名前と期間と、DevOps のチームの設定の URL を返す', async () => {
+    // why: 今日を含むスプリントが無くても、画面がエラーではなく、理由ごとの案内を出せるようにするため。ID と Iteration のパスは画面で使わないので返さない。
+    // 全部終わっていれば、次のスプリントを作ってもらうチームの設定を DevOps で開けるようにする(計画 devops-links の D3)
     expect(await getSprintBoard(mockData(), { today: '2027-06-01' })).toEqual({
       status: 200,
       body: {
@@ -133,6 +136,7 @@ describe('スプリント画面の API', () => {
         previous: { id: sprintId(13) },
         next: null,
         planNext: null,
+        devOps: { kind: 'teamSettings', url: `${プロジェクトのURL}/${encodeURIComponent('チームA')}/_settings/work-team?_a=iterations` },
       },
     });
   });
@@ -232,6 +236,27 @@ describe('スプリント画面の API で前後のスプリントへ移る', ()
   });
 });
 
+describe('スプリント画面から DevOps を開く', () => {
+  /** そのスプリントの DevOps のタスクボードの URL */
+  const タスクボード = (n: number) =>
+    `${プロジェクトのURL}/_sprints/taskboard/${encodeURIComponent('チームA')}/${encodeURIComponent('スクラムアプリ')}/${encodeURIComponent(`スプリント ${n}`)}`;
+
+  it('SPRINT-BOARD-API-15 見ているスプリントの DevOps のタスクボードの URL を返し、前のスプリントを見ればそのスプリントの URL を返す', async () => {
+    // why: 見出しの「DevOpsで開く ↗」で、プロジェクト・チーム・スプリントを選び直さずに、見ているスプリントを DevOps で開けるようにするため(計画 devops-links の D1、D2)
+    const [今日, 前] = await Promise.all([getSprintBoard(mockData()), getSprintBoard(mockData(), { sprint: sprintId(11) })]);
+    expect({ 今日: 今日.body.devOpsUrl, 前: 前.body.devOpsUrl }).toEqual({ 今日: タスクボード(12), 前: タスクボード(11) });
+  });
+
+  it('SPRINT-BOARD-API-16 スプリントが始まる前なら、次に始まるスプリントのタスクボードの URL を返す', async () => {
+    // why: 空の状態の「DevOpsでスプリントを見る ↗」で、これから始まるスプリントの中身を DevOps で確かめられるようにするため(計画 devops-links の D3)
+    const { body } = await getSprintBoard(mockData(), { today: '2026-11-01' });
+    expect({ reason: (body.reason as { kind: string }).kind, devOps: body.devOps }).toEqual({
+      reason: 'notStarted',
+      devOps: { kind: 'sprint', url: タスクボード(11) },
+    });
+  });
+});
+
 describe('Epic を選んだときのスプリント画面', () => {
   it('SPRINT-BOARD-API-14 Epic を選んでいても、スプリント画面は Epic で絞らない', async () => {
     // why: スプリントはチームのもので、Epic の切り替えの時期に前の Epic の残りがデイリーで見えなくなるのを防ぐため(ADR-0020)
@@ -240,6 +265,36 @@ describe('Epic を選んだときのスプリント画面', () => {
       getSprintBoard(mockData()),
     ]);
     expect(絞った).toEqual(すべて);
+  });
+});
+
+describe('カードの着手可能と依存待ち', () => {
+  it('SPRINT-BOARD-API-20 カードに着手可能か依存待ちを返し、スプリントの外の依存の先は状態を読んで決める', async () => {
+    // why: 別のスプリントや別のストーリーにある依存の先も、その状態で着手できるかを決めるため。スプリントの中だけで決めると、終わっていないタスクを待っているのに着手可能と出る(計画 task-dependency の D1)
+    const seed = sampleSeed(TODAY);
+    // #134 はスプリント 11 の完了した #118 を、#142 はスプリント未設定の未着手の #160 を待つ
+    const tasks = seed.tasks.map((t) =>
+      t.id === 134 ? { ...t, predecessorIds: [118] } : t.id === 142 ? { ...t, predecessorIds: [160] } : t,
+    );
+    const { body } = await getSprintBoard(mockData({ ...seed, tasks }));
+    const view = body as {
+      lanes: { tasks: { id: number; readiness: unknown }[] }[];
+      teamLane: { tasks: { id: number; readiness: unknown }[] };
+    };
+    const readiness = Object.fromEntries([...view.lanes.flatMap((l) => l.tasks), ...view.teamLane.tasks].map((t) => [t.id, t.readiness]));
+    expect(readiness).toEqual({
+      131: null,
+      132: null,
+      133: null,
+      134: { kind: 'ready' },
+      135: null,
+      136: { kind: 'waiting', on: [135] },
+      137: { kind: 'waiting', on: [136] },
+      138: null,
+      140: null,
+      141: null,
+      142: { kind: 'waiting', on: [160] },
+    });
   });
 });
 

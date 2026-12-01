@@ -78,7 +78,8 @@ describe('タスク詳細を開く', () => {
     // why: 親の無いタスクと、親の PBI が DevOps で消されたタスクを、読めない値で隠さずに見分けられるようにするため
     開く({
       'GET /api/tasks/142': 詳細({ id: 142, title: '依存ライブラリの脆弱性対応', parent: null }),
-      'GET /api/tasks/134': 詳細({ parent: { id: 121, title: null } }),
+      // 候補(未完了のストーリー)にも無い親
+      'GET /api/tasks/134': 詳細({ parent: { id: 124, title: null } }),
     });
     await 準備();
     const チームタスク = await 詳細を開く('#142 依存ライブラリの脆弱性対応');
@@ -86,12 +87,12 @@ describe('タスク詳細を開く', () => {
     const なし = 項目(チームタスク, '親ストーリー');
     fireEvent.click(screen.getByRole('button', { name: '#134 ログイン失敗時のエラー画面' }));
     await waitFor(() => expect(タイトル欄(チームタスク).value).toBe('ログイン失敗時のエラー画面'));
-    expect({ なし, 番号だけ: 項目(チームタスク, '親ストーリー') }).toEqual({ なし: 'なし(チームタスク)', 番号だけ: '#121' });
+    expect({ なし, 番号だけ: 項目(チームタスク, '親ストーリー') }).toEqual({ なし: 'なし(チームタスク)', 番号だけ: '#124' });
   });
 
   it('TASK-DETAIL-SCREEN-15 スプリントに入っていなければ、スプリントに「未設定」と出す', async () => {
     // why: バックログ(ルート)や他のチームの Iteration にあるタスクを、空欄にせず見分けられるようにするため
-    開く({ 'GET /api/tasks/134': 詳細({ sprintName: null }) });
+    開く({ 'GET /api/tasks/134': 詳細({ sprintId: null, sprintName: null }) });
     await 準備();
     const drawer = await 詳細を開く('#134 ログイン失敗時のエラー画面');
     await 読み終わる(drawer);

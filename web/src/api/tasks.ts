@@ -36,6 +36,8 @@ export interface TaskDetail {
   rev: number;
   title: string;
   state: TaskState;
+  /** チームのスプリントの id。入っていなければ null。スプリントを変えるときに見た値として送る */
+  sprintId: string | null;
   /** チームのスプリントに入っていなければ null */
   sprintName: string | null;
   assignee: { displayName: string } | null;
@@ -45,6 +47,8 @@ export interface TaskDetail {
   parent: { id: number; title: string | null } | null;
   /** メモ。テキストとして出し、HTML として出さない */
   memo: string;
+  /** 依存するタスク(依存の順)。題名と状態は読めなければ null(計画 task-dependency) */
+  predecessors: Predecessor[];
   /** 最後に変えた人の表示名(読めなければ null)と、それが自分か(サーバーが決める)と、時刻(ISO 8601) */
   lastChange: { by: string | null; byMe: boolean; at: string };
 }
@@ -176,4 +180,83 @@ export function attachTask(id: number, parentId: number, sprintId: string | null
 /** チームタスクを取り下げる */
 export function removeTask(id: number): Promise<RemoveTaskResult> {
   return call<RemoveTaskResult>(`/api/tasks/${id}/remove`, { method: 'POST' });
+}
+
+/** タスク詳細のスプリントと親ストーリーの候補(GET /api/tasks/choices。計画 task-move) */
+export type TaskChoicesView =
+  { kind: 'found'; sprints: { id: string; name: string }[]; parents: { id: number; title: string }[] } | { kind: 'notConfigured' };
+
+export function fetchTaskChoices(): Promise<TaskChoicesView> {
+  return call<TaskChoicesView>('/api/tasks/choices');
+}
+
+/** スプリントを変えた結果(PATCH /api/tasks/:id/sprint) */
+export type ChangeSprintResult =
+  | { kind: 'saved'; task: { id: number; rev: number; sprintId: string | null; sprintName: string | null } }
+  /** 先にスプリントが変わっていた。sprintName は今のスプリント(未設定なら null) */
+  | { kind: 'conflict'; latest: { sprintName: string | null } }
+  | { kind: 'sprintNotFound' }
+  | { kind: 'notFound' }
+  | { kind: 'notConfigured' };
+
+/** スプリントを変える。base は画面で見たスプリントの id、sprintId は選んだスプリント(null は未設定) */
+export function changeTaskSprint(id: number, base: string | null, sprintId: string | null): Promise<ChangeSprintResult> {
+  return call<ChangeSprintResult>(`/api/tasks/${id}/sprint`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ base, sprintId }),
+  });
+}
+
+/** 親ストーリーを変えた結果(PATCH /api/tasks/:id/parent-story) */
+export type ChangeParentResult =
+  | { kind: 'saved'; task: { id: number; rev: number; parent: TaskDetail['parent'] } }
+  /** 先に親が変わっていた。parent は今の親(なしなら null) */
+  | { kind: 'conflict'; latest: { parent: TaskDetail['parent'] } }
+  | { kind: 'parentNotFound' }
+  | { kind: 'notFound' }
+  | { kind: 'notConfigured' };
+
+/** 親ストーリーを変える。base は画面で見た親の番号、parentId は選んだストーリー(null はなし。チームタスクにする) */
+export function changeTaskParent(id: number, base: number | null, parentId: number | null): Promise<ChangeParentResult> {
+  return call<ChangeParentResult>(`/api/tasks/${id}/parent-story`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ base, parentId }),
+  });
+}
+
+/** 依存するタスク 1 件。題名と状態は読めなければ null(消された、取り下げた) */
+export type Predecessor = { id: number; title: string | null; state: TaskState | null };
+
+/** 依存するタスクの候補(GET /api/tasks/:id/predecessor-choices。計画 task-dependency) */
+export type PredecessorChoicesView =
+  { kind: 'found'; tasks: { id: number; title: string }[] } | { kind: 'notFound' } | { kind: 'notConfigured' };
+
+/** 依存を足した・外した結果 */
+export type ChangeDependencyResult =
+  | { kind: 'saved'; task: { id: number; rev: number; predecessors: Predecessor[] } }
+  /** 足すと循環になる。何も保存していない */
+  | { kind: 'cycle' }
+  /** 足すタスクが無いか、取り下げてある */
+  | { kind: 'predecessorNotFound' }
+  | { kind: 'notFound' }
+  | { kind: 'notConfigured' };
+
+export function fetchPredecessorChoices(id: number): Promise<PredecessorChoicesView> {
+  return call<PredecessorChoicesView>(`/api/tasks/${id}/predecessor-choices`);
+}
+
+/** 依存の先を足す。もう足してあれば何も変えない */
+export function addTaskPredecessor(id: number, predecessorId: number): Promise<ChangeDependencyResult> {
+  return call<ChangeDependencyResult>(`/api/tasks/${id}/predecessors`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ predecessorId }),
+  });
+}
+
+/** 依存の先を外す。もう無ければ何も変えない */
+export function removeTaskPredecessor(id: number, predecessorId: number): Promise<ChangeDependencyResult> {
+  return call<ChangeDependencyResult>(`/api/tasks/${id}/predecessors/${predecessorId}`, { method: 'DELETE' });
 }
