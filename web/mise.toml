@@ -12,7 +12,12 @@ if [[ "${PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD:-}" == "1" ]]; then
   exit 0
 fi
 if [[ -n "${CI:-}" ]]; then
-  npx playwright install --with-deps chromium
+  # CI(GitHub の ubuntu-24.04)では --with-deps を付けない。Chromium が使うライブラリはランナーに入っており、
+  # --with-deps が足すのはフォントだけで、そのために apt-get update とダウンロードが毎回走り、
+  # Ubuntu のミラーが遅い日は 4 分以上かかっていた(E2E は文字や要素で確かめ、画面の画像は比べないのでフォントは要らない)。
+  # ランナーからライブラリが消えたときは、E2E の起動で足りないライブラリの名前が出るので、そのときに --with-deps を戻す。
+  # --only-shell: E2E はヘッドレスでしか動かさないので、ヘッドレス用の Chromium だけを入れる
+  npx playwright install --only-shell chromium
 else
   npx playwright install chromium
 fi
