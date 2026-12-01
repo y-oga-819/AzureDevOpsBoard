@@ -142,6 +142,40 @@ describe('プロセスの設定の読み方', () => {
     );
   });
 
+  it('WORK-ITEM-PROCESS-8 作るときの種類は、バックログ設定の既定の種類で、既定が無いか扱う種類に無ければ扱う種類の 1 つ目にする', () => {
+    // why: アプリで足したストーリーとタスクを、DevOps の画面でバックログから足したときと同じ種類で作るため(計画 devops-work-item-create の D2)
+    const 既定を変える = (要求の既定: unknown, タスクの既定: unknown) => ({
+      ...バックログ設定(['User Story', 'Ticket', 'Bug'], ['Task', 'Bug']),
+      requirementBacklog: {
+        rank: 1,
+        workItemTypes: ['User Story', 'Ticket', 'Bug'].map(種類),
+        ...(要求の既定 === undefined ? {} : { defaultWorkItemType: 要求の既定 }),
+      },
+      taskBacklog: {
+        rank: 0,
+        workItemTypes: ['Task', 'Bug'].map(種類),
+        ...(タスクの既定 === undefined ? {} : { defaultWorkItemType: タスクの既定 }),
+      },
+    });
+    const 表 = [
+      { id: '既定が 2 つ目の種類', 設定: 既定を変える(種類('Ticket'), 種類('Task')) },
+      { id: '既定が無い', 設定: 既定を変える(undefined, undefined) },
+      { id: '既定が Bug の分類', 設定: 既定を変える(種類('Bug'), 種類('Bug')) },
+      { id: '既定の形が違う', 設定: 既定を変える('Ticket', { name: 42 }) },
+    ];
+    expect(
+      表.map(({ id, 設定 }) => {
+        const process = 読めた(readProcess(設定, Agileの種類));
+        return { id, pbi: process.defaultPbiType, task: process.defaultTaskType };
+      }),
+    ).toEqual([
+      { id: '既定が 2 つ目の種類', pbi: 'Ticket', task: 'Task' },
+      { id: '既定が無い', pbi: 'User Story', task: 'Task' },
+      { id: '既定が Bug の分類', pbi: 'User Story', task: 'Task' },
+      { id: '既定の形が違う', pbi: 'User Story', task: 'Task' },
+    ]);
+  });
+
   it('WORK-ITEM-PROCESS-7 Feature と Epic のレベルの種類は、Story より上のレベルを rank の順に並べた 1 つ目と 2 つ目から読み、rank が無ければ無いとする', () => {
     // why: 継承プロセスで Feature や Epic の名前を変えても読め、上のレベルが分からない設定でも、Feature を使わないスプリント画面などは読めるようにするため(ADR-0020、計画 devops-epic-feature-read の D2)
     const 表 = [

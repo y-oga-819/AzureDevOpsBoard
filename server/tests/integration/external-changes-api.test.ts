@@ -12,6 +12,7 @@ import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed } from '../../src/ports/mock/sample-seed.js';
 import { FakeAz } from '../support/fake-az.js';
 import { startFakeDevOps } from '../support/fake-devops.js';
+import { startDevOpsApp } from '../support/devops-app.js';
 import { must } from '../support/must.js';
 import { PROJECT, TEAM_A, connectionSeed, signedIn } from '../support/connection-seed.js';
 
@@ -225,5 +226,56 @@ describe('このアプリの保存の記録', () => {
     const 何も書かなかった = ownSaves.list().length;
     await 包んだ.tasks.save(タスク.rename('変えた題名'));
     expect({ 何も書かなかった, 書いた: ownSaves.list().map((s) => s.id) }).toEqual({ 何も書かなかった: 0, 書いた: [134] });
+  });
+
+  it('EXTERNAL-CHANGES-API-11 DevOps 版で、ストーリーの下にタスクを作っても、チームタスクを付けても、親のストーリーを他の人の変更として数えない', async () => {
+    // why: DevOps では親子のリンクを付けると親のストーリーにも版が付くので、自分の操作のたびに「他の人の変更」と知らせないため(計画 devops-work-item-create の D8)
+    let now = new Date('2026-11-27T01:10:00.000Z');
+    const { 呼ぶ, close } = await startDevOpsApp({ port: PORT, staticRoot, today: TODAY, now: () => now, data: sampleSeed(TODAY) });
+    try {
+      const 取り込む = async (cursor?: string) =>
+        (await 呼ぶ('GET', cursor === undefined ? '/api/sync' : `/api/sync?cursor=${encodeURIComponent(cursor)}`)).body as {
+          cursor: string;
+          changedCount: number | null;
+        };
+      const 開いたとき = await 取り込む();
+      now = new Date('2026-11-27T01:11:00.000Z');
+      await 呼ぶ('POST', '/api/tasks', { title: '画面の文言を見直す', parentId: 124, sprintId: null });
+      await 呼ぶ('PATCH', '/api/tasks/170/parent', { parentId: 125, sprintId: null });
+      now = new Date('2026-11-27T01:12:00.000Z');
+      expect((await 取り込む(開いたとき.cursor)).changedCount).toBe(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('EXTERNAL-CHANGES-API-12 リンクを付ける間に他の人が親のストーリーを変えていたら、親のストーリーを自分の保存として覚えない', async () => {
+    // why: 版が 2 つ以上上がっていたら他の人の変更が混ざっているので、取りこぼすより二重に数えるほうを選ぶため(計画 external-changes-sync の D4、devops-work-item-create の D8)
+    const data = createMockDataSource({ seed: sampleSeed(TODAY), now: () => new Date('2026-11-27T01:00:00.000Z') });
+    const 親の版を上げる = async (id: number, times: number) => {
+      for (let i = 0; i < times; i++) await data.pbis.save(must(await data.pbis.get(id)).rename(`親 ${i}`));
+    };
+    // DevOps のように、リンクを付けると親の版が 1 つ上がるデータソース。2 つ目の作成では、間に他の人の変更も入る
+    let 他の人も変える = false;
+    const { data: 包んだ, ownSaves } = recordOwnSaves({
+      ...data,
+      tasks: {
+        ...data.tasks,
+        create: async (input) => {
+          const created = await data.tasks.create(input);
+          if (input.parentId !== null) await 親の版を上げる(input.parentId, 他の人も変える ? 2 : 1);
+          return created;
+        },
+      },
+    });
+    await 包んだ.tasks.create({ title: 'リンクだけ', parentId: 124, iterationPath: 'スクラムアプリ' });
+    他の人も変える = true;
+    await 包んだ.tasks.create({ title: '他の人の変更も入った', parentId: 125, iterationPath: 'スクラムアプリ' });
+    expect(
+      ownSaves
+        .list()
+        .filter((s) => s.id === 124 || s.id === 125)
+        .map((s) => s.id),
+    ).toEqual([124]);
   });
 });

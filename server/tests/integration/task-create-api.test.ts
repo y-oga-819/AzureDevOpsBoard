@@ -8,6 +8,7 @@ import { DataSourceError, type DataSource } from '../../src/ports/data-source.js
 import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed, sprintId } from '../../src/ports/mock/sample-seed.js';
+import { startDevOpsApp } from '../support/devops-app.js';
 import { must } from '../support/must.js';
 import { PROJECT, TEAM_A, connectionSeed } from '../support/connection-seed.js';
 
@@ -241,5 +242,38 @@ describe('タスクを作る API', () => {
     await 作る({ title: '絞り込みの API を作る', parentId: 126, sprintId: null });
     const pbi = must(await data.pbis.get(126));
     expect({ state: pbi.fields.state, iterationPath: pbi.fields.iterationPath }).toEqual({ state: 'approved', iterationPath: ルート });
+  });
+
+  it('TASK-CREATE-API-16 DevOps 版でも、PBI の下にタスクを足すと DevOps に作られ、親の PBI の状態が書き戻される', async () => {
+    // why: タスクの追加と PBI の書き戻しはモック版で作ったので、DevOps 版に切り替えても同じ流れで本物の DevOps に書くことを、API で確かめるため(計画 devops-work-item-create)
+    const now = new Date('2026-11-27T01:10:00.000Z');
+    const { data, devops, 呼ぶ, close } = await startDevOpsApp({
+      port: PORT,
+      staticRoot,
+      today: TODAY,
+      now: () => now,
+      data: sampleSeed(TODAY),
+    });
+    try {
+      const { status, body } = await 呼ぶ('POST', '/api/tasks', {
+        title: 'ログインの監査ログを出す',
+        parentId: 120,
+        sprintId: sprintId(12),
+      });
+      const id = (body.task as { id: number }).id;
+      expect({
+        status,
+        作った: devops.workItemCreates().length,
+        タスク: await 作ったタスク(data, id),
+        PBIの保存された状態: must(await data.pbis.get(120)).fields.state,
+      }).toEqual({
+        status: 200,
+        作った: 1,
+        タスク: { title: 'ログインの監査ログを出す', state: 'todo', assignedTo: null, parentId: 120, iterationPath: スプリント12 },
+        PBIの保存された状態: 'committed',
+      });
+    } finally {
+      await close();
+    }
   });
 });
