@@ -143,6 +143,12 @@ describe の名前: 「DevOps 版の Epic の候補」
 
 網羅の軸: 範囲の決め方の行ごとの確かめは DEVOPS-DATA-SOURCE-70 に任せ、ここでは「同じ関数を使っている」ことと、レベルが無いとき、設定を覚えないことを見る。
 
+### 統合: 接続設定の API
+
+| ID | テスト名 | 状態 |
+|---|---|---|
+| CONNECTION-API-13 | DevOps 版でも、チームの終わっていない Epic を候補として返す | 変更(前は「DevOps 版では、Epic の候補は準備中(501)を返す」) |
+
 ### E2E
 
 追加なし(画面は変わらない)。
@@ -151,13 +157,13 @@ describe の名前: 「DevOps 版の Epic の候補」
 
 - 接続設定の画面のテスト(CONNECT-SETTINGS): 画面は変わらない。「この接続ではまだ Epic を選べません」の文言は、DevOps 版が準備中を返さなくなるので出なくなるが、画面の分岐は残す(準備中を返す実装が無くなっても害が無く、消すと画面のテストの書き換えになるため)。
 - データの取り口の契約テスト(PORT-CONTRACT-52・53)と DEVOPS-DATA-SOURCE-70・71: コードを移すだけで振る舞いは変えない。そのまま通ることで、移したことの確かめにする。
-- 接続設定の API のテスト(CONNECTION-API): サービスと API は変えない。
+- 接続設定の API のテスト(CONNECTION-API-13 のほか): サービスと API は変えない。
 
 ## 6. PR の分割
 
 | PR | 中身 | テスト ID | 依存 |
 |---|---|---|---|
-| 1 本 | コードの移動、接続の確認の DevOps 版、偽の DevOps サーバー、テスト | CONNECTION-CONTRACT-10・11、DEVOPS-CONNECTION-14〜16 | なし |
+| 1 本 | コードの移動、接続の確認の DevOps 版、偽の DevOps サーバー、テスト | CONNECTION-CONTRACT-10・11、DEVOPS-CONNECTION-14〜16、CONNECTION-API-13 | なし |
 
 ## 確かめられていないこと
 
