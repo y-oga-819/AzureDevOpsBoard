@@ -1943,3 +1943,130 @@ a.button {
   color: var(--ink);
   font-family: inherit;
 }
+
+/*
+ * スプリント画面の朝会アジェンダ・NextAction・議事録(計画 sprint-notes)。
+ * 画面イメージどおり、スプリントバックログの右に置き、幅が足りなければ下へ回す
+ */
+.sprint-columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+}
+.sprint-columns > .sprint-backlog {
+  flex: 2 1 600px;
+  min-width: 0;
+}
+.sprint-notes {
+  flex: 1 1 300px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.notes-card {
+  gap: 8px;
+}
+.notes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.notes-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid #f0f0ec;
+}
+.notes-item[draggable='true'] {
+  cursor: grab;
+}
+.notes-item.is-dragging {
+  opacity: 0.5;
+}
+.notes-item.is-drop-before {
+  box-shadow: inset 0 3px 0 var(--primary);
+}
+.notes-item.is-drop-after {
+  box-shadow: inset 0 -3px 0 var(--primary);
+}
+.notes-item .handle {
+  color: #b0b2b6;
+  font-size: 12px;
+}
+.notes-check {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.notes-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.notes-item .remove {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--disabled);
+  cursor: pointer;
+}
+.notes-card .add-item {
+  width: 100%;
+  height: 34px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 13px;
+}
+.minutes-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.minutes-title {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+}
+.minutes-day {
+  font-size: 13px;
+  padding: 0 4px;
+}
+.day-nav {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.day-nav:disabled {
+  border-color: var(--line);
+  color: #c9cbcf;
+}
+.notes-card textarea {
+  width: 100%;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  padding: 10px;
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}

@@ -6,6 +6,7 @@ import { changeTaskState } from '../api/tasks';
 import { failureMessage } from './load-failure';
 import type { PlanEntryState } from './plan-entry';
 import { AddTask } from './AddTask';
+import { SprintNotes } from './SprintNotes';
 import { TaskDetail } from './TaskDetail';
 import { TASK_DETAIL_QUERY, useTaskEdits } from './task-edits';
 import {
@@ -338,7 +339,11 @@ function SprintBoardView({
         <div className="hint">濃い色＝完了、薄い色＝残り。計画外＝ストーリーに紐づかないチームタスク。</div>
       </section>
 
-      <Backlog board={board} view={view} onViewChange={onViewChange} />
+      {/* スプリントバックログの右に朝会アジェンダ・NextAction・議事録。幅が狭ければ下へ回る(画面イメージ。計画 sprint-notes) */}
+      <div className="sprint-columns">
+        <Backlog board={board} view={view} onViewChange={onViewChange} />
+        <SprintNotes sprintId={sprint.id} notes={board.notes} />
+      </div>
     </div>
   );
 }
@@ -430,7 +435,7 @@ function Backlog({ board, view, onViewChange: setView }: { board: Found; view: V
   };
 
   return (
-    <section className="card" aria-labelledby="backlog-title">
+    <section className="card sprint-backlog" aria-labelledby="backlog-title">
       <div className="backlog-head">
         <h2 id="backlog-title">スプリントバックログ</h2>
         <div className="toggle" role="group" aria-label="表示の切り替え">

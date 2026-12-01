@@ -1,3 +1,4 @@
+import type { SprintNotes } from './sprint-notes';
 import { ApiFailure, failureOf } from './connection';
 
 /**
@@ -89,6 +90,7 @@ export type SprintBoard =
       kind: 'found';
       sprint: { id: string; name: string; startDate: string; finishDate: string; businessDays: { elapsed: number; total: number } };
       goal: string | null;
+      notes: SprintNotes;
       progress: { planned: ProgressBar; unplanned: ProgressBar; todayRatio: number | null };
       people: Person[];
       lanes: PbiLane[];
