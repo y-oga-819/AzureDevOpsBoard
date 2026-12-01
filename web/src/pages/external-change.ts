@@ -2,7 +2,7 @@ import type { TaskDetail } from '../api/tasks';
 import { clock } from './task-edits';
 
 /** お知らせに出す項目。詳細で変えられる項目だけ(計画 external-change-notice の Q3) */
-export type ChangedField = 'title' | 'state' | 'sprint' | 'parent' | 'assignee' | 'memo';
+export type ChangedField = 'title' | 'state' | 'sprint' | 'parent' | 'assignee' | 'memo' | 'dependency';
 /** 項目の様子。取り込んだ・書きかけを残している・比較パネルを出している */
 export type FieldStatus = 'applied' | 'draft' | 'panel';
 
@@ -13,7 +13,7 @@ export interface ExternalChange {
   at: string;
 }
 
-const FIELDS: readonly ChangedField[] = ['title', 'state', 'sprint', 'parent', 'assignee', 'memo'];
+const FIELDS: readonly ChangedField[] = ['title', 'state', 'sprint', 'parent', 'assignee', 'memo', 'dependency'];
 const LABELS: Record<ChangedField, string> = {
   title: 'タイトル',
   state: '状態',
@@ -21,6 +21,7 @@ const LABELS: Record<ChangedField, string> = {
   parent: '親ストーリー',
   assignee: '担当',
   memo: 'メモ',
+  dependency: '依存するタスク',
 };
 
 /** 画面に出している値を比べられる形にする(担当は表示名と自分か、スプリントは id、親は番号。計画 task-move) */
@@ -32,6 +33,9 @@ const shownValue = (task: TaskDetail, field: ChangedField): string => {
       return JSON.stringify(task.sprintId);
     case 'parent':
       return JSON.stringify(task.parent?.id ?? null);
+    // 依存の先の番号だけで比べる。依存の先の状態が変わっただけでは知らせない(計画 task-dependency の D6)
+    case 'dependency':
+      return JSON.stringify(task.predecessors.map((p) => p.id).sort((a, b) => a - b));
     default:
       return JSON.stringify(task[field]);
   }

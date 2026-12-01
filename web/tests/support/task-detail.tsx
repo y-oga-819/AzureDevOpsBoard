@@ -16,6 +16,8 @@ export type Detail = {
   assignedToMe: boolean;
   parent: { id: number; title: string | null } | null;
   memo: string;
+  /** 依存するタスク。題名と状態は読めなければ null(計画 task-dependency) */
+  predecessors: { id: number; title: string | null; state: 'todo' | 'inProgress' | 'done' | null }[];
   /** 最後に変えた人。by は表示名、byMe はそれが自分か、at は時刻(ISO 8601) */
   lastChange: { by: string | null; byMe: boolean; at: string };
 };
@@ -35,6 +37,7 @@ export const 詳細 = (change: Partial<Detail> = {}): ApiResponse => ({
       assignedToMe: false,
       parent: { id: 121, title: 'SAMLでログインできる' },
       memo: '',
+      predecessors: [],
       lastChange: { by: 'dev1', byMe: true, at: '2026-11-27T01:00:00.000Z' },
       ...change,
     },
@@ -115,10 +118,10 @@ export const 項目 = (drawer: HTMLElement, name: string) => {
   const select = dd?.querySelector('select') ?? null;
   return select !== null ? (select.selectedOptions[0]?.textContent ?? null) : (dd?.textContent ?? null);
 };
-export const 送った = () =>
+export const 送った = (method = 'PATCH') =>
   vi
     .mocked(fetch)
-    .mock.calls.filter(([, init]) => init?.method === 'PATCH')
+    .mock.calls.filter(([, init]) => init?.method === method)
     .map(([input, init]) => ({ path: String(input), body: JSON.parse(String(init?.body)) as unknown }));
 export const 読んだ回数 = (path: string) => vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === path).length;
 export const 押せない = (element: HTMLElement) => (element as HTMLButtonElement | HTMLSelectElement).disabled;

@@ -8,6 +8,7 @@ import { DataSourceError, type DataSource } from '../../ports/data-source.js';
 import type { Person, TaskState } from '../../ports/types.js';
 import { saveField } from '../work-item/save-field.js';
 import { liveTasks } from './live-tasks.js';
+import { predecessorViews, type PredecessorView } from './task-dependency-service.js';
 
 /**
  * タスク詳細のリードモデル(計画 task-assignee)。DevOps の利用者の ID は出さず、表示名と「担当が自分か」だけを返す(D10)。
@@ -28,6 +29,8 @@ export interface TaskDetail {
   parent: { id: number; title: string | null } | null;
   /** メモ(DevOps の説明)。テキストとして扱い、画面は HTML として出さない(計画 task-text-autosave の D7) */
   memo: string;
+  /** 依存するタスク(依存の先)。依存の順に、番号・題名・状態。読めなければ題名と状態は null(計画 task-dependency) */
+  predecessors: PredecessorView[];
   /**
    * 最後に変えた人と時刻(計画 external-change-notice)。by は表示名(読めなければ null)、byMe はそれが自分か(ID で比べる)、at は ISO 8601。
    * 画面は開いている間の読み直しで、他の人の変更を「外部で更新」で知らせるのに使う
@@ -96,8 +99,12 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
       withSettings(async () => {
         const found = await data.query.getTask(id);
         if (found === null) return { kind: 'notFound' as const };
-        const [me, { sprints }] = await Promise.all([data.query.whoAmI(), data.query.listSprints()]);
         const { task, parent, changedBy } = found;
+        const [me, { sprints }, predecessors] = await Promise.all([
+          data.query.whoAmI(),
+          data.query.listSprints(),
+          predecessorViews(data, task.predecessorIds),
+        ]);
         return {
           kind: 'found' as const,
           task: {
@@ -111,6 +118,7 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
             assignedToMe: Task.fromDto(task).isAssignedTo(me),
             parent: task.parentId === null ? null : { id: task.parentId, title: parent?.title ?? null },
             memo: task.description,
+            predecessors,
             lastChange: { by: changedBy?.displayName ?? null, byMe: changedBy?.id === me.id, at: task.changedAt },
           },
         };
