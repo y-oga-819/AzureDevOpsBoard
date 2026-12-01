@@ -358,8 +358,8 @@ describe('計画のペインでゴールを保存する', () => {
 });
 
 describe('DevOps 版のスプリントのメモ', () => {
-  it('SPRINT-NOTES-API-9 DevOps 版でも、議題とゴールを保存するとモック版と同じ結果を返し、無いスプリントではメモ用のタスクを作り、ボードには出さない', async () => {
-    // why: DevOps 版の接続でも、会議で書いた議題やゴールを DevOps のメモ用のタスクに残し、作ったメモ用のタスクをカンバンに混ぜないため(#157、ADR-0024、計画 devops-sprint-notes-save)
+  it('SPRINT-NOTES-API-9 DevOps 版でも、議題とゴールを保存するとモック版と同じ結果を返し、無いスプリントではメモ用のタスクを 1 件だけ作って次から保存し、ボードには出さず、入力は HTML にしない', async () => {
+    // why: DevOps 版の接続でも、会議で書いた議題やゴールを DevOps のメモ用のタスクに残し、作ったメモ用のタスクを次の保存で見つけて増やさず、カンバンに混ぜず、利用者の入力を DevOps の説明欄に HTML として書かないため(#157、ADR-0024、docs/design/security.md、計画 devops-sprint-notes-save)
     const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
     const az = new FakeAz();
     az.set('ok', [signedIn]);
@@ -373,8 +373,10 @@ describe('DevOps 版のスプリントのメモ', () => {
     });
     const 送る = async (app: ReturnType<typeof アプリ>) => ({
       // スプリント 12 はメモ用のタスクがあるので保存し、13 は無いので作る
-      議題: (await app.議題を送る(S12, { changes: [{ list: 'agenda', op: 'add', text: '会議室の予約' }] })).body,
-      ゴール: (await app.ゴールを送る(S13, { base: '', goal: '案件詳細を見せる' })).body,
+      議題: (await app.議題を送る(S12, { changes: [{ list: 'agenda', op: 'add', text: '<b>会議室</b>&"予約"' }] })).body,
+      ゴール: (await app.ゴールを送る(S13, { base: '', goal: '案件の一覧' })).body,
+      // 2 回目は作ったメモ用のタスクを見つけて保存する
+      ゴール2回目: (await app.ゴールを送る(S13, { base: '案件の一覧', goal: '案件詳細を見せる' })).body,
       メモ12: await app.メモ(S12),
       メモ13: await app.メモ(S13),
       計画のゴール13: await app.計画のゴール(S13),
@@ -385,13 +387,15 @@ describe('DevOps 版のスプリントのメモ', () => {
     expect({
       ...DevOps版,
       作った: devops.workItemCreates().length,
-      書いた: devops.workItemPatches().length,
+      書いた: devops.workItemPatches().map((p) => p.id),
+      議題の説明欄: (await data.query.findSprintNotes(パス12))?.description.includes('<li>&lt;b&gt;会議室&lt;/b&gt;&amp;&quot;予約&quot;</li>'),
       作ったメモ: { title: 作った.title, tags: 作った.tags, description: 作った.description },
       ボードに出る: (await data.query.listSprintWorkItems(パス13)).tasks.some((t) => t.id === 作った.id),
     }).toEqual({
       ...モック版,
       作った: 1,
-      書いた: 1,
+      書いた: [must(await data.query.findSprintNotes(パス12)).id, 作った.id],
+      議題の説明欄: true,
       作ったメモ: { title: 'スプリント 13 のメモ', tags: ['app-sprint-notes'], description: '<h2>ゴール</h2><div>案件詳細を見せる</div>' },
       ボードに出る: false,
     });

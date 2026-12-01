@@ -1059,7 +1059,7 @@ describe('DevOps 版のスプリントのメモ', () => {
   const メモ = (id: number, change: Partial<TaskFields> = {}) =>
     task(id, null, { title: `メモ ${id}`, tags: ['app-sprint-notes'], description: `<h2>ゴール</h2><div>${id}</div>`, ...change });
 
-  it('DEVOPS-DATA-SOURCE-98 メモ用のタスクは、作るときに題名・スプリント・チームのエリア・タグ・説明欄を 1 回で送り、保存では説明欄だけを rev 付きで送る', async () => {
+  it('DEVOPS-DATA-SOURCE-98 メモ用のタスクは、作るときに題名・スプリント・チームのエリア・タグ・説明欄を 1 回で送り(空の説明欄は送らない)、保存では説明欄だけを rev 付きで送る', async () => {
     // why: 作成を 1 回の要求にして、途中で失敗してもタグだけの空のメモ用のタスクを DevOps に残さず、保存は他の人の更新を rev で見分けて黙って上書きしないため(計画 devops-sprint-notes-save の D1、D2)
     const { ds, devops } = await setupWithFake({ data: data({ tasks: [task(1, 121), メモ(5)] }) });
     const 作った = await ds.tasks.create({
@@ -1070,6 +1070,7 @@ describe('DevOps 版のスプリントのメモ', () => {
       description: '<h2>ゴール</h2><div>デモ</div>',
     });
     await ds.tasks.create({ title: '説明欄が空', parentId: null, iterationPath: S12, description: '' });
+    await ds.tasks.create({ title: 'タグ無し', parentId: null, iterationPath: S12, description: '<div>説明</div>' });
     const 読んだ = must(await ds.tasks.get(5));
     const 保存 = await ds.tasks.save(読んだ.editMemo('<h2>ゴール</h2><div>書いた</div>'));
     expect({
@@ -1090,6 +1091,12 @@ describe('DevOps 版のスプリントのメモ', () => {
           ['add', '/fields/System.Title', '説明欄が空'],
           ['add', '/fields/System.IterationPath', S12],
           ['add', '/fields/System.AreaPath', AREA],
+        ],
+        [
+          ['add', '/fields/System.Title', 'タグ無し'],
+          ['add', '/fields/System.IterationPath', S12],
+          ['add', '/fields/System.AreaPath', AREA],
+          ['add', '/fields/System.Description', '<div>説明</div>'],
         ],
       ],
       作ったメモ: { description: '<h2>ゴール</h2><div>デモ</div>', tags: ['app-sprint-notes'] },
