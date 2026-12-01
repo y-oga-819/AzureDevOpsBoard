@@ -9,30 +9,34 @@ type 場所 = Pick<TaskFields, 'state' | 'iterationPath'>;
 
 describe('締めるとき、最新のタスクを外すか', () => {
   it.each([
-    { id: 'SPRINT-CLOSE-1 無いタスクは何もしない', 最新: null, 結果: { kind: 'notFound' } },
-    { id: 'SPRINT-CLOSE-2 取り下げたタスクは何もしない', 最新: { state: 'removed', iterationPath: S12 }, 結果: { kind: 'notFound' } },
-    { id: 'SPRINT-CLOSE-3 完了したタスクはスプリントに残す', 最新: { state: 'done', iterationPath: S12 }, 結果: { kind: 'done' } },
+    { id: 'SPRINT-CLOSE-1 無いタスクは何もしない', 最新: null as 場所 | null, 結果: { kind: 'notFound' } },
+    {
+      id: 'SPRINT-CLOSE-2 取り下げたタスクは何もしない',
+      最新: { state: 'removed' as const, iterationPath: S12 },
+      結果: { kind: 'notFound' },
+    },
+    { id: 'SPRINT-CLOSE-3 完了したタスクはスプリントに残す', 最新: { state: 'done' as const, iterationPath: S12 }, 結果: { kind: 'done' } },
     {
       id: 'SPRINT-CLOSE-4 未着手のタスクはスプリント未設定へ移す',
-      最新: { state: 'todo', iterationPath: S12 },
+      最新: { state: 'todo' as const, iterationPath: S12 },
       結果: { kind: 'move', iterationPath: ルート },
     },
     {
       id: 'SPRINT-CLOSE-5 進行中のタスクもスプリント未設定へ移す',
-      最新: { state: 'inProgress', iterationPath: S12 },
+      最新: { state: 'inProgress' as const, iterationPath: S12 },
       結果: { kind: 'move', iterationPath: ルート },
     },
     {
       id: 'SPRINT-CLOSE-6 もうスプリント未設定のタスクは何もしない',
-      最新: { state: 'todo', iterationPath: ルート },
+      最新: { state: 'todo' as const, iterationPath: ルート },
       結果: { kind: 'unchanged' },
     },
     {
       id: 'SPRINT-CLOSE-7 別のスプリントに移ったタスクは動かさない',
-      最新: { state: 'inProgress', iterationPath: S13 },
+      最新: { state: 'inProgress' as const, iterationPath: S13 },
       結果: { kind: 'otherSprint' },
     },
-  ] as { id: string; 最新: 場所 | null; 結果: unknown }[])('$id', ({ 最新, 結果 }) => {
+  ])('$id', ({ 最新, 結果 }) => {
     // why: 確認ダイアログを開いた後に他の人が完了にしたり別のスプリントへ移したりしても、最新で決めて上書きしないため。進行中も外すのは、締めた後は次の計画で選び直すため(画面イメージ)
     expect(releaseChange(最新, S12, ルート)).toEqual(結果);
   });
@@ -71,10 +75,10 @@ describe('最終日より前に締めるときの一言', () => {
 
 describe('締めたかと、締めるボタン', () => {
   it.each([
-    { id: 'SPRINT-CLOSE-12 メモ用のタスクが無ければ締めていない', メモ: null, 結果: false },
-    { id: 'SPRINT-CLOSE-13 メモ用のタスクが未着手なら締めていない', メモ: { state: 'todo' }, 結果: false },
-    { id: 'SPRINT-CLOSE-14 メモ用のタスクが完了なら締めた', メモ: { state: 'done' }, 結果: true },
-  ] as { id: string; メモ: Pick<TaskFields, 'state'> | null; 結果: boolean }[])('$id', ({ メモ, 結果 }) => {
+    { id: 'SPRINT-CLOSE-12 メモ用のタスクが無ければ締めていない', メモ: null as Pick<TaskFields, 'state'> | null, 結果: false },
+    { id: 'SPRINT-CLOSE-13 メモ用のタスクが未着手なら締めていない', メモ: { state: 'todo' as const }, 結果: false },
+    { id: 'SPRINT-CLOSE-14 メモ用のタスクが完了なら締めた', メモ: { state: 'done' as const }, 結果: true },
+  ])('$id', ({ メモ, 結果 }) => {
     // why: 締めた日時は、メモ用のタスクを完了にしたときに DevOps が記録する日時(ADR-0024)。アプリは記録を別に持たない
     expect(isClosed(メモ)).toBe(結果);
   });
