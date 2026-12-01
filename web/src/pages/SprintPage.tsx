@@ -37,6 +37,17 @@ const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
  * 画面で行うのは、人のチップでカードを隠すことと、見えているカードを数えることだけ(計画の D5)。
  */
 export function SprintPage() {
+  // 大きく表示。画面の中だけで覚え、スプリントを移っても続き、ほかの画面へ移ると戻る(計画 large-display の D3)
+  const [large, setLarge] = useState(false);
+  return (
+    // 大きく表示の間は、画面の枠の CSS が左のメニューを隠す(計画 large-display)
+    <div className={large ? 'sprint-page is-large' : 'sprint-page'}>
+      <SprintScreen large={large} onLargeChange={setLarge} />
+    </div>
+  );
+}
+
+function SprintScreen({ large, onLargeChange }: { large: boolean; onLargeChange: (large: boolean) => void }) {
   // 見ているスプリント。画面の中だけで覚え、開き直すと今日のスプリントに戻る(計画 sprint-navigation の D1)
   const [sprintId, setSprintId] = useState<string | undefined>(undefined);
   // カンバンとリストの切り替えは、スプリントを移っても残す(計画 sprint-navigation の D13)
@@ -49,7 +60,14 @@ export function SprintPage() {
   });
   const moving = query.isPlaceholderData;
   const nav = (refs: { previous: SprintRef | null; next: SprintRef | null; isCurrent: boolean; planNext?: PlanNext }) => (
-    <SprintNav {...refs} planNext={refs.planNext ?? null} disabled={moving} onMove={setSprintId} />
+    <SprintNav
+      {...refs}
+      planNext={refs.planNext ?? null}
+      disabled={moving}
+      onMove={setSprintId}
+      large={large}
+      onLargeChange={onLargeChange}
+    />
   );
 
   if (query.isPending) {
@@ -125,6 +143,8 @@ function SprintNav({
   planNext,
   disabled,
   onMove,
+  large,
+  onLargeChange,
 }: {
   previous: SprintRef | null;
   next: SprintRef | null;
@@ -133,6 +153,8 @@ function SprintNav({
   planNext: PlanNext;
   disabled: boolean;
   onMove: (sprintId: string | undefined) => void;
+  large: boolean;
+  onLargeChange: (large: boolean) => void;
 }) {
   return (
     <div className="sprint-nav">
@@ -146,6 +168,10 @@ function SprintNav({
       </button>
       <button type="button" className="button" disabled={disabled || next === null} onClick={() => onMove(next?.id)}>
         次 ›
+      </button>
+      {/* 会議で映すための大きく表示。押されている間は文言を変えず、押された見た目にする(計画 large-display の D5、D6) */}
+      <button type="button" className={large ? 'button is-on' : 'button'} aria-pressed={large} onClick={() => onLargeChange(!large)}>
+        大きく表示
       </button>
       {planNext !== null && <PlanLink sprint={planNext}>次のスプリントを計画</PlanLink>}
     </div>
