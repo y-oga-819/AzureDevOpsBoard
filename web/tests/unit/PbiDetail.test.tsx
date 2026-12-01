@@ -288,7 +288,7 @@ describe('PBI の詳細のタスク', () => {
 });
 
 describe('PBI を追加する', () => {
-  it('PBI-DETAIL-SCREEN-9 ＋ PBIを追加で、タイトルを入れて Enter で作り、作った PBI の詳細を出す。作れなければ入力を残して理由を出す', async () => {
+  it('PBI-DETAIL-SCREEN-9 ＋ PBIを追加で、タイトルを入れて Enter で作り、作った PBI の詳細を出す。作れなければ入力を残して理由を出す(Feature なしを送る)', async () => {
     // why: リファインメントで出た新しい PBI を、DevOps に切り替えずに足し、続けて説明と完了条件を書けるようにするため。押しただけでは作らない(計画 pbi-detail の Q3)
     let 作った = false;
     const 新しい行 = (): BacklogRow => ({
@@ -329,10 +329,108 @@ describe('PBI を追加する', () => {
       残った: 'CSV を書き出す',
       タイトル: 'CSV を書き出す',
       送った: [
-        { path: '/api/pbis', body: { title: 'CSV を書き出す' } },
-        { path: '/api/pbis', body: { title: 'CSV を書き出す' } },
+        { path: '/api/pbis', body: { title: 'CSV を書き出す', featureId: null } },
+        { path: '/api/pbis', body: { title: 'CSV を書き出す', featureId: null } },
       ],
     });
+  });
+});
+
+describe('親の Feature を選んでストーリーを追加する', () => {
+  const 候補の応答 = (): ApiResponse => ({
+    status: 200,
+    body: {
+      kind: 'found',
+      groups: [
+        {
+          epic: { id: 100, name: '案件管理アプリ' },
+          features: [
+            { id: 110, name: 'ログイン' },
+            { id: 111, name: '案件一覧' },
+          ],
+        },
+        { epic: null, features: [{ id: 99, name: '問い合わせ窓口' }] },
+      ],
+    },
+  });
+  const 作れた = (): ApiResponse => ({ status: 200, body: { kind: 'created', pbi: { id: 122 } } });
+  const 追加の欄を開く = async () => {
+    await 一覧();
+    fireEvent.click(screen.getByRole('button', { name: '＋ ストーリーを追加' }));
+    return {
+      タイトル: within(ペイン()).getByRole('textbox', { name: '新しいストーリーのタイトル' }),
+      Feature: within(ペイン()).getByRole<HTMLSelectElement>('combobox', { name: '親の Feature' }),
+    };
+  };
+  /** 選択肢を、まとまり(Epic)ごとに「Epic: Feature, …」の形で並べる */
+  const 選択肢 = (select: HTMLSelectElement) =>
+    [...select.children].map((child) =>
+      child instanceof HTMLOptGroupElement
+        ? `${child.label}: ${[...child.children].map((o) => o.textContent).join(', ')}`
+        : (child.textContent ?? ''),
+    );
+  const 作る = (タイトル: HTMLElement, title: string) => {
+    fireEvent.change(タイトル, { target: { value: title } });
+    fireEvent.keyDown(タイトル, { key: 'Enter' });
+  };
+
+  it('PBI-DETAIL-SCREEN-15 親の Feature の候補を Epic ごとにまとめて出し、既定は Feature なし。選んで作ると選んだ Feature を送る', async () => {
+    // why: どの Epic(アプリ)の Feature かを見分けて選べるようにし、気づかずに違う Feature に入れないよう既定は選ばないでおくため(計画 story-feature-on-create の Q2、Q3)
+    開く({ 'GET /api/pbis/feature-choices': 候補の応答(), 'POST /api/pbis': 作れた() });
+    const { タイトル, Feature } = await 追加の欄を開く();
+    await waitFor(() => expect(Feature.options.length).toBe(4));
+    const 出した = { 選択肢: 選択肢(Feature), 既定: Feature.selectedOptions[0]?.textContent };
+    fireEvent.change(Feature, { target: { value: '111' } });
+    作る(タイトル, '担当者で絞り込む');
+    await within(ペイン()).findByText('ストーリー #122 ・ 優先順 1');
+    expect({ ...出した, 送った: 送った() }).toEqual({
+      選択肢: ['Feature なし', '案件管理アプリ: ログイン, 案件一覧', 'Epic なし: 問い合わせ窓口'],
+      既定: 'Feature なし',
+      送った: [{ path: '/api/pbis', body: { title: '担当者で絞り込む', featureId: 111 } }],
+    });
+  });
+
+  it('PBI-DETAIL-SCREEN-16 選んだ Feature が候補からなくなっていたら、入力を残して理由を出し、候補を読み直して Feature なしに戻す', async () => {
+    // why: 欄を開いてから Feature が終わった・取り下げられたときに、選び直せるようにするため(計画 story-feature-on-create の Q4)
+    開く({ 'GET /api/pbis/feature-choices': 候補の応答(), 'POST /api/pbis': { status: 200, body: { kind: 'featureNotFound' } } });
+    const { タイトル, Feature } = await 追加の欄を開く();
+    await waitFor(() => expect(Feature.options.length).toBe(4));
+    fireEvent.change(Feature, { target: { value: '110' } });
+    作る(タイトル, '担当者で絞り込む');
+    const 理由 = (await within(ペイン()).findByRole('alert')).textContent;
+    await waitFor(() => expect(読んだ回数('/api/pbis/feature-choices')).toBe(2));
+    expect({ 理由, 残った: (タイトル as HTMLInputElement).value, 選んだ: Feature.value }).toEqual({
+      理由: '選んだ Feature は候補からなくなりました。選び直してください',
+      残った: '担当者で絞り込む',
+      選んだ: '',
+    });
+  });
+
+  it('PBI-DETAIL-SCREEN-17 候補を読めなければ Feature なしだけを出して理由を添え、そのまま作れる', async () => {
+    // why: Feature を選べなくても、ストーリーを足すことは止めないため(Feature は任意。計画 story-feature-on-create の Q1)
+    開く({ 'GET /api/pbis/feature-choices': { status: 503, body: { error: 'unavailable' } }, 'POST /api/pbis': 作れた() });
+    const { タイトル, Feature } = await 追加の欄を開く();
+    const 案内 = (await within(ペイン()).findByText(/Feature の候補を読めませんでした/)).textContent;
+    const 出した = 選択肢(Feature);
+    作る(タイトル, '担当者で絞り込む');
+    await within(ペイン()).findByText('ストーリー #122 ・ 優先順 1');
+    expect({ 案内, 出した, 送った: 送った() }).toEqual({
+      案内: 'Feature の候補を読めませんでした。Feature なしで追加できます',
+      出した: ['Feature なし'],
+      送った: [{ path: '/api/pbis', body: { title: '担当者で絞り込む', featureId: null } }],
+    });
+  });
+
+  it('PBI-DETAIL-SCREEN-18 DevOps 版で Feature を選んで作ると、まだ付けられないことと、Feature なしなら追加できることを出す', async () => {
+    // why: DevOps 版で親のリンクを書くのは別のストーリー(#123)。ストーリー自体が追加できないように見せないため(計画 story-feature-on-create の Q5)
+    開く({ 'GET /api/pbis/feature-choices': 候補の応答(), 'POST /api/pbis': { status: 501, body: { error: 'notImplemented' } } });
+    const { タイトル, Feature } = await 追加の欄を開く();
+    await waitFor(() => expect(Feature.options.length).toBe(4));
+    fireEvent.change(Feature, { target: { value: '111' } });
+    作る(タイトル, '担当者で絞り込む');
+    expect((await within(ペイン()).findByRole('alert')).textContent).toBe(
+      'この接続では、まだ親の Feature を付けて追加できません(DevOps 版は準備中です)。Feature なしなら追加できます',
+    );
   });
 });
 

@@ -1,8 +1,10 @@
 import { reorderDecision } from '../../domain/backlog/backlog-order.js';
+import { featureChoices, type FeatureChoiceGroup } from '../../domain/backlog/epic-filter.js';
 import { mergeField } from '../../domain/work-item/field-merge.js';
 import { keepBoth } from '../../domain/work-item/keep-both.js';
 import type { Pbi } from '../../domain/work-item/pbi.js';
 import { MEMO_MAX_LENGTH, TITLE_MAX_LENGTH, memoOf, titleOf } from '../../domain/work-item/task-text.js';
+import type { ConnectionSettings } from '../../domain/connection/settings.js';
 import type { SettingsStore } from '../../ports/connection.js';
 import { DataSourceError, type DataSource, type MovePosition } from '../../ports/data-source.js';
 import type { PbiFields } from '../../ports/types.js';
@@ -12,7 +14,12 @@ export type CreatePbiResult =
   | { kind: 'created'; pbi: { id: number } }
   | { kind: 'invalidTitle'; reason: 'empty' }
   | { kind: 'invalidTitle'; reason: 'tooLong'; maxLength: number }
+  /** 選んだ Feature が候補に無い(終わった・取り下げた・別の Epic に移った・無い)。何も作っていない */
+  | { kind: 'featureNotFound' }
   | { kind: 'notConfigured' };
+
+/** ストーリーを作るときの親の Feature の候補(計画 story-feature-on-create) */
+export type FeatureChoicesResult = { kind: 'found'; groups: FeatureChoiceGroup[] } | { kind: 'notConfigured' };
 
 export type ChangePbiTitleResult =
   | { kind: 'saved'; pbi: { id: number; title: string } }
@@ -45,11 +52,11 @@ export type RemovePbiResult = { kind: 'removed'; pbi: { id: number } } | { kind:
  */
 export function createPbiEditService(data: DataSource, settings: SettingsStore) {
   /** 接続設定を確かめてから処理する。読んでいる途中で接続設定が消されたら notConfigured(DevOps 版は要求のたびに接続設定を読む) */
-  const withSettings = async <T>(run: () => Promise<T>): Promise<T | { kind: 'notConfigured' }> => {
+  const withSettings = async <T>(run: (saved: ConnectionSettings) => Promise<T>): Promise<T | { kind: 'notConfigured' }> => {
     const load = await settings.load();
     if (load.kind !== 'saved') return { kind: 'notConfigured' };
     try {
-      return await run();
+      return await run(load.settings);
     } catch (err) {
       if (err instanceof DataSourceError && err.kind === 'notConfigured') return { kind: 'notConfigured' };
       throw err;
@@ -90,15 +97,31 @@ export function createPbiEditService(data: DataSource, settings: SettingsStore) 
       });
   };
 
+  /** 親の Feature の候補。接続設定で選んだ Epic で絞る(計画 story-feature-on-create の D2) */
+  const readFeatureChoices = async (epicId: number | null) => {
+    const { epics, features } = await data.query.listEpicsAndFeatures();
+    return featureChoices(epics, features, epicId);
+  };
+
   return {
-    /** PBI を作る。新規の状態で、バックログの最後に入る(計画の Q3) */
-    createPbi: (input: string): Promise<CreatePbiResult> =>
-      withSettings(async () => {
+    featureChoices: (): Promise<FeatureChoicesResult> =>
+      withSettings(async (saved) => ({ kind: 'found' as const, groups: await readFeatureChoices(saved.epic?.id ?? null) })),
+
+    /**
+     * PBI を作る。新規の状態で、バックログの最後に入る(計画 pbi-detail の Q3)。
+     * 親の Feature を選んでいれば、作る直前に候補を読み直し、候補に無ければ作らない(計画 story-feature-on-create の Q4)
+     */
+    createPbi: (input: string, featureId: number | null = null): Promise<CreatePbiResult> =>
+      withSettings(async (saved) => {
         // タイトルの決まりはタスクと同じ(DevOps の作業項目のタイトル)
         const check = titleOf(input);
         if (check.kind === 'empty') return { kind: 'invalidTitle' as const, reason: 'empty' as const };
         if (check.kind === 'tooLong') return { kind: 'invalidTitle' as const, reason: 'tooLong' as const, maxLength: TITLE_MAX_LENGTH };
-        const pbi = await data.pbis.create({ title: check.title });
+        if (featureId !== null) {
+          const groups = await readFeatureChoices(saved.epic?.id ?? null);
+          if (!groups.some((g) => g.features.some((f) => f.id === featureId))) return { kind: 'featureNotFound' as const };
+        }
+        const pbi = await data.pbis.create({ title: check.title, featureId });
         return { kind: 'created' as const, pbi: { id: pbi.id } };
       }),
 

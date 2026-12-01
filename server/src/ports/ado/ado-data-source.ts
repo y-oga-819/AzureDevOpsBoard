@@ -673,9 +673,11 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         );
       },
       create: async (input) => {
+        // 親の Feature のリンクを書くのは #123(計画 story-feature-on-create の Q5)。黙って親なしで作らない
+        if (input.featureId !== null) throw new DataSourceError('notImplemented', 'DevOps 版はまだ親の Feature を付けて作れません');
         const s = await target();
         const [process, settings] = await Promise.all([processOf(s), teamSettings(s)]);
-        // 親の Feature は付けない(計画 devops-work-item-create の Q2)。並び順の値は送らない(D5)
+        // 並び順の値は送らない(計画 devops-work-item-create の D5)
         const ops = await newItemOps(s, input.title, backlogRootPath(s, settings));
         return Pbi.fromDto(await pbiDtoOf(s, process, await createWorkItem(s, process.defaultPbiType, ops)));
       },

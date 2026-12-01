@@ -73,6 +73,8 @@ export interface NewTask {
 
 export interface NewPbi {
   title: string;
+  /** 親の Feature。null なら親なしで作る。省けない項目にして、実装が黙って捨てないようにする(計画 story-feature-on-create の D3) */
+  featureId: number | null;
 }
 
 export interface TaskRepository {

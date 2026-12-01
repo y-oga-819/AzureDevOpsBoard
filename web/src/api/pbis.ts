@@ -9,6 +9,13 @@ export type CreatePbiResult =
   | { kind: 'created'; pbi: { id: number } }
   | { kind: 'invalidTitle'; reason: 'empty' }
   | { kind: 'invalidTitle'; reason: 'tooLong'; maxLength: number }
+  /** 選んだ Feature が候補に無くなっていた。何も作っていない */
+  | { kind: 'featureNotFound' }
+  | { kind: 'notConfigured' };
+
+/** ストーリーを作るときの親の Feature の候補。Epic ごとのまとまりで、epic が null は Epic の無い Feature(計画 story-feature-on-create) */
+export type FeatureChoices =
+  | { kind: 'found'; groups: { epic: { id: number; name: string } | null; features: { id: number; name: string }[] }[] }
   | { kind: 'notConfigured' };
 
 export type ChangePbiTitleResult =
@@ -34,7 +41,7 @@ export type ChangePbiTextResult<F extends PbiTextField> =
 
 export type RemovePbiResult = { kind: 'removed'; pbi: { id: number } } | { kind: 'notFound' } | { kind: 'notConfigured' };
 
-async function call<T>(path: string, method: 'POST' | 'PATCH', body?: unknown): Promise<T> {
+async function call<T>(path: string, method: 'GET' | 'POST' | 'PATCH', body?: unknown): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -50,8 +57,11 @@ async function call<T>(path: string, method: 'POST' | 'PATCH', body?: unknown): 
   return parsed as T;
 }
 
-/** PBI を作る。バックログの最後に入る */
-export const createPbi = (title: string) => call<CreatePbiResult>('/api/pbis', 'POST', { title });
+/** PBI を作る。バックログの最後に入る。featureId は親の Feature(null なら親なし) */
+export const createPbi = (title: string, featureId: number | null) => call<CreatePbiResult>('/api/pbis', 'POST', { title, featureId });
+
+/** ストーリーを作るときの親の Feature の候補を読む */
+export const fetchFeatureChoices = () => call<FeatureChoices>('/api/pbis/feature-choices', 'GET');
 
 /** タイトルを変える。base は書き始めたときに元にした値 */
 export const changePbiTitle = (id: number, base: string, title: string) =>

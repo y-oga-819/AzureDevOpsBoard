@@ -23,3 +23,29 @@ export function storiesInEpic<T extends { featureId: number | null }>(
 export function epicChoices(epics: readonly { id: number; name: string; state: PortfolioState }[]): { id: number; name: string }[] {
   return epics.filter((e) => e.state !== 'done').map(({ id, name }) => ({ id, name }));
 }
+
+/** ストーリーを作るときの親の Feature の候補の、1 つの Epic のまとまり。epic が null は Epic の無い Feature */
+export interface FeatureChoiceGroup {
+  epic: { id: number; name: string } | null;
+  features: { id: number; name: string }[];
+}
+
+/**
+ * ストーリーを作るときに選べる親の Feature(計画 story-feature-on-create)。チームの範囲の、終わっていない Feature を返す。
+ * epicId(接続設定で選んだ Epic)があれば、その Epic の Feature だけにする。別の Epic や Epic の無い Feature に付けると、作ったストーリーが絞った一覧から消えるため(ADR-0021)。
+ * Epic ごとに Epic のバックログの順でまとめ、まとまりの中は Feature のバックログの順。Epic の無い Feature(読んだ一覧に親の Epic が無いものも)は最後にまとめる。
+ * 取り下げた Feature はポートが返さないので、ここでは見ない。
+ */
+export function featureChoices(
+  epics: readonly { id: number; title: string }[],
+  features: readonly { id: number; title: string; state: PortfolioState; epicId: number | null; inTeamScope: boolean }[],
+  epicId: number | null,
+): FeatureChoiceGroup[] {
+  const known = new Set(epics.map((e) => e.id));
+  const epicOf = (f: { epicId: number | null }) => (f.epicId !== null && known.has(f.epicId) ? f.epicId : null);
+  const open = features.filter((f) => f.inTeamScope && f.state !== 'done' && (epicId === null || epicOf(f) === epicId));
+  const pick = (id: number | null) => open.filter((f) => epicOf(f) === id).map((f) => ({ id: f.id, name: f.title }));
+  const groups: FeatureChoiceGroup[] = epics.map((e) => ({ epic: { id: e.id, name: e.title }, features: pick(e.id) }));
+  groups.push({ epic: null, features: pick(null) });
+  return groups.filter((g) => g.features.length > 0);
+}
