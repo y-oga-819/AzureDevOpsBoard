@@ -166,7 +166,7 @@ export function ConnectPage({ onSaved }: { onSaved?: () => void } = {}) {
       } catch (err) {
         if (!isLatest()) return;
         setEpics([]);
-        // DevOps 版は Epic の候補をまだ読めない(#117)。Epic は選ばなくても動くので、すべてを出すと案内する(計画 epic-select の D6)
+        // 候補を読めない実装(準備中)なら、Epic は選ばなくても動くので、すべてを出すと案内する(計画 epic-select の D6)。DevOps 版は #117 で読めるようになった
         const notYet = err instanceof ApiFailure && err.failure.kind === 'notImplemented';
         setEpicError(notYet ? 'この接続ではまだ Epic を選べません。すべてのストーリーを出します' : messageOf(err));
       }
