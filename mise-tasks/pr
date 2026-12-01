@@ -36,6 +36,8 @@ if [[ "${usage_skip_check:-false}" != "true" ]]; then
   # レビューに出すなら、変えた計画とテストが揃っているはず。計画だけのドラフト(ゲート 1)では流さない
   if [[ "$draft" != "true" ]]; then
     mise run plan:verify-changed
+    # 足した・変えた・消したテストの ID が本文に全部出ているか(CI も pr-body.yml で同じ照合を流す)
+    mise run pr-check-body "$body_file"
   fi
 fi
 

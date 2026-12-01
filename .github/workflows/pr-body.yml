@@ -1,0 +1,42 @@
+# PR の本文に、足した・変えた・消したテストの ID が全部出ているかを照合する(mise run pr-check-body)。
+# 本文を直したら照合だけを流し直したいので、検査一式(ci.yml)とは分ける。
+# ドラフトの間(計画だけのゲート 1)は、本文がまだテンプレートのままなので流さない。
+name: pr-body
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-body-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-ids:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+      AIDD_BASE_BRANCH: ${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # ベースブランチとの分岐点を求めるため
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.11.7
+      # 収集(vitest-spec の TypeScript)と照合(aidd_spec)に要るものだけを入れる
+      - run: mise run //tools:setup
+      # 本文は利用者の入力なので、式でシェルに埋め込まず、環境変数で受け取ってファイルに書く
+      - name: mise run pr-check-body
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s\n' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          mise run pr-check-body "$RUNNER_TEMP/pr-body.md"
