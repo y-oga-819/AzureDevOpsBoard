@@ -598,8 +598,8 @@ for (const { create } of readers) {
 }
 
 /**
- * メモ用のタスク(ADR-0024)。DevOps 版は読み取りも作成も準備中なので、モック版だけに流す(ADR-0017、計画 sprint-notes の D6)。
- * DevOps 版の読み取りのストーリーで readers へ移す
+ * メモ用のタスク(ADR-0024)。読み取りはモック版と DevOps 版に流す(計画 devops-sprint-notes-read)。
+ * 説明欄を付けた作成は DevOps 版でまだ準備中なので、モック版だけに流す(#157 で readers へ移す)
  */
 const メモ = (id: number, iterationPath: string, state: 'todo' | 'done' | 'removed' = 'todo') => ({
   ...task(id, null, iterationPath),
@@ -608,7 +608,7 @@ const メモ = (id: number, iterationPath: string, state: 'todo' | 'done' | 'rem
   tags: ['app-sprint-notes'],
   description: `<h2>ゴール</h2><div>${id}</div>`,
 });
-for (const { create } of [mock]) {
+for (const { create } of readers) {
   describe('メモ用のタスクの読み取り', () => {
     it('PORT-CONTRACT-76 メモ用のタスクは、そのスプリントのタグ付きのタスクのうち番号の小さい方を返し、取り下げたものと別のスプリントのものは返さない', async () => {
       // why: 2 人が同時に初めて書いてメモ用のタスクが 2 件できても、全員が同じ方を読み書きし、締めたスプリントのメモも読めるようにするため(ADR-0024)
@@ -647,7 +647,11 @@ for (const { create } of [mock]) {
       const ds = await create({ ...seed, tasks: [...seed.tasks, メモ(312, 'P\\S2')] }, () => T1);
       expect(must(await ds.tasks.get(312)).fields.description).toBe('<h2>ゴール</h2><div>312</div>');
     });
+  });
+}
 
+for (const { create } of [mock]) {
+  describe('メモ用のタスクの作成', () => {
     it('PORT-CONTRACT-79 説明欄とタグを付けてタスクを作ると、その説明欄とタグで読める', async () => {
       // why: メモ用のタスクを、最初の保存の 1 回で、タグと説明欄の付いた形で作るため(計画 sprint-notes の D4)
       const ds = await create(seed, () => T1);

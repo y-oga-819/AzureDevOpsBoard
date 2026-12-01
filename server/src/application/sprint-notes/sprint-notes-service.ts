@@ -83,7 +83,7 @@ async function writeNotes<T>(data: DataSource, sprint: SprintDto, step: Step<T>)
   return attempt(true);
 }
 
-/** 読めた値を包んで返す。メモを読めない実装(DevOps 版は準備中)なら null(計画 sprint-notes の D6)。読めた値が null(メモが無い)と区別するため包む */
+/** 読めた値を包んで返す。メモを読めない実装なら null(計画 sprint-notes の D6)。読めた値が null(メモが無い)と区別するため包む */
 async function readable<T>(read: Promise<T>): Promise<{ value: T } | null> {
   try {
     return { value: await read };

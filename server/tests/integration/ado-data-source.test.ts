@@ -1054,16 +1054,53 @@ describe('DevOps 版はバックログの並べ替えを、チームの並べ替
   });
 });
 
-describe('DevOps 版はスプリントのメモをまだ扱わない', () => {
-  it('DEVOPS-DATA-SOURCE-98 メモ用のタスクの読み取りと、説明欄を付けたタスクの作成は、準備中として失敗し、DevOps に作らない', async () => {
-    // why: DevOps 版の読み書きは別のストーリーで作るので、メモが無いと答えたり説明欄を黙って捨てて作ったりせず、準備中と分かるようにするため(ADR-0017、計画 sprint-notes の D4、D6)
-    const { ds, devops } = await setupWithFake({});
+describe('DevOps 版のスプリントのメモ', () => {
+  const メモ = (id: number, change: Partial<TaskFields> = {}) =>
+    task(id, null, { title: `メモ ${id}`, tags: ['app-sprint-notes'], description: `<h2>ゴール</h2><div>${id}</div>`, ...change });
+
+  it('DEVOPS-DATA-SOURCE-98 メモ用のタスクの説明欄を付けた作成と保存は、準備中として失敗し、DevOps に書かない', async () => {
+    // why: メモの書き込みはゲート 2 のストーリー(#157)で確かめてから通すので、読めるようになっても、手で作ったメモ用のタスクの説明欄を黙って書き換えないため(計画 devops-sprint-notes-read の D3)
+    const { ds, devops } = await setupWithFake({ data: data({ tasks: [task(1, 121), メモ(5)] }) });
+    const 読んだ = must(await ds.tasks.get(5));
     expect({
-      探す: await failureOf(ds.query.findSprintNotes(S12)),
       作る: await failureOf(
         ds.tasks.create({ title: 'メモ', parentId: null, iterationPath: S12, tags: ['app-sprint-notes'], description: '<h2>ゴール</h2>' }),
       ),
+      保存する: await failureOf(ds.tasks.save(読んだ.editMemo('<h2>ゴール</h2><div>書いた</div>'))),
       作った: devops.workItemCreates().length,
-    }).toEqual({ 探す: 'notImplemented', 作る: 'notImplemented', 作った: 0 });
+      書いた: devops.workItemPatches().length,
+    }).toEqual({ 作る: 'notImplemented', 保存する: 'notImplemented', 作った: 0, 書いた: 0 });
+  });
+
+  it('DEVOPS-DATA-SOURCE-99 メモ用のタスクは、チームのエリアの外のものを返さず(エリアの無いチームでは探さず)、並び順でなく番号の小さい方を返す', async () => {
+    // why: DevOps ではスプリントを複数のチームで共有できるので別のチームのメモを読まず、WIQL が並び順で返しても全員が同じ 1 件を読むため(計画 devops-sprint-notes-read の D1)
+    const ds = await setup({
+      // 並び順の値は seed の順に付くので、番号の大きい 7 が並び順では先になる
+      data: data({ tasks: [task(1, 121), メモ(7), メモ(6), メモ(3)] }),
+      areaPaths: { 3: 'スクラムアプリ\\チームB' },
+    });
+    const エリアの無いチーム = await setup({ data: data({ tasks: [メモ(6)] }), teamAreas: [] });
+    expect({
+      番号の小さい方: (await ds.query.findSprintNotes(S12))?.id,
+      エリアが無い: await エリアの無いチーム.query.findSprintNotes(S12),
+    }).toEqual({ 番号の小さい方: 6, エリアが無い: null });
+  });
+
+  it('DEVOPS-DATA-SOURCE-100 タグの大文字小文字が違っても、メモ用のタスクとして探し、ほかの読み取りから除く', async () => {
+    // why: DevOps のタグは大文字小文字を区別しないので、DevOps の画面で手で付けたタグの書き方が違っても、メモとして読み、ボードに出さないため(計画 devops-sprint-notes-read の D1、D2)
+    // 8 は人が DevOps で親を付けたメモ用のタスク
+    const ds = await setup({
+      data: data({
+        tasks: [task(1, 121), メモ(5, { tags: ['重要', 'App-Sprint-Notes'] }), メモ(8, { parentId: 121, tags: ['APP-SPRINT-NOTES'] })],
+      }),
+    });
+    expect({
+      探す: (await ds.query.findSprintNotes(S12))?.id,
+      スプリント: ids((await ds.query.listSprintWorkItems(S12)).tasks),
+      チームタスク: ids((await ds.query.listBacklog()).teamTasks),
+      子タスク: ids(await ds.query.listChildTasks(121)),
+      一件: await ds.query.getTask(5),
+      変わった: ids((await ds.query.listChangedSince(new Date(0))).tasks),
+    }).toEqual({ 探す: 5, スプリント: [1], チームタスク: [], 子タスク: [1], 一件: null, 変わった: [1] });
   });
 });

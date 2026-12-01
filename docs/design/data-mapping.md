@@ -49,7 +49,7 @@ PBI とタスクは、Boards の標準のフィールド・タグ・リンクだ
 
 ## スプリントのメモ用のタスク
 
-スプリントのゴール・朝会のアジェンダ・NextAction・日付ごとの議事録・締めた日時は、スプリントごとに 1 件のメモ用のタスクに置く([ADR-0024](../adr/0024-sprint-notes-in-a-task.md))。読み書きはモック版で作った([計画 sprint-notes](../plans/sprint-notes.md))。DevOps 版の読み取りと書き込みは別のストーリーで作り、それまでは画面に準備中と出す。締めるはモック版で作った([計画 sprint-close](../plans/sprint-close.md))。DevOps 版は試用環境で確かめるまで使わない。
+スプリントのゴール・朝会のアジェンダ・NextAction・日付ごとの議事録・締めた日時は、スプリントごとに 1 件のメモ用のタスクに置く([ADR-0024](../adr/0024-sprint-notes-in-a-task.md))。読み書きはモック版で作った([計画 sprint-notes](../plans/sprint-notes.md))。DevOps 版はメモ用のタスクをタグ・スプリント・チームのエリアで探して読み、ほかのタスクの読み取りからは除く([計画 devops-sprint-notes-read](../plans/devops-sprint-notes-read.md))。DevOps 版の書き込み(#157)ができるまでは、保存すると準備中と出す。締めるはモック版で作った([計画 sprint-close](../plans/sprint-close.md))。DevOps 版は試用環境で確かめるまで使わない(#163)。
 
 - タグ `app-sprint-notes` を付けた Task。題名は「<スプリント名> のメモ」(作るときだけ付ける)。Iteration Path はそのスプリント、エリアはチームのエリア、親は無し。
 - ゴール・朝会アジェンダ・NextAction・議事録は、説明欄(HTML)の中を `<h2>` の見出しで区切る。アプリは自分の節の中身だけを書き直し、見出しの前の文章、知らない見出しの節、変えていない節は HTML のまま残す。

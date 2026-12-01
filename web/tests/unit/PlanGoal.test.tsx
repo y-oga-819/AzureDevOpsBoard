@@ -194,4 +194,16 @@ describe('計画のペインでゴールを仮置きする', () => {
       理由: 'この接続では、まだスプリントゴールを使えません(DevOps 版は準備中です)',
     });
   });
+
+  it('SPRINT-GOAL-SCREEN-10 ゴールを書き換えられない接続で送ると、スプリントゴールをまだ変えられないと出し、入力を残す', async () => {
+    // why: DevOps 版ではゴールを読めても書き込みは準備中(#157)なので、何を変えられないのかを「タスク」でなく「スプリントゴール」と分かるように出すため(計画 devops-sprint-notes-read の D4)
+    開く({ 'PUT /api/plan/s12/goal': { status: 501, body: { error: 'notImplemented' } } });
+    const 入力欄 = await 欄を待つ();
+    fireEvent.change(入力欄, { target: { value: 'デモ' } });
+    fireEvent.blur(入力欄);
+    expect({ 理由: (await within(計画()).findByRole('alert')).textContent, 欄: 欄().value }).toEqual({
+      理由: 'この接続では、まだスプリントゴールを変えられません(DevOps 版は準備中です)',
+      欄: 'デモ',
+    });
+  });
 });

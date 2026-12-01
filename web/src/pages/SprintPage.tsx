@@ -365,7 +365,7 @@ function SprintBoardView({
         {nav}
       </div>
 
-      {/* ゴールはメモ用のタスクに置く。メモを読めない接続(DevOps 版は準備中)では出さない(計画 sprint-notes の D6) */}
+      {/* ゴールはメモ用のタスクに置く。メモを読めない実装では出さない(計画 sprint-notes の D6) */}
       {notes !== null && (
         <section className="card" aria-label="スプリントゴール">
           <div className="label">スプリントゴール</div>

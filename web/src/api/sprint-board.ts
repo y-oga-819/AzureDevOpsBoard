@@ -91,7 +91,7 @@ export type SprintBoard =
   | {
       kind: 'found';
       sprint: { id: string; name: string; startDate: string; finishDate: string; businessDays: { elapsed: number; total: number } };
-      /** メモを読めない接続(DevOps 版は準備中)なら null */
+      /** メモを読めない実装なら null */
       notes: SprintNotes | null;
       progress: { planned: ProgressBar; unplanned: ProgressBar; todayRatio: number | null };
       people: Person[];
