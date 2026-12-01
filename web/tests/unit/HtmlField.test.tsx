@@ -144,7 +144,7 @@ describe('説明・完了条件・メモは、書式付きの表示と HTML の�
     const メモ = '<div>手順:</div><ol><li>設定を読む</li></ol>';
     スプリント画面を開く({ 'GET /api/tasks/134': 詳細({ memo: メモ }) });
     await 準備();
-    const drawer = await 詳細を開く('ログイン失敗時のエラー画面');
+    const drawer = await 詳細を開く('#134 ログイン失敗時のエラー画面');
     await 読み終わる(drawer);
     const 開いたとき = 表示(drawer, 'メモ')?.innerHTML;
     押す(drawer, 'メモを編集');

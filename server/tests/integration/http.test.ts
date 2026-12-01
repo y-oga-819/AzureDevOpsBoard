@@ -105,7 +105,9 @@ describe('画面では、ページの中に書いたスクリプトと外のサ�
     // why: 説明・メモの HTML を書式付きで出す(ADR-0022)ので、作り直しに抜けがあってもスクリプトが動かないよう、二重に守るため。
     // 他のサイトがアプリの画面を枠に入れて押させること(クリックジャッキング)も止める
     const paths = ['/', '/index.html', '/backlog'];
-    const policies = await Promise.all(paths.map(async (p) => (await app.request(p, { headers: local })).headers.get('content-security-policy')));
+    const policies = await Promise.all(
+      paths.map(async (p) => (await app.request(p, { headers: local })).headers.get('content-security-policy')),
+    );
     const policy =
       "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
     expect(policies).toEqual([policy, policy, policy]);

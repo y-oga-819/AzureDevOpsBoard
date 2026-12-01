@@ -14,7 +14,9 @@ test.describe('説明・メモの HTML を書式付きで安全に表示する',
 
     await pane
       .getByRole('textbox', { name: '説明(なぜ・誰のため)' })
-      .fill('<b>太字</b><img src="x" onerror="window.__xss = 1"><script>window.__xss = 2</script><a href="javascript:window.__xss = 3">押す</a>');
+      .fill(
+        '<b>太字</b><img src="x" onerror="window.__xss = 1"><script>window.__xss = 2</script><a href="javascript:window.__xss = 3">押す</a>',
+      );
     await pane.getByRole('button', { name: '説明を表示' }).click();
     await expect(pane.getByText(/保存済み/)).toBeVisible();
     const view = pane.getByRole('region', { name: '説明(なぜ・誰のため)' });
@@ -53,5 +55,41 @@ test.describe('説明・メモの HTML を書式付きで安全に表示する',
       完了条件: ['案件名・顧客・担当が出る', '編集履歴が新しい順に出る'],
       エラー: [],
     });
+  });
+
+  test('E2E-HTML-VIEW-3 画面にあとから足したスクリプトは、Content-Security-Policy で動かない', async ({ page }) => {
+    // why: 作り直しに抜けがあってページの中にスクリプトが入っても動かないこと(二重の守り)を、本物のブラウザで確かめるため(ADR-0022)
+    await page.goto('/backlog');
+    await page.getByRole('list', { name: 'ストーリーの一覧' }).waitFor();
+    const 結果 = await page.evaluate(
+      () =>
+        new Promise<{ 動いた: number | null; 止めた: string[] }>((resolve) => {
+          const 止めた: string[] = [];
+          document.addEventListener('securitypolicyviolation', (e) => 止めた.push(e.effectiveDirective));
+          const script = document.createElement('script');
+          script.textContent = 'window.__xss = 1';
+          document.body.appendChild(script);
+          setTimeout(() => resolve({ 動いた: (window as unknown as { __xss?: number }).__xss ?? null, 止めた }), 200);
+        }),
+    );
+    expect(結果).toEqual({ 動いた: null, 止めた: ['script-src-elem'] });
+  });
+
+  test('E2E-HTML-VIEW-4 アプリの画面は Content-Security-Policy に止められない', async ({ page }) => {
+    // why: Content-Security-Policy でアプリ自身のスクリプトやスタイルが止まると、画面は静かに壊れるだけで気づきにくいため。主な画面を開いて、止められたものが無いことを確かめる
+    await page.addInitScript(() => {
+      (window as unknown as { __violations: string[] }).__violations = [];
+      document.addEventListener('securitypolicyviolation', (e) =>
+        (window as unknown as { __violations: string[] }).__violations.push(`${e.effectiveDirective} ${e.blockedURI}`),
+      );
+    });
+    const 止めた: string[] = [];
+    for (const path of ['/', '/backlog', '/timeline', '/connect']) {
+      await page.goto(path);
+      await page.getByRole('banner').waitFor();
+      await page.waitForLoadState('networkidle');
+      止めた.push(...(await page.evaluate(() => (window as unknown as { __violations: string[] }).__violations)));
+    }
+    expect(止めた).toEqual([]);
   });
 });
