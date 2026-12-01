@@ -388,7 +388,9 @@ describe('DevOps 版のスプリントのメモ', () => {
       ...DevOps版,
       作った: devops.workItemCreates().length,
       書いた: devops.workItemPatches().map((p) => p.id),
-      議題の説明欄: (await data.query.findSprintNotes(パス12))?.description.includes('<li>&lt;b&gt;会議室&lt;/b&gt;&amp;&quot;予約&quot;</li>'),
+      議題の説明欄: (await data.query.findSprintNotes(パス12))?.description.includes(
+        '<li>&lt;b&gt;会議室&lt;/b&gt;&amp;&quot;予約&quot;</li>',
+      ),
       作ったメモ: { title: 作った.title, tags: 作った.tags, description: 作った.description },
       ボードに出る: (await data.query.listSprintWorkItems(パス13)).tasks.some((t) => t.id === 作った.id),
     }).toEqual({
