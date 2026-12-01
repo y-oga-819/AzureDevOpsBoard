@@ -125,15 +125,8 @@ describe('スプリントと親ストーリーを変えられなかったとき'
       応答: { status: 200, body: { kind: 'parentNotFound' } },
       知らせ: '#127 のストーリーが見つかりません。完了したか、取り下げられた可能性があります。候補を読み直しました',
     },
-    {
-      id: 'TASK-MOVE-SCREEN-10 DevOps 版で親をなしにすると、準備中と出す',
-      欄: '親ストーリー',
-      値: '',
-      応答: { status: 501, body: { error: 'notImplemented' } },
-      知らせ: 'この接続では、まだ親を外せません(DevOps 版は準備中です)',
-    },
   ])('$id', async ({ 欄: name, 値, 応答, 知らせ }) => {
-    // why: 選んだ先が開いている間に消えたときや、DevOps 版でまだできない操作のとき、何が起きたかを伝えるため(計画 task-move の D4)
+    // why: 選んだ先が開いている間に消えたとき、何が起きたかを伝えるため(計画 task-move の D4)
     開く({ 'PATCH /api/tasks/134/sprint': 応答, 'PATCH /api/tasks/134/parent-story': 応答 });
     const drawer = await 開いて待つ();
     await 候補を待つ(drawer);

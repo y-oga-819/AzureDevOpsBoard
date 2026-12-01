@@ -645,8 +645,8 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
       },
       save: async (task) => {
         const changed = task.changedFields();
-        // 依存とタグを変える操作と、親を外すだけの操作は今のアプリに無いので作らない(計画 devops-work-item-save の D5、devops-work-item-create の 3-3)
-        if (changed.predecessorIds !== undefined || changed.tags !== undefined || changed.parentId === null) {
+        // 依存とタグを変える操作は今のアプリに無いので作らない(計画 devops-work-item-save の D5)
+        if (changed.predecessorIds !== undefined || changed.tags !== undefined) {
           throw new DataSourceError('notImplemented', 'この変更は、DevOps 版ではまだ使えません');
         }
         const s = await target();
@@ -654,14 +654,16 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         const ops: PatchOp[] = [];
         if (changed.parentId !== undefined) {
           // 親は 1 つだけなので、今の親のリンクを外してから新しい親のリンクを足す。同じ 1 回の更新で送る(計画 devops-work-item-create の D6)
+          // 親を外すだけなら、外す操作だけを送り、エリアとスプリントは変えない(計画 devops-task-detach の D1、D2)
           if (task.original.parentId !== null) {
             const current = await readTask(s, process, task.id);
             if (current === null) return { kind: 'notFound' };
             // 位置は読み直したタスクのリンクの並びで数える。読んだ rev と違えば、更新全体が rev の確かめで断られて競合になる
             const at = (current.relations ?? []).findIndex((r) => r.rel === PARENT_LINK);
+            // 親のリンクが無ければ(他の人が先に外していた)外さない。何も送らなければ、読み直して rev で競合を見分ける(計画 devops-task-detach の D3)
             if (at >= 0) ops.push({ op: 'remove', path: `/relations/${at}` });
           }
-          ops.push(parentLinkOp(s, changed.parentId));
+          if (changed.parentId !== null) ops.push(parentLinkOp(s, changed.parentId));
         }
         if (changed.title !== undefined) ops.push({ op: 'add', path: '/fields/System.Title', value: changed.title });
         if (changed.state !== undefined) {

@@ -576,6 +576,19 @@ for (const { create } of readers) {
       }).toEqual({ result: 'saved', 新しい親: [301, 302, 305], 前の親: [], 親: 201 });
     });
 
+    it('PORT-CONTRACT-71 親のあるタスクの親を外して保存すると、どの PBI の子タスクにも出ず、チームタスクに出る', async () => {
+      // why: ストーリーの作業ではなかったタスクの親を外したら、DevOps でも親のリンクが外れ、前のストーリーの状態の計算から抜けてチームタスクとして残るようにするため(計画 task-move、devops-task-detach)
+      const ds = await create(seed, () => T1);
+      const result = await ds.tasks.save(must(await ds.tasks.get(305)).detach());
+      const { teamTasks } = await ds.query.listBacklog();
+      expect({
+        result: result.kind === 'saved' ? result.value.fields.parentId : result.kind,
+        前の親: ids(await ds.query.listChildTasks(204)),
+        親: must(await ds.tasks.get(305)).fields.parentId,
+        チームタスク: ids(teamTasks).includes(305),
+      }).toEqual({ result: null, 前の親: [], 親: null, チームタスク: true });
+    });
+
     it('PORT-CONTRACT-59 Feature を付けてストーリーを作ると、読み直したときにその Feature の下にあり、その Feature のストーリーに出る', async () => {
       // why: バックログで足したストーリーを、その場で選んだ Feature(Epic)に属させ、線表にも出すため(ADR-0020、計画 story-feature-on-create、devops-story-feature-link)
       const ds = await create(階層, () => T1);
