@@ -651,8 +651,8 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
       },
       save: async (task) => {
         const changed = task.changedFields();
-        // タグを変える操作と、親を外すだけの操作は今のアプリに無いので作らない(計画 devops-work-item-save の D5、devops-work-item-create の 3-3)
-        if (changed.tags !== undefined || changed.parentId === null) {
+        // タグを変える操作は今のアプリに無いので作らない(計画 devops-work-item-save の D5)
+        if (changed.tags !== undefined) {
           throw new DataSourceError('notImplemented', 'この変更は、DevOps 版ではまだ使えません');
         }
         const s = await target();
@@ -663,6 +663,7 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         const addedPredecessors = after.filter((id) => !before.includes(id));
         const removedPredecessors = before.filter((id) => !after.includes(id));
         // 親は 1 つだけなので、付け替えでは今の親のリンクを外してから新しい親のリンクを足す。同じ 1 回の更新で送る(計画 devops-work-item-create の D6)
+        // 親を外すだけなら、外す操作だけを送り、エリアとスプリントは変えない(計画 devops-task-detach の D1、D2)
         const removesParent = changed.parentId !== undefined && task.original.parentId !== null;
         if (removesParent || removedPredecessors.length > 0) {
           const current = await readTask(s, process, task.id);
@@ -675,9 +676,10 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
             const predecessorId = linkTargetOf(r, PREDECESSOR_LINK);
             return at === parentAt || (predecessorId !== null && removedPredecessors.includes(predecessorId)) ? [at] : [];
           });
+          // 外すリンクが無ければ(他の人が先に外していた)外さない。何も送らなければ、読み直して rev で競合を見分ける(計画 devops-task-detach の D3)
           for (const at of positions.sort((a, b) => b - a)) ops.push({ op: 'remove', path: `/relations/${at}` });
         }
-        if (changed.parentId !== undefined) ops.push(parentLinkOp(s, changed.parentId));
+        if (changed.parentId !== undefined && changed.parentId !== null) ops.push(parentLinkOp(s, changed.parentId));
         // 依存は開いたタスクの Predecessor のリンクとして書く。相手の Successor は DevOps が付ける(計画 devops-task-dependency の D1)
         for (const id of addedPredecessors) ops.push(predecessorLinkOp(s, id));
         if (changed.title !== undefined) ops.push({ op: 'add', path: '/fields/System.Title', value: changed.title });

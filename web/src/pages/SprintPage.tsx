@@ -332,7 +332,7 @@ function SprintBoardView({
   onViewChange: (view: View) => void;
   nav: ReactNode;
 }) {
-  const { sprint, goal, progress } = board;
+  const { sprint, progress } = board;
   const { elapsed, total } = sprint.businessDays;
   return (
     <div className="sprint">
@@ -346,11 +346,7 @@ function SprintBoardView({
         {nav}
       </div>
 
-      <section className="card" aria-label="スプリントゴール">
-        <div className="label">スプリントゴール</div>
-        {goal === null ? <div className="goal is-empty">ゴールはまだ書かれていません</div> : <div className="goal">{goal}</div>}
-      </section>
-
+      {/* スプリントゴールは Wiki の権限の都合で出さない(2026-12-01 Yuki。置き場所の別案を考えるまで) */}
       <section className="card" aria-labelledby="progress-title">
         <div className="progress-head">
           <h2 id="progress-title">進捗</h2>

@@ -4,8 +4,6 @@ import { ApiFailure, type Failure } from '../api/connection';
 import { dropTeamTask } from '../api/plan';
 import { saveFailureMessage } from './load-failure';
 import { sendPbi, type Notice } from './plan-drop';
-import { PlanGoal } from './PlanGoal';
-import { useGoalEdits } from './goal-edits';
 import { usePlanChanges } from './plan-changes';
 import { shortDate } from './SprintPage';
 
@@ -45,7 +43,6 @@ export function PlanPane({
   onDragDone: () => void;
 }) {
   const changes = usePlanChanges();
-  const goals = useGoalEdits();
   const [notice, setNotice] = useState<Notice>(null);
   const [over, setOver] = useState(false);
   const selected = plan.selected;
@@ -93,8 +90,6 @@ export function PlanPane({
           onChange={(e) => {
             // 待っている変更は、前のスプリントの分としてすぐ送る(計画の 3-2 の画面のチェックの表)
             changes.flush();
-            // 書きかけのゴールも、前のスプリントの分としてすぐ送る(計画 sprint-goal の D7)
-            goals.leave(selected.id, 'goal');
             onSelectSprint(e.target.value);
           }}
         >
@@ -105,7 +100,6 @@ export function PlanPane({
           ))}
         </select>
       </div>
-      <PlanGoal key={selected.id} sprintId={selected.id} goal={plan.goal} />
       {plan.previous !== null && (
         <div className="notice is-warning" role="status">
           {`前のスプリント(${plan.previous.name})に未完了のタスクが ${plan.previous.openCount} 件残っています`}

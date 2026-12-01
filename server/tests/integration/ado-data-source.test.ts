@@ -914,6 +914,38 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
     ]);
   });
 
+  it('DEVOPS-DATA-SOURCE-91 親を外す保存は、読んだ rev の確かめと、今の親のリンクを(並びの位置で)外す操作だけを、1 回の更新で送る', async () => {
+    // why: 親のリンクだけを外し、エリアやスプリントは変えずに、タスクをそのままチームタスクとして残すため(計画 devops-task-detach の D1、D2。2026-12-01 Yuki の決定)
+    // 依存のリンクを 2 つ持つタスクにし、親のリンクの位置が 0 でないことを確かめる
+    const { ds, devops } = await setupWithFake({
+      data: data({ pbis: [pbi(121)], tasks: [task(1, null), task(2, null), task(3, 121, { predecessorIds: [1, 2] })] }),
+    });
+    const 読んだ = must(await ds.tasks.get(3));
+    await ds.tasks.save(読んだ.detach());
+    expect(devops.workItemPatches().map((p) => ({ id: p.id, ops: 送った項目(p.ops) }))).toEqual([
+      {
+        id: 3,
+        ops: [
+          ['test', '/rev', 読んだ.rev],
+          ['remove', '/relations/2', undefined],
+        ],
+      },
+    ]);
+  });
+
+  it('DEVOPS-DATA-SOURCE-92 親を外す前に他の人が親を外していたら、更新を送らずに競合として最新(親なし)を返す', async () => {
+    // why: 外すリンクが無いのに版だけを上げる更新を送らず、呼び出し元が最新の親(なし)と比べて決め直せるようにするため(計画 devops-task-detach の D3)
+    const { ds, devops } = await setupWithFake({ data: data({ pbis: [pbi(121)], tasks: [task(3, 121)] }) });
+    const 読んだ = must(await ds.tasks.get(3));
+    await ds.tasks.save(must(await ds.tasks.get(3)).detach());
+    const 送った数 = devops.workItemPatches().length;
+    const result = await ds.tasks.save(読んだ.detach());
+    expect({
+      結果: result.kind === 'conflict' ? ['conflict', result.latest.fields.parentId, result.latest.rev > 読んだ.rev] : result.kind,
+      送った: devops.workItemPatches().length - 送った数,
+    }).toEqual({ 結果: ['conflict', null, true], 送った: 0 });
+  });
+
   it('DEVOPS-DATA-SOURCE-75 作成の権限が無ければ、400 の TF237111 でも 403 でも、権限が無いとして失敗する', async () => {
     // why: PIM の writer が切れた人に、「届きません」ではなく権限が無いことを知らせるため(#25)
     const 結果 = async (status: 400 | 403) => {

@@ -187,16 +187,7 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
     });
   const changeParent = (task: Detail, parentId: number | null) =>
     save(async () => {
-      let result;
-      try {
-        result = await changeTaskParent(task.id, task.parent?.id ?? null, parentId);
-      } catch (err) {
-        // DevOps 版は親を外すだけの書き込みをまだ持たない(計画 task-move の D4)
-        if (parentId === null && err instanceof ApiFailure && err.failure.kind === 'notImplemented') {
-          return { kind: 'rejected', message: 'この接続では、まだ親を外せません(DevOps 版は準備中です)' };
-        }
-        throw err;
-      }
+      const result = await changeTaskParent(task.id, task.parent?.id ?? null, parentId);
       switch (result.kind) {
         case 'saved':
           return { kind: 'saved', change: { rev: result.task.rev, parent: result.task.parent } };
