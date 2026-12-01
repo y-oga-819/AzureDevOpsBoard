@@ -131,8 +131,8 @@ Epic の候補:
 
 **D4. Epic で絞るのはアプリケーション層で、絞る判断はドメインの純粋関数に置く**
 
-- 採用: `listBacklog()` の結果と `listEpicsAndFeatures()` の Feature から、ドメインの関数で残す PBI を決める。データの取り口を変えないので、DevOps 版も #99(`listEpicsAndFeatures()` の DevOps 版)のマージ後は動く。
-- `listEpicsAndFeatures()` は Epic を選んだときだけ呼ぶ。今の DevOps 版は準備中なので、選んでいないときにバックログ全体が「準備中」にならないようにするため。DevOps 版で Epic を選んだ設定(手で書いたファイルなど)があると、#99 のマージまではバックログが「準備中」になる。これは受け入れる。
+- 採用: `listBacklog()` の結果と `listEpicsAndFeatures()` の Feature から、ドメインの関数で残す PBI を決める。データの取り口を変えないので、DevOps 版も #99(`listEpicsAndFeatures()` の DevOps 版。2026-12-01 にマージ済み)の読み取りで動く。
+- `listEpicsAndFeatures()` は Epic を選んだときだけ呼ぶ。今の DevOps 版は準備中なので、選んでいないときにバックログ全体が「準備中」にならないようにするため。
 - 不採用: データの取り口の `listBacklog(epicId)` で絞る。DevOps 版で WIQL を変える必要があり、モック版と DevOps 版で同じ規則を 2 回書くことになる。
 
 **D5. 保存している Epic が候補に無いとき(終わった、DevOps 版で候補を読めない)も、選択欄に残す**
