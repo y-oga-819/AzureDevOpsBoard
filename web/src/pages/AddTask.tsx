@@ -95,7 +95,7 @@ export function AddTask({
         });
         return;
       case 'parentNotFound':
-        setNotice({ kind: 'error', message: 'この PBI が見つかりません。DevOps で消されたか取り下げられた可能性があります' });
+        setNotice({ kind: 'error', message: 'このストーリーが見つかりません。DevOps で消されたか取り下げられた可能性があります' });
         onParentNotFound?.();
         break;
       case 'sprintNotFound':

@@ -63,10 +63,11 @@ export function useReorder({ reload }: { reload: () => Promise<unknown> }) {
       let message: string | null = null;
       try {
         const result = await movePbi(next.id, next.position);
-        if (result.kind === 'notFound') message = '並べ替えられませんでした。DevOps で完了・取り下げにされたか、消された PBI があります';
+        if (result.kind === 'notFound')
+          message = '並べ替えられませんでした。DevOps で完了・取り下げにされたか、消されたストーリーがあります';
       } catch (err) {
         const failure: Failure = err instanceof ApiFailure ? err.failure : { kind: 'failed' };
-        message = saveFailureMessage(failure, 'PBI の順番');
+        message = saveFailureMessage(failure, 'ストーリーの順番');
       }
       if (message !== null) {
         queue.current = [];

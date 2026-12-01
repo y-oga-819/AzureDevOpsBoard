@@ -20,7 +20,7 @@ export function PlanGoal({ sprintId, goal }: { sprintId: string; goal: string | 
       : `変更は自動で保存されます${state.pending > 0 ? ' ・ 保存しています…' : state.savedAt === null ? '' : ` ・ ${state.savedAt} 保存済み`}`;
   return (
     <div className="plan-goal">
-      <label htmlFor={id}>スプリントゴール(最初は仮置きでOK。PBIを選んだら確定)</label>
+      <label htmlFor={id}>スプリントゴール(最初は仮置きでOK。ストーリーを選んだら確定)</label>
       <textarea
         id={id}
         ref={ref}
