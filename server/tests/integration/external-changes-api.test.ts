@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ConnectionSettings } from '../../src/domain/connection/settings.js';
+import { recordOwnSaves } from '../../src/application/sync/own-saves.js';
 import { createApp } from '../../src/http/app.js';
 import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
 import { DataSourceError, type DataSource } from '../../src/ports/data-source.js';
@@ -210,5 +211,19 @@ describe('外の変更を取り込む API', () => {
     const 開いたとき = await 取り込む();
     const 次の回 = await 取り込む(開いたとき.cursor);
     expect({ 開いたとき: 開いたとき.changedCount, 次の回: 次の回.changedCount }).toEqual({ 開いたとき: 2, 次の回: 0 });
+  });
+});
+
+describe('このアプリの保存の記録', () => {
+  it('EXTERNAL-CHANGES-API-10 何も書かなかった保存は、このアプリの保存として覚えない', async () => {
+    // why: DevOps 版は、PBI を新規と同じ分類の未着手に書き戻すとき何も送らず、読んだ版をそのまま返す。それを覚えると、同じ版を元に同じ版を保存した記録が書き戻しのたびに増え続けるため(計画 devops-process-config の D7)
+    const data = createMockDataSource({ seed: sampleSeed(TODAY), now: () => new Date('2026-11-27T01:00:00.000Z') });
+    const { data: 包んだ, ownSaves } = recordOwnSaves(data);
+    const タスク = must(await 包んだ.tasks.get(134));
+    await 包んだ.tasks.save(タスク);
+    await 包んだ.pbis.save(must(await 包んだ.pbis.get(121)));
+    const 何も書かなかった = ownSaves.list().length;
+    await 包んだ.tasks.save(タスク.rename('変えた題名'));
+    expect({ 何も書かなかった, 書いた: ownSaves.list().map((s) => s.id) }).toEqual({ 何も書かなかった: 0, 書いた: [134] });
   });
 });

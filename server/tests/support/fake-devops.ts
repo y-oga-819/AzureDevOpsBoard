@@ -3,7 +3,14 @@ import type { AddressInfo } from 'node:net';
 import type { ConnectionSeed } from '../../src/ports/connection.js';
 import type { DataSourceSeed } from '../../src/ports/seed.js';
 import { fakeToken } from './fake-az.js';
-import { createFakeBoard, type FakeBoardOptions, type FakeWikiWrite, type FakeWorkItemPatch } from './fake-devops-board.js';
+import {
+  backlogConfigurationJson,
+  createFakeBoard,
+  workItemTypesJson,
+  type FakeBoardOptions,
+  type FakeWikiWrite,
+  type FakeWorkItemPatch,
+} from './fake-devops-board.js';
 
 /**
  * Azure DevOps の REST を真似る偽のサーバー(テスト用。ADR-0008)。テストの中で 127.0.0.1 に立てる。
@@ -31,6 +38,8 @@ export interface FakeDevOps {
   organizationBaseUrl: (organization: string) => string;
   /** パスに pathIncludes を含む要求に、決めた応答を返す(失敗を起こすため) */
   respond(pathIncludes: string, response: FakeResponse): void;
+  /** respond で決めた応答を全部取り消す */
+  clearResponses(): void;
   /** 実際に作られた作業項目の数 */
   createdWorkItems(): number;
   /** 受け取った要求のパス(届いた順) */
@@ -159,6 +168,9 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
       if (handled !== null) return send(res, handled.status, handled.body, handled.headers);
     }
 
+    if (second === '_apis' && tail.join('/') === 'wit/workitemtypes' && req.method === 'GET') {
+      return send(res, 200, workItemTypesJson('scrum'));
+    }
     if (second === '_apis' && tail.join('/') === 'wit/workitems/$Task' && req.method === 'POST') {
       // 作業項目の作成ではエリアパスで書き込みの権限が決まる。エリアパスからチームを引く
       const patch = JSON.parse(await readBody(req)) as { path: string; value: unknown }[];
@@ -192,6 +204,9 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
     if (teamPath === '_apis/work/teamsettings/teamfieldvalues') {
       return send(res, 200, { defaultValue: `${project.name}\\${team.name}`, values: [{ value: `${project.name}\\${team.name}` }] });
     }
+    if (teamPath === '_apis/work/backlogconfiguration') {
+      return send(res, 200, backlogConfigurationJson('scrum'));
+    }
     if (teamPath === '_apis/work/teamsettings') {
       return send(res, 200, { backlogIteration: { path: '', name: project.name } });
     }
@@ -207,6 +222,7 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
   return {
     organizationBaseUrl: (organization) => `http://127.0.0.1:${port}/${encodeURIComponent(organization)}`,
     respond: (pathIncludes, response) => overrides.push({ pathIncludes, response }),
+    clearResponses: () => overrides.splice(0),
     createdWorkItems: () => created,
     requests: () => [...received],
     workItemPatches: () => board?.patches() ?? [],

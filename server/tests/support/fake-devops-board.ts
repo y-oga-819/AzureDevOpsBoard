@@ -11,7 +11,11 @@ import type { PbiFields, PbiState, Person, TaskFields, TaskState } from '../../s
  *   エリアパスの条件どうしは「または」、ほかの条件は「かつ」として扱う。結果は seed の配列の順(= 優先順)
  * - 作業項目のまとめての取得は 200 件まで。リンク($expand)とフィールドの指定を一緒に送ると 400(推測)
  *   読めない ID があると、`errorPolicy: Omit` なら その位置を null にして返し、指定しなければ全体を 404 にする(推測。計画の D7)
- * - seed の配列の順番を、BacklogPriority の値にする(PBI もタスクも)
+ * - プロセスは Scrum(既定)・Agile・独自のプロセス(種類・状態・並び順のフィールドの名前が全部違い、要求のレベルに種類が 2 つ)。種類・状態・並び順のフィールドの名前は、プロセスごとの表(PROCESSES)で決める(計画 devops-process-config)
+ *   チームのバックログ設定(work/backlogconfiguration)と、プロジェクトの作業項目の種類の一覧(wit/workitemtypes。種類ごとの状態と分類を含む)を返す(推測。計画の「確かめられていないこと」)
+ *   seed の状態は、プロセスの表で DevOps の状態の名前にする。Agile の PBI の未着手(approved)は New。要求のレベルの種類は seed の PBI に交互に割り当てる
+ *   まとめての取得の fields に、そのプロセスに無いフィールド(Agile の BacklogPriority など)を指定すると 400(推測)
+ * - seed の配列の順番を、プロセスの並び順のフィールド(Scrum は BacklogPriority、Agile は StackRank)の値にする(PBI もタスクも)。WIQL の並び順がそのフィールドでなければ 400
  * - PBI のリンクには、子のタスクへのリンク(Hierarchy-Forward)を seed のタスクの順で入れる(推測。計画 devops-backlog-read)
  * - Wiki のページの本文は `includeContent=true` のときだけ返す
  * - Wiki のページは seed を写して持つ。下のページがあれば、途中のページもある(本文は空)として扱う(計画 devops-wiki-save の D6)
@@ -26,6 +30,10 @@ import type { PbiFields, PbiState, Person, TaskFields, TaskState } from '../../s
 export interface FakeBoardOptions {
   /** このデータを持つチーム */
   teamId: string;
+  /** チームのプロセス。既定は Scrum */
+  process?: FakeProcess;
+  /** 作業項目ごとの、DevOps の状態の名前(seed の状態より優先する。Agile の Resolved など) */
+  stateNames?: Record<number, string>;
   /** 作業項目ごとのエリアパス。書いていない作業項目は `<プロジェクト>\<チーム>` */
   areaPaths?: Record<number, string>;
   /** チームの範囲(Team Field Values)。既定は `<プロジェクト>\<チーム>` で配下を含む */
@@ -77,8 +85,207 @@ type Handled = { status: number; body?: unknown; headers?: Record<string, string
 
 const WIKI_ID = 'f1e2d3c4-b5a6-4978-8a6b-5c4d3e2f1a0b';
 const CODE_WIKI_ID = 'c0de0000-b5a6-4978-8a6b-5c4d3e2f1a0b';
-const TASK_STATES: Record<TaskState, string> = { todo: 'To Do', inProgress: 'In Progress', done: 'Done', removed: 'Removed' };
-const PBI_STATES: Record<PbiState, string> = { new: 'New', approved: 'Approved', committed: 'Committed', done: 'Done', removed: 'Removed' };
+
+export type FakeProcess = 'scrum' | 'agile' | 'custom';
+type StateCategory = 'Proposed' | 'InProgress' | 'Resolved' | 'Completed' | 'Removed';
+type FakeType = { name: string; states: [string, StateCategory][] };
+
+/** プロセスごとの名前(Scrum と Agile の標準のプロセス) */
+export const PROCESSES: Record<
+  FakeProcess,
+  {
+    /** 要求のレベルの種類と、seed の状態を置く名前。seed の PBI に順に(交互に)割り当てる */
+    pbiTypes: { name: string; states: Record<PbiState, string> }[];
+    taskType: string;
+    orderField: string;
+    taskStates: Record<TaskState, string>;
+    types: FakeType[];
+  }
+> = {
+  scrum: {
+    pbiTypes: [
+      {
+        name: 'Product Backlog Item',
+        states: { new: 'New', approved: 'Approved', committed: 'Committed', done: 'Done', removed: 'Removed' },
+      },
+    ],
+    taskType: 'Task',
+    orderField: 'Microsoft.VSTS.Common.BacklogPriority',
+    taskStates: { todo: 'To Do', inProgress: 'In Progress', done: 'Done', removed: 'Removed' },
+    types: [
+      {
+        name: 'Product Backlog Item',
+        states: [
+          ['New', 'Proposed'],
+          ['Approved', 'Proposed'],
+          ['Committed', 'InProgress'],
+          ['Done', 'Completed'],
+          ['Removed', 'Removed'],
+        ],
+      },
+      {
+        name: 'Task',
+        states: [
+          ['To Do', 'Proposed'],
+          ['In Progress', 'InProgress'],
+          ['Done', 'Completed'],
+          ['Removed', 'Removed'],
+        ],
+      },
+      {
+        name: 'Bug',
+        states: [
+          ['New', 'Proposed'],
+          ['Approved', 'Proposed'],
+          ['Committed', 'InProgress'],
+          ['Done', 'Completed'],
+          ['Removed', 'Removed'],
+        ],
+      },
+      {
+        name: 'Feature',
+        states: [
+          ['New', 'Proposed'],
+          ['In Progress', 'InProgress'],
+          ['Done', 'Completed'],
+          ['Removed', 'Removed'],
+        ],
+      },
+      {
+        name: 'Epic',
+        states: [
+          ['New', 'Proposed'],
+          ['In Progress', 'InProgress'],
+          ['Done', 'Completed'],
+          ['Removed', 'Removed'],
+        ],
+      },
+    ],
+  },
+  agile: {
+    pbiTypes: [{ name: 'User Story', states: { new: 'New', approved: 'New', committed: 'Active', done: 'Closed', removed: 'Removed' } }],
+    taskType: 'Task',
+    orderField: 'Microsoft.VSTS.Common.StackRank',
+    taskStates: { todo: 'New', inProgress: 'Active', done: 'Closed', removed: 'Removed' },
+    types: [
+      {
+        name: 'User Story',
+        states: [
+          ['New', 'Proposed'],
+          ['Active', 'InProgress'],
+          ['Resolved', 'Resolved'],
+          ['Closed', 'Completed'],
+          ['Removed', 'Removed'],
+        ],
+      },
+      {
+        name: 'Task',
+        states: [
+          ['New', 'Proposed'],
+          ['Active', 'InProgress'],
+          ['Closed', 'Completed'],
+          ['Removed', 'Removed'],
+        ],
+      },
+      {
+        name: 'Bug',
+        states: [
+          ['New', 'Proposed'],
+          ['Active', 'InProgress'],
+          ['Resolved', 'Resolved'],
+          ['Closed', 'Completed'],
+        ],
+      },
+      {
+        name: 'Feature',
+        states: [
+          ['New', 'Proposed'],
+          ['Active', 'InProgress'],
+          ['Resolved', 'Resolved'],
+          ['Closed', 'Completed'],
+          ['Removed', 'Removed'],
+        ],
+      },
+      {
+        name: 'Epic',
+        states: [
+          ['New', 'Proposed'],
+          ['Active', 'InProgress'],
+          ['Resolved', 'Resolved'],
+          ['Closed', 'Completed'],
+          ['Removed', 'Removed'],
+        ],
+      },
+    ],
+  },
+  // 継承プロセスで種類・状態・並び順のフィールドの名前を全部変え、要求のレベルに状態の名前の違う種類を 2 つ置いたプロセス
+  custom: {
+    pbiTypes: [
+      { name: 'Story', states: { new: 'Idea', approved: 'Idea', committed: 'Building', done: 'Shipped', removed: 'Dropped' } },
+      { name: 'Ticket', states: { new: 'Open', approved: 'Open', committed: 'Working', done: 'Fixed', removed: 'Cancelled' } },
+    ],
+    taskType: 'Work',
+    orderField: 'Custom.Rank',
+    taskStates: { todo: 'Queued', inProgress: 'Doing', done: 'Finished', removed: 'Discarded' },
+    types: [
+      {
+        name: 'Story',
+        states: [
+          ['Idea', 'Proposed'],
+          ['Ready', 'Proposed'],
+          ['Building', 'InProgress'],
+          ['Reviewing', 'Resolved'],
+          ['Shipped', 'Completed'],
+          ['Dropped', 'Removed'],
+        ],
+      },
+      {
+        name: 'Ticket',
+        states: [
+          ['Open', 'Proposed'],
+          ['Working', 'InProgress'],
+          ['Fixed', 'Completed'],
+          ['Cancelled', 'Removed'],
+        ],
+      },
+      {
+        name: 'Work',
+        states: [
+          ['Queued', 'Proposed'],
+          ['Doing', 'InProgress'],
+          ['Finished', 'Completed'],
+          ['Discarded', 'Removed'],
+        ],
+      },
+      {
+        name: 'Bug',
+        states: [
+          ['Open', 'Proposed'],
+          ['Working', 'InProgress'],
+          ['Fixed', 'Completed'],
+        ],
+      },
+      {
+        name: 'Feature',
+        states: [
+          ['Idea', 'Proposed'],
+          ['Building', 'InProgress'],
+          ['Shipped', 'Completed'],
+          ['Dropped', 'Removed'],
+        ],
+      },
+      {
+        name: 'Epic',
+        states: [
+          ['Idea', 'Proposed'],
+          ['Building', 'InProgress'],
+          ['Shipped', 'Completed'],
+          ['Dropped', 'Removed'],
+        ],
+      },
+    ],
+  },
+};
 
 /** DevOps の人の項目(IdentityRef)の形 */
 const identity = (person: Person) => ({ id: person.id, displayName: person.displayName, uniqueName: `${person.id}@contoso.com` });
@@ -93,6 +300,26 @@ export function createFakeBoard(
   canWrite: (areaPath: string) => boolean = () => true,
 ) {
   const { teamId } = options;
+  const process = PROCESSES[options.process ?? 'scrum'];
+  /** seed の PBI の位置から、要求のレベルの種類を決める(交互に割り当てる) */
+  const pbiTypeOf = (index: number) => process.pbiTypes[index % process.pbiTypes.length] as (typeof process.pbiTypes)[number];
+  /** このプロセスの作業項目が持つフィールド。まとめての取得で、これ以外を指定すると 400 */
+  const knownFields = new Set([
+    'System.WorkItemType',
+    'System.Title',
+    'System.State',
+    'System.IterationPath',
+    'System.AreaPath',
+    'System.Description',
+    'System.ChangedDate',
+    'System.ChangedBy',
+    'System.AssignedTo',
+    'System.Tags',
+    'Microsoft.VSTS.Common.AcceptanceCriteria',
+    process.orderField,
+  ]);
+  /** 更新で変えた状態の名前。seed の状態より優先する */
+  const stateNames = new Map(Object.entries(options.stateNames ?? {}).map(([id, name]) => [Number(id), name]));
   // 更新で書き換えるので写して持つ(テストごとに同じ seed を使うため)
   const data = structuredClone(options.data) as Omit<DataSourceSeed, 'tasks' | 'pbis'> & {
     tasks: (TaskFields & { id: number })[];
@@ -141,8 +368,8 @@ export function createFakeBoard(
     const changedAtOf = (id: number) => changedAt.get(id) ?? DEFAULT_CHANGED_AT;
     const tasks = data.tasks.map((t, index) => ({
       id: t.id,
-      type: options.workItemTypes?.[t.id] ?? 'Task',
-      state: removed.has(t.id) ? 'Removed' : TASK_STATES[t.state],
+      type: options.workItemTypes?.[t.id] ?? process.taskType,
+      state: stateNames.get(t.id) ?? process.taskStates[removed.has(t.id) ? 'removed' : t.state],
       iterationPath: t.iterationPath,
       areaPath: areaOf(t.id),
       changedAt: changedAtOf(t.id),
@@ -160,23 +387,26 @@ export function createFakeBoard(
         ...t.predecessorIds.map((id) => ({ rel: 'System.LinkTypes.Dependency-Reverse', url: `https://fake/_apis/wit/workItems/${id}` })),
       ],
     }));
-    const pbis = data.pbis.map((p, index) => ({
-      id: p.id,
-      type: 'Product Backlog Item',
-      state: PBI_STATES[p.state],
-      iterationPath: p.iterationPath,
-      areaPath: areaOf(p.id),
-      changedAt: changedAtOf(p.id),
-      priority: (index + 1) * 10,
-      fields: {
-        'System.Title': p.title,
-        'System.Description': p.description,
-        'Microsoft.VSTS.Common.AcceptanceCriteria': p.acceptanceCriteria,
-      },
-      relations: data.tasks
-        .filter((t) => t.parentId === p.id)
-        .map((t) => ({ rel: 'System.LinkTypes.Hierarchy-Forward', url: `https://fake/_apis/wit/workItems/${t.id}` })),
-    }));
+    const pbis = data.pbis.map((p, index) => {
+      const pbiType = pbiTypeOf(index);
+      return {
+        id: p.id,
+        type: pbiType.name,
+        state: stateNames.get(p.id) ?? pbiType.states[p.state],
+        iterationPath: p.iterationPath,
+        areaPath: areaOf(p.id),
+        changedAt: changedAtOf(p.id),
+        priority: (index + 1) * 10,
+        fields: {
+          'System.Title': p.title,
+          'System.Description': p.description,
+          'Microsoft.VSTS.Common.AcceptanceCriteria': p.acceptanceCriteria,
+        },
+        relations: data.tasks
+          .filter((t) => t.parentId === p.id)
+          .map((t) => ({ rel: 'System.LinkTypes.Hierarchy-Forward', url: `https://fake/_apis/wit/workItems/${t.id}` })),
+      };
+    });
     return [...tasks, ...pbis];
   };
 
@@ -209,6 +439,9 @@ export function createFakeBoard(
       .trim();
     const known = new Set(['System.WorkItemType', 'System.IterationPath', 'System.State', 'System.AreaPath', 'System.ChangedDate']);
     if (leftover !== '' || conditions.some((c) => !known.has(c.field))) return null;
+    // 並び順は、プロセスの並び順のフィールドで並べる WIQL だけを受け付ける
+    const orderBy = /ORDER\s+BY\s+\[([\w.]+)\]/i.exec(query)?.[1];
+    if (orderBy !== undefined && orderBy !== process.orderField) return null;
     if (conditions.some((c) => c.field === 'System.ChangedDate') && !timePrecision) return null;
     /** 秒までの時刻(ミリ秒を切り捨てる) */
     const seconds = (iso: string) => Math.floor(Date.parse(iso) / 1000);
@@ -251,7 +484,7 @@ export function createFakeBoard(
       'System.IterationPath': item.iterationPath,
       'System.AreaPath': item.areaPath,
       'System.ChangedDate': item.changedAt,
-      ...(noPriority.has(item.id) ? {} : { 'Microsoft.VSTS.Common.BacklogPriority': item.priority }),
+      ...(noPriority.has(item.id) ? {} : { [process.orderField]: item.priority }),
       ...(by === undefined ? {} : { 'System.ChangedBy': identity(by) }),
       ...item.fields,
     };
@@ -267,8 +500,9 @@ export function createFakeBoard(
   };
 
   const people = () => [data.me, ...data.members];
-  const reverse = <T extends string>(map: Record<T, string>, name: unknown) =>
-    (Object.entries(map) as [T, string][]).find(([, devops]) => devops === name)?.[0];
+  /** その種類の状態の名前か */
+  const isStateOf = (type: string, name: unknown) =>
+    process.types.find((t) => t.name === type)?.states.some(([state]) => state === name) === true;
 
   /** 作業項目の更新(計画 devops-work-item-save の D6) */
   const updateWorkItem = (id: number, ops: FakeWorkItemPatch['ops'], url: URL, contentType: string): Handled => {
@@ -292,8 +526,8 @@ export function createFakeBoard(
     if (test !== undefined && test.value !== rev) {
       return { status: options.revMismatchStatus ?? 412, body: { message: 'fake: the rev does not match' } };
     }
-    const task = data.tasks.find((t) => t.id === id && item.type === 'Task');
-    const pbi = data.pbis.find((p) => p.id === id && item.type === 'Product Backlog Item');
+    const task = data.tasks.find((t) => t.id === id && item.type === process.taskType);
+    const pbi = data.pbis.find((p) => p.id === id && process.pbiTypes.some((t) => t.name === item.type));
     const target: { title: string; iterationPath: string; description: string } | undefined = task ?? pbi;
     if (target === undefined) return { status: 400, body: { message: 'fake: unsupported work item type' } };
     const invalid = { status: 400, body: { message: 'fake: invalid patch' } };
@@ -307,12 +541,8 @@ export function createFakeBoard(
       else if (field === 'System.Description' && typeof value === 'string') target.description = value;
       else if (field === 'Microsoft.VSTS.Common.AcceptanceCriteria' && typeof value === 'string' && pbi !== undefined)
         pbi.acceptanceCriteria = value;
-      else if (field === 'System.State' && task !== undefined && reverse(TASK_STATES, value) !== undefined) {
-        task.state = reverse(TASK_STATES, value) ?? task.state;
-        removed.delete(id);
-      } else if (field === 'System.State' && pbi !== undefined && reverse(PBI_STATES, value) !== undefined) {
-        pbi.state = reverse(PBI_STATES, value) ?? pbi.state;
-      } else if (field === 'System.AssignedTo' && task !== undefined && value === '') task.assignedTo = null;
+      else if (field === 'System.State' && typeof value === 'string' && isStateOf(item.type, value)) stateNames.set(id, value);
+      else if (field === 'System.AssignedTo' && task !== undefined && value === '') task.assignedTo = null;
       else if (field === 'System.AssignedTo' && task !== undefined) {
         const person = people().find((p) => identity(p).uniqueName === value);
         if (person === undefined) return { status: 400, body: { message: `fake: unknown identity ${String(value)}` } };
@@ -369,6 +599,9 @@ export function createFakeBoard(
       if (teamPath === '_apis/work/teamsettings' && method === 'GET') {
         return { status: 200, body: { backlogIteration: { id: 'root', name: data.rootPath, path: '' }, workingDays: data.workingDays } };
       }
+      if (teamPath === '_apis/work/backlogconfiguration' && method === 'GET') {
+        return { status: 200, body: backlogConfigurationJson(options.process ?? 'scrum') };
+      }
       if (teamPath === '_apis/work/teamsettings/teamfieldvalues' && method === 'GET') {
         const values = teamAreas();
         return { status: 200, body: { field: { referenceName: 'System.AreaPath' }, defaultValue: values[0]?.value, values } };
@@ -392,9 +625,14 @@ export function createFakeBoard(
       contentType = '',
       ifMatch: string | null = null,
     ): Promise<Handled> => {
+      if (path === 'wit/workitemtypes' && method === 'GET') {
+        return { status: 200, body: workItemTypesJson(options.process ?? 'scrum') };
+      }
       if (path === 'wit/workitemsbatch' && method === 'POST') {
         const request = JSON.parse(await body()) as { ids: number[]; $expand?: string; fields?: string[]; errorPolicy?: string };
         if (request.ids.length > 200) return { status: 400, body: { message: 'VS403474: too many ids' } };
+        const unknown = request.fields?.find((f) => !knownFields.has(f));
+        if (unknown !== undefined) return { status: 400, body: { message: `TF51535: Cannot find field ${unknown}.` } };
         if (request.$expand !== undefined && request.fields !== undefined) {
           return { status: 400, body: { message: 'The expand parameter can not be used with the fields parameter.' } };
         }
@@ -448,4 +686,43 @@ export function createFakeBoard(
       return null;
     },
   };
+}
+
+/** チームのバックログ設定(work/backlogconfiguration)の応答。Bug はタスクとして扱う設定(asTasks)にし、タスクのレベルにも Bug を並べる */
+export function backlogConfigurationJson(name: FakeProcess) {
+  const process = PROCESSES[name];
+  const typeRef = (type: string) => ({ name: type, url: `https://fake/_apis/wit/workItemTypes/${encodeURIComponent(type)}` });
+  return {
+    requirementBacklog: {
+      id: 'Microsoft.RequirementCategory',
+      name: 'Stories',
+      type: 'requirement',
+      workItemTypes: process.pbiTypes.map((t) => typeRef(t.name)),
+      defaultWorkItemType: typeRef(process.pbiTypes[0]?.name ?? ''),
+    },
+    taskBacklog: {
+      id: 'Microsoft.TaskCategory',
+      name: 'Tasks',
+      type: 'task',
+      workItemTypes: [typeRef(process.taskType), typeRef('Bug')],
+      defaultWorkItemType: typeRef(process.taskType),
+    },
+    portfolioBacklogs: [
+      { id: 'Microsoft.EpicCategory', name: 'Epics', type: 'portfolio', workItemTypes: [typeRef('Epic')] },
+      { id: 'Microsoft.FeatureCategory', name: 'Features', type: 'portfolio', workItemTypes: [typeRef('Feature')] },
+    ],
+    bugWorkItems: { id: 'Microsoft.BugCategory', name: 'Bugs', workItemTypes: [typeRef('Bug')] },
+    backlogFields: { typeFields: { Order: process.orderField, Activity: 'Microsoft.VSTS.Common.Activity' } },
+    bugsBehavior: 'asTasks',
+  };
+}
+
+/** プロジェクトの作業項目の種類の一覧(wit/workitemtypes)の応答。種類ごとの状態と分類を、プロセスの順で返す */
+export function workItemTypesJson(name: FakeProcess) {
+  const value = PROCESSES[name].types.map((t) => ({
+    name: t.name,
+    referenceName: `Microsoft.VSTS.WorkItemTypes.${t.name.replace(/ /g, '')}`,
+    states: t.states.map(([state, category]) => ({ name: state, color: '000000', category })),
+  }));
+  return { count: value.length, value };
 }

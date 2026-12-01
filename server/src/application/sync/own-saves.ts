@@ -14,7 +14,8 @@ type Saved = { id: number; rev: number; changedAt: string };
 export function recordOwnSaves(data: DataSource): { data: DataSource; ownSaves: OwnSaves } {
   const saves: OwnSave[] = [];
   const remember = <T extends Saved>(base: Saved | null, result: SaveResult<T>) => {
-    if (result.kind === 'saved') {
+    // 何も書かなかった保存(読んだ版をそのまま返す)は覚えない。同じ版を元に同じ版を保存した記録になるため(計画 devops-process-config の D7)
+    if (result.kind === 'saved' && result.value.rev !== base?.rev) {
       saves.push({ id: result.value.id, rev: result.value.rev, baseRev: base?.rev ?? null, baseChangedAt: base?.changedAt ?? null });
     }
     return result;
