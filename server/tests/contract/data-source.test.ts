@@ -577,6 +577,18 @@ for (const { create } of readers) {
         親: must(await ds.tasks.get(305)).fields.parentId,
       }).toEqual({ result: 'saved', 新しい親: [301, 302, 305], 前の親: [], 親: 201 });
     });
+
+    it('PORT-CONTRACT-59 Feature を付けてストーリーを作ると、読み直したときにその Feature の下にあり、その Feature のストーリーに出る', async () => {
+      // why: バックログで足したストーリーを、その場で選んだ Feature(Epic)に属させ、線表にも出すため(ADR-0020、計画 story-feature-on-create、devops-story-feature-link)
+      const ds = await create(階層, () => T1);
+      const created = await ds.pbis.create({ title: '新しいストーリー', featureId: 401 });
+      expect({
+        featureId: created.featureId,
+        読み直し: must(await ds.pbis.get(created.id)).featureId,
+        Featureのストーリー: ids(await ds.query.listPbisOfFeatures([401])).includes(created.id),
+        バックログの最後: (await ds.query.listBacklog()).pbis.at(-1)?.featureId,
+      }).toEqual({ featureId: 401, 読み直し: 401, Featureのストーリー: true, バックログの最後: 401 });
+    });
   });
 
   describe('Wiki のページの保存', () => {
@@ -645,18 +657,6 @@ for (const { create } of allMethods) {
       await ds.pbis.move(205, { before: 201 });
       const { pbis } = await ds.query.listBacklog();
       expect(pbis.map((p) => p.id)).toEqual([205, 201, 204]);
-    });
-
-    it('PORT-CONTRACT-59 Feature を付けてストーリーを作ると、読み直したときにその Feature の下にあり、その Feature のストーリーに出る', async () => {
-      // why: バックログで足したストーリーを、その場で選んだ Feature(Epic)に属させ、線表にも出すため(ADR-0020、計画 story-feature-on-create)。DevOps 版は #123 で作る
-      const ds = await create(階層, () => T1);
-      const created = await ds.pbis.create({ title: '新しいストーリー', featureId: 401 });
-      expect({
-        featureId: created.featureId,
-        読み直し: must(await ds.pbis.get(created.id)).featureId,
-        Featureのストーリー: ids(await ds.query.listPbisOfFeatures([401])).includes(created.id),
-        バックログの最後: (await ds.query.listBacklog()).pbis.at(-1)?.featureId,
-      }).toEqual({ featureId: 401, 読み直し: 401, Featureのストーリー: true, バックログの最後: 401 });
     });
   });
 }

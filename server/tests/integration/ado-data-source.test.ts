@@ -872,8 +872,8 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
     ]);
   });
 
-  it('DEVOPS-DATA-SOURCE-73 ストーリーの作成は、要求のレベルの既定の種類で、タイトル・バックログの一番上のパス・チームの既定のエリアだけを送り、親のリンクを付けない', async () => {
-    // why: チームが決めた既定の種類(1 つ目とは限らない)で作り、親の Feature はこのストーリーでは付けないため(計画 devops-work-item-create の D2、D4、Q2)
+  it('DEVOPS-DATA-SOURCE-73 Feature なしのストーリーの作成は、要求のレベルの既定の種類で、タイトル・バックログの一番上のパス・チームの既定のエリアだけを送り、親のリンクを付けない', async () => {
+    // why: チームが決めた既定の種類(1 つ目とは限らない)で作り、Feature を選ばなければ親を付けないため(計画 devops-work-item-create の D2、D4、devops-story-feature-link)
     const { ds, devops } = await setupWithFake({ process: 'custom', defaultPbiType: 'Ticket' });
     const created = await ds.pbis.create({ title: '新しいストーリー', featureId: null });
     expect({
@@ -947,12 +947,32 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
     ]);
   });
 
-  it('DEVOPS-DATA-SOURCE-78 Feature を付けてストーリーを作ろうとすると、作らずに準備中で失敗する', async () => {
-    // why: DevOps 版で親のリンクを書くのは別のストーリー(#123)。黙って Feature なしで作ると、選んだのに付いていないことに気づけないため(計画 story-feature-on-create の Q5)
-    const { ds, devops } = await setupWithFake();
+  it('DEVOPS-DATA-SOURCE-90 Feature を付けたストーリーの作成は、同じ 1 回の要求で、その Feature への親のリンクを足す', async () => {
+    // why: 作ってから別の要求でリンクを足すと、途中で失敗したときに Feature の無いストーリーが残り、線表にも Epic の絞り込みにも出ないため(計画 devops-story-feature-link の D1)
+    const { ds, devops } = await setupWithFake({
+      data: data({
+        pbis: [pbi(121)],
+        tasks: [],
+        features: [{ id: 411, title: 'Feature 411', state: 'new', epicId: 501, predecessorIds: [] }],
+        epics: [{ id: 501, title: 'Epic 501', state: 'inProgress' }],
+      }),
+    });
+    const created = await ds.pbis.create({ title: '新しいストーリー', featureId: 411 });
     expect({
-      失敗: await failureOf(ds.pbis.create({ title: '題名', featureId: 110 })),
-      送った: devops.workItemCreates().length,
-    }).toEqual({ 失敗: 'notImplemented', 送った: 0 });
+      送った: devops.workItemCreates().map((c) => 送った項目(c.ops)),
+      更新: devops.workItemPatches().length,
+      featureId: created.featureId,
+    }).toEqual({
+      送った: [
+        [
+          ['add', '/fields/System.Title', '新しいストーリー'],
+          ['add', '/fields/System.IterationPath', 'スクラムアプリ'],
+          ['add', '/fields/System.AreaPath', AREA],
+          ['add', '/relations/-', 親のリンク(411)],
+        ],
+      ],
+      更新: 0,
+      featureId: 411,
+    });
   });
 });
