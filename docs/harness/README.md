@@ -10,7 +10,7 @@ AI 駆動でチーム開発するための進め方と、それを支える skil
 | まとまり | 中身 |
 | --- | --- |
 | skill | プランニング(`/planning`)、PR 前の理解度テスト(`/pr-quiz`) |
-| 補助ツールと mise タスク | `tools/`(aidd_spec。仕様一覧、計画との照合、テスト ID の検査)、`mise-tasks/`(`docs:spec`、`plan:*`、`test:*`、`push` / `pr` / `pr-view`)、`scripts/lib/` |
+| 補助ツールと mise タスク | `tools/`(aidd_spec。仕様一覧、計画との照合、テスト ID の検査、PR の本文の照合)、`mise-tasks/`(`docs:spec`、`plan:*`、`test:*`、`push` / `pr` / `pr-view` / `pr-check-body`)、`scripts/lib/` |
 | CI | `mise run ci` を呼ぶだけの GitHub Actions の定義 |
 | 進め方の文書とテンプレート | [開発の進め方](../development-flow.md)、[テスト戦略](../testing-strategy.md)、[レビューの観点](../review-guide.md)、[PR テンプレート](../pull_request_template.md)、計画・ADR・機能 README のテンプレート |
 
@@ -54,7 +54,7 @@ skill の観点、テスト戦略、レビューの観点は、次の構成を�
 | 約束 | 内容 |
 | --- | --- |
 | 共通タスク名 | `setup` / `format` / `format-check` / `lint` / `typecheck` / `test` / `security`。該当するものだけ定義する。ルートの `check` が全コンポーネントから集める |
-| `spec-collect` | テストを収集して、`AIDD_SPEC_OUT` に JSON を書く。Vitest なら収集用のスクリプト(書き方は [テスト戦略](../testing-strategy.md) の 5 章)を使う。pytest なら `PYTHONPATH` に `AIDD_TOOLS_SRC`(ルートの `mise.toml` が決める)を足し、`-p aidd_spec.pytest_plugin` で読み込む。`docs:spec`、`plan:verify`、`test:ids` が使う |
+| `spec-collect` | テストを収集して、`AIDD_SPEC_OUT` に JSON を書く。Vitest なら収集用のスクリプト(書き方は [テスト戦略](../testing-strategy.md) の 5 章)を使う。pytest なら `PYTHONPATH` に `AIDD_TOOLS_SRC`(ルートの `mise.toml` が決める)を足し、`-p aidd_spec.pytest_plugin` で読み込む。各テストの行の範囲(`lines`)も書く(収集用のスクリプトと pytest のプラグインが書く)。`docs:spec`、`plan:verify`、`test:ids`、`pr-check-body` が使う |
 | `test-mutation` | ミューテーションテストを流す(任意)。`test:mutation` が使う |
 | プロジェクトの前提 | [project-context.md](../project-context.md) に、何を作るかと、想定する構成と違う点を書く。違う点が無ければ「なし」と書く |
 
