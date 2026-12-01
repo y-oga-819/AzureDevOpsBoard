@@ -208,7 +208,8 @@ predecessors: { id: number; title: string | null; state: 'todo' | 'inProgress' |
 | TASK-DEPENDENCY-SCREEN-1 | 依存するタスクを番号・題名・状態で出し、読めないものは読めないと出す | 新規 |
 | TASK-DEPENDENCY-SCREEN-2 | 依存を追加を押して候補を選ぶと足し、足したタスクを出す | 新規 |
 | TASK-DEPENDENCY-SCREEN-3 | × を押すと依存を外す | 新規 |
-| TASK-DEPENDENCY-SCREEN-4 | 循環になるか、選んだタスクが見つからなければ、理由を出して足さない | 新規 |
+| TASK-DEPENDENCY-SCREEN-4 | 循環になるときは理由を出して足さない | 新規 |
+| TASK-DEPENDENCY-SCREEN-8 | 選んだタスクが見つからなければ、理由を出して候補を読み直す | 新規 |
 | TASK-DEPENDENCY-SCREEN-5 | DevOps 版で依存を変えると、準備中と出す | 新規 |
 | TASK-DEPENDENCY-SCREEN-6 | 候補が無ければ、選べるタスクが無いと出す | 新規 |
 | TASK-DEPENDENCY-SCREEN-7 | 開いている間に他の人が依存を変えたら外部で更新で知らせ、依存の先の状態が変わっただけなら知らせない | 新規 |

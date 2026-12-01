@@ -325,6 +325,18 @@ for (const { create } of readers) {
         詳細: null,
       });
     });
+
+    it('PORT-CONTRACT-70 番号で指したタスクを指定の順に返し、無い・取り下げ・タスクでない番号は飛ばす', async () => {
+      // why: 着手可能か依存待ちかを、スプリントの外や別のストーリーにある依存の先の状態からも決めるため。もう終わらない依存の先は待たない(計画 task-dependency の D1、Q2)
+      const 取り下げた = { ...task(308, 201, 'P\\S2'), state: 'removed' as const };
+      const ds = await create({ ...seed, tasks: [...seed.tasks, 取り下げた] }, () => T1);
+      const tasks = await ds.query.listTasks([306, 9999, 304, 308, 201, 301]);
+      expect(tasks.map((t) => ({ id: t.id, title: t.title, state: t.state, predecessorIds: t.predecessorIds }))).toEqual([
+        { id: 306, title: 'タスク 306', state: 'done', predecessorIds: [] },
+        { id: 304, title: 'タスク 304', state: 'todo', predecessorIds: [] },
+        { id: 301, title: 'タスク 301', state: 'todo', predecessorIds: [] },
+      ]);
+    });
   });
 }
 
