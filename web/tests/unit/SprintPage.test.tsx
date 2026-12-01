@@ -451,6 +451,59 @@ describe('スプリント画面で前後のスプリントへ移る', () => {
   });
 });
 
+describe('スプリント画面を大きく表示する', () => {
+  const 大きく表示 = () => screen.getByRole('button', { name: '大きく表示' });
+  const 押されている = () => 大きく表示().getAttribute('aria-pressed');
+
+  it('SPRINT-SCREEN-52 大きく表示を押すと押された状態になり、もう一度押すと戻る', async () => {
+    // why: 会議で映すときにボタン 1 つで大きくし、会議が終わったら同じボタンで元に戻せるようにするため(計画 large-display)
+    開く();
+    await 見出し();
+    const 前 = 押されている();
+    fireEvent.click(大きく表示());
+    const 押した後 = 押されている();
+    fireEvent.click(大きく表示());
+    expect({ 前, 押した後, 戻した後: 押されている() }).toEqual({ 前: 'false', 押した後: 'true', 戻した後: 'false' });
+  });
+
+  it('SPRINT-SCREEN-53 大きく表示のまま前後のスプリントへ移っても、大きく表示が続く', async () => {
+    // why: 会議の途中で前のスプリントを見返すたびに、押し直さずに済むようにするため(計画 large-display の D3)
+    const スプリント11 = sprintBoard({
+      sprint: {
+        id: 's11',
+        name: 'スプリント 11',
+        startDate: '2026-11-11',
+        finishDate: '2026-11-24',
+        businessDays: { elapsed: 10, total: 10 },
+      },
+      previous: null,
+      next: { id: 's12' },
+      isCurrent: false,
+    });
+    開く('/', (url) => ({ status: 200, body: url.searchParams.get('sprint') === 's11' ? スプリント11 : sprintBoard() }));
+    await 見出し();
+    fireEvent.click(大きく表示());
+    fireEvent.click(screen.getByRole('button', { name: '‹ 前のスプリント' }));
+    await screen.findByRole('heading', { level: 1, name: 'スプリント 11' });
+    expect(押されている()).toBe('true');
+  });
+
+  it('SPRINT-SCREEN-54 今日を含むスプリントが無いときも、大きく表示を出す', async () => {
+    // why: 大きく表示のまま空の状態へ移っても、同じボタンで元に戻せるようにするため(計画 large-display の D5)
+    const 空: SprintBoard = {
+      kind: 'noCurrentSprint',
+      today: '2026-11-25',
+      reason: { kind: 'between', next: { name: 'スプリント 12', startDate: '2026-11-26', finishDate: '2026-12-09' } },
+      previous: { id: 's11' },
+      next: { id: 's12' },
+      planNext: { id: 's12', name: 'スプリント 12' },
+    };
+    開く('/', { status: 200, body: 空 });
+    await screen.findByRole('region', { name: '今日を含むスプリントはありません' });
+    expect(押されている()).toBe('false');
+  });
+});
+
 describe('スプリント画面と接続設定の画面の切り替え', () => {
   it('SPRINT-SCREEN-21 知らない画面のパスを開くと、スプリント画面を出す', async () => {
     // why: 古いブックマークや打ち間違いでも、何も出ない画面にしないため(計画の D18)
