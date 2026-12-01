@@ -167,7 +167,6 @@ describe('DevOps 版の Epic の候補', () => {
     teamDaysOff: [],
     pbis: [],
     tasks: [],
-    wikiPages: [],
     ...change,
   });
 

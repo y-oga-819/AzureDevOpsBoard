@@ -54,7 +54,6 @@ export function epicBoard(epics: NonNullable<ConnectionSeed['epics']>): FakeBoar
       teamDaysOff: [],
       pbis: [],
       tasks: [],
-      wikiPages: [],
       epics: epics.map(({ teamId, id, name, state }) => ({ id, title: name, state, inTeamScope: teamId === TEAM_A.id })),
     },
   };

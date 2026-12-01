@@ -9,7 +9,6 @@ import {
   workItemTypesJson,
   type FakeBoardOptions,
   type FakeReorder,
-  type FakeWikiWrite,
   type FakeWorkItemCreate,
   type FakeWorkItemPatch,
 } from './fake-devops-board.js';
@@ -23,13 +22,13 @@ import {
  * - 認証ありの connectionData は、api-version がプレビュー(7.1-preview など)でなければ 400(試用環境で確かめた)
  * - 一覧は pageSize 件ずつに分ける。プロジェクトは継続トークン、チームは $top/$skip
  * - 作業項目の作成は validateOnly=true なら作らない。書けないチームは 400 と TF237111(推測。計画の Q3)
- * - board を渡すと、そのチームの Boards と Wiki の読み取りを真似る(fake-devops-board.ts。計画 sprint-board)
+ * - board を渡すと、そのチームの Boards の読み取りを真似る(fake-devops-board.ts。計画 sprint-board)
  */
 export interface FakeDevOpsOptions {
   seed: ConnectionSeed;
   /** 一覧の 1 ページの件数 */
   pageSize?: number;
-  /** チームの Boards と Wiki のデータ。無ければ、スプリントや WIQL は空を返す */
+  /** チームの Boards のデータ。無ければ、スプリントや WIQL は空を返す */
   board?: FakeBoardOptions & { data: DataSourceSeed };
 }
 
@@ -52,8 +51,6 @@ export interface FakeDevOps {
   workItemCreates(): FakeWorkItemCreate[];
   /** 受け取ったバックログの並べ替えの本文(届いた順) */
   reorders(): FakeReorder[];
-  /** 受け取った Wiki のページの PUT(届いた順) */
-  wikiWrites(): FakeWikiWrite[];
   close(): Promise<void>;
 }
 
@@ -169,7 +166,6 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
         req.method ?? 'GET',
         () => readBody(req),
         req.headers['content-type'] ?? '',
-        req.headers['if-match'] ?? null,
       );
       if (handled !== null) return send(res, handled.status, handled.body, handled.headers);
     }
@@ -233,7 +229,6 @@ export async function startFakeDevOps({ seed, pageSize = 100, board: boardOption
     requests: () => [...received],
     workItemPatches: () => board?.patches() ?? [],
     workItemCreates: () => board?.creates() ?? [],
-    wikiWrites: () => board?.wikiWrites() ?? [],
     reorders: () => board?.reorders() ?? [],
     close: () =>
       new Promise<void>((ok) => {
