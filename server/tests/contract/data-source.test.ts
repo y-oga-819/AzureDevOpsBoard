@@ -482,6 +482,21 @@ for (const { create } of readers) {
         acceptanceCriteria: '- 条件 1\n- 条件 2 & <注意>',
       });
     });
+
+    it('PORT-CONTRACT-75 依存の先を足して保存すると、読み直したときにその依存の先があり、外して保存すると無くなる', async () => {
+      // why: タスク詳細で足した依存がカンバンの「依存待ち」に効き、外した依存が効かなくなるよう、DevOps でも同じ依存が残るようにするため(計画 task-dependency、devops-task-dependency)
+      const ds = await create(seed, () => T1);
+      const 足した = await ds.tasks.save(must(await ds.tasks.get(301)).dependOn(303));
+      const 足した後 = must(await ds.tasks.get(301)).fields.predecessorIds;
+      const 外した = await ds.tasks.save(must(await ds.tasks.get(301)).removeDependency(303));
+      expect({
+        足した: 足した.kind,
+        足した後,
+        外した: 外した.kind,
+        外した後: must(await ds.tasks.get(301)).fields.predecessorIds,
+        依存の先の一覧: (await ds.query.listTasks([301])).map((t) => t.predecessorIds),
+      }).toEqual({ 足した: 'saved', 足した後: [303], 外した: 'saved', 外した後: [], 依存の先の一覧: [[]] });
+    });
   });
 
   describe('作業項目の作成と親の付け替え', () => {
