@@ -644,7 +644,6 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
           Task.fromDto(taskOf(process, item)),
         );
       },
-      saveAll: notYet,
       create: async (input) => {
         const s = await target();
         const process = await processOf(s);

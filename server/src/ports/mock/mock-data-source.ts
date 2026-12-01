@@ -122,7 +122,6 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
       },
       save: async (task) => saveTask(task),
       // DevOps の $batch と同じく、1 件ずつ独立に保存する(全体は 1 つのトランザクションにならない)
-      saveAll: async (list) => list.map(saveTask),
       create: async (input: NewTask) => {
         const dto: TaskDto = {
           id: nextId++,
