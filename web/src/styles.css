@@ -986,9 +986,86 @@ a.button {
   flex-direction: column;
   gap: 4px;
 }
-.memo label {
+.memo label,
+.memo-label {
   font-size: 12px;
   color: var(--sub);
+}
+/* 見出しと「表示」「編集」の切り替え(計画 html-field-view) */
+.memo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+/* 説明・メモの書式付きの表示。DevOps の画面に近い書式にし、見出しはペインの見出しより大きくしない */
+.html-view {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+}
+.html-view > :first-child {
+  margin-top: 0;
+}
+.html-view > :last-child {
+  margin-bottom: 0;
+}
+.html-view p,
+.html-view ul,
+.html-view ol,
+.html-view blockquote,
+.html-view pre,
+.html-view table {
+  margin: 4px 0;
+}
+.html-view ul,
+.html-view ol {
+  padding-left: 1.5em;
+}
+.html-view h1,
+.html-view h2,
+.html-view h3,
+.html-view h4,
+.html-view h5,
+.html-view h6 {
+  margin: 8px 0 4px;
+  font-size: 14px;
+}
+.html-view h1,
+.html-view h2 {
+  font-size: 15px;
+}
+.html-view blockquote {
+  padding-left: 10px;
+  border-left: 3px solid var(--line);
+  color: var(--sub);
+}
+.html-view pre,
+.html-view code {
+  background: var(--code-bg);
+  border-radius: 4px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.html-view pre {
+  padding: 6px 8px;
+  white-space: pre-wrap;
+}
+.html-view table {
+  border-collapse: collapse;
+}
+.html-view th,
+.html-view td {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  text-align: left;
+}
+.html-view a {
+  color: var(--primary);
 }
 .memo textarea {
   width: 100%;

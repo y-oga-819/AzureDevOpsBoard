@@ -6,6 +6,7 @@ import { AddTask } from './AddTask';
 import { PBI_STATE_LABELS, SprintBadges, TASK_STATE_LABELS } from './backlog-parts';
 import { ConflictPanel } from './ConflictPanel';
 import { DevOpsLink } from './DevOpsLink';
+import { HtmlField } from './HtmlField';
 import { createFailureMessage, saveFailureMessage } from './load-failure';
 import { sendPbi, type Notice } from './plan-drop';
 import { usePbiEdits, type PbiField } from './pbi-edits';
@@ -177,16 +178,27 @@ export function PbiDetail({
         </div>
       )}
 
-      <div className="memo">
-        <label htmlFor={descriptionId}>説明(なぜ・誰のため)</label>
-        {conflictPanel('description')}
-        <textarea id={descriptionId} ref={descriptionRef} rows={3} {...textInput('description')} />
-      </div>
-      <div className="memo">
-        <label htmlFor={criteriaId}>完了条件</label>
-        {conflictPanel('acceptanceCriteria')}
-        <textarea id={criteriaId} ref={criteriaRef} rows={3} {...textInput('acceptanceCriteria')} />
-      </div>
+      {/* 書式付きの表示と HTML の入力欄を切り替える。PBI を移ったら値で決め直す(計画 html-field-view) */}
+      <HtmlField
+        key={`description-${pbi.id}`}
+        id={descriptionId}
+        label="説明(なぜ・誰のため)"
+        name="説明"
+        rows={3}
+        textareaRef={descriptionRef}
+        conflictPanel={conflictPanel('description')}
+        input={textInput('description')}
+      />
+      <HtmlField
+        key={`criteria-${pbi.id}`}
+        id={criteriaId}
+        label="完了条件"
+        name="完了条件"
+        rows={3}
+        textareaRef={criteriaRef}
+        conflictPanel={conflictPanel('acceptanceCriteria')}
+        input={textInput('acceptanceCriteria')}
+      />
 
       <div className="pbi-detail-tasks">
         <div className="pbi-detail-tasks-head">
