@@ -13,6 +13,7 @@ import {
 import { adjacentSprints, selectSprint, sprintsAroundToday, type SprintRef } from '../../domain/sprint/sprint-navigation.js';
 import { sprintProgress, type SprintProgress } from '../../domain/sprint/sprint-progress.js';
 import { sprintSituation, type NoCurrentSprintReason } from '../../domain/sprint/sprint-situation.js';
+import { closeButton } from '../../domain/sprint/sprint-close.js';
 import { readSprintNotes, type SprintNotesView } from '../sprint-notes/sprint-notes-service.js';
 
 /**
@@ -36,6 +37,10 @@ export type SprintBoardView =
       /** 今日のスプリント(currentSprint が選ぶもの)か */
       isCurrent: boolean;
       planNext: PlanNext;
+      /**
+       * 締めたかと、「スプリントを締める」を出すか(計画 sprint-close)。締めるを使えない接続(DevOps 版は準備中)か、メモを読めない接続なら null
+       */
+      close: { closed: boolean; canClose: boolean } | null;
       /** 見ているスプリントの DevOps のタスクボード。作れない名前なら null(計画 devops-links の D1、D2) */
       devOpsUrl: string | null;
     }
@@ -72,7 +77,7 @@ const planNextOf = (sprints: Parameters<typeof sprintsAroundToday>[0], today: st
 };
 
 /** スプリント画面のクエリサービス。ポートの DTO とドメインの純粋関数から、リードモデルを組み立てる */
-export function createSprintBoardService(data: DataSource, settings: SettingsStore) {
+export function createSprintBoardService(data: DataSource, settings: SettingsStore, closeReady = false) {
   return {
     /** today は利用者の PC の日付(YYYY-MM-DD)。sprintId は見るスプリント(無ければ今日のスプリント) */
     getSprintBoard: async (today: string, sprintId?: string): Promise<SprintBoardView> => {
@@ -102,13 +107,20 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
         const { sprint, isCurrent } = selected;
         const { startDate, finishDate } = sprint;
 
-        const [calendar, workItems, members, notes] = await Promise.all([
+        const [calendar, workItems, members, notesRead] = await Promise.all([
           data.query.getTeamCalendar(sprint.id),
           data.query.listSprintWorkItems(sprint.path),
           data.query.listTeamMembers(),
           readSprintNotes(data, sprints, sprint, today),
         ]);
         const days = businessDays({ startDate, finishDate, today, ...calendar });
+        const notes = notesRead?.view ?? null;
+        const closeOf = () => {
+          if (!closeReady || notesRead === null) return null;
+          const { closed } = notesRead;
+          const open = workItems.tasks.filter((t) => t.state === 'todo' || t.state === 'inProgress').length;
+          return { closed, canClose: closeButton(sprint, today, closed, open) };
+        };
         // スプリントのタスクに無い依存の先だけを読む。依存の無いスプリントでは呼ばない(計画 task-dependency の D1)
         const outside = outsidePredecessorIds(workItems.tasks);
         const predecessors = outside.length === 0 ? [] : await data.query.listTasks(outside);
@@ -127,6 +139,7 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
           ...adjacentSprints(sprints, { kind: 'sprint', id: sprint.id }),
           isCurrent,
           planNext: planNextOf(sprints, today),
+          close: closeOf(),
           devOpsUrl: sprintBoardUrl(load.settings, sprint.path),
         };
       } catch (err) {
