@@ -182,14 +182,10 @@ describe('バックログの API', () => {
     expect({ rev: text.includes('"rev"'), 利用者の_ID: /"dev[12]"|assignedTo/.test(text) }).toEqual({ rev: false, 利用者の_ID: false });
   });
 
-  it('BACKLOG-API-5 DevOps 版でも、同じデータならモック版と同じ一覧を返す(ゴールは読めないと返す)', async () => {
+  it('BACKLOG-API-5 DevOps 版でも、同じデータならモック版と同じ一覧とゴールを返す', async () => {
     // why: バックログ画面はモック版で作ったので、DevOps 版に切り替えても同じ画面が出ることを、画面の API の応答で確かめるため(計画 devops-backlog-read)
-    // DevOps 版はメモ用のタスクをまだ読まず、読み取りからも除かないので、偽のサーバーには入れず、ゴールは読めないとして比べる(計画 sprint-notes の D6)
-    const seed = sampleSeed(TODAY);
-    const devops = await startFakeDevOps({
-      seed: connectionSeed(),
-      board: { teamId: TEAM_A.id, data: { ...seed, tasks: seed.tasks.filter((t) => !t.tags.includes('app-sprint-notes')) } },
-    });
+    // 見本のデータのメモ用のタスクも入れ、ゴールとして読み、チームタスクには混ぜないことも確かめる(計画 devops-sprint-notes-read)
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
     const az = new FakeAz();
     az.set('ok', [signedIn]);
     cleanups.push(
@@ -202,8 +198,7 @@ describe('バックログの API', () => {
     });
     const devOps版 = await バックログを読む(data);
     const モック版 = await バックログを読む(mockData());
-    const body = モック版.body as { plan: Record<string, unknown> };
-    expect(devOps版).toEqual({ status: 200, body: { ...body, plan: { ...body.plan, goal: null } } });
+    expect(devOps版).toEqual(モック版);
   });
 });
 
