@@ -249,6 +249,29 @@ describe('このアプリの保存の記録', () => {
     }
   });
 
+  it('EXTERNAL-CHANGES-API-15 DevOps 版で自分が並べ替えたストーリーは、他の人の変更として数えない', async () => {
+    // why: DevOps では並べ替えで動かしたストーリーの版が上がるので、並べ替えるたびに「他の人の変更」と知らせないため(計画 devops-backlog-reorder の D4)
+    let now = new Date('2026-11-27T01:10:00.000Z');
+    const { 呼ぶ, close } = await startDevOpsApp({ port: PORT, staticRoot, today: TODAY, now: () => now, data: sampleSeed(TODAY) });
+    try {
+      const 取り込む = async (cursor?: string) =>
+        (await 呼ぶ('GET', cursor === undefined ? '/api/sync' : `/api/sync?cursor=${encodeURIComponent(cursor)}`)).body as {
+          cursor: string;
+          changedCount: number | null;
+        };
+      const 開いたとき = await 取り込む();
+      now = new Date('2026-11-27T01:11:00.000Z');
+      const 並べ替え = await 呼ぶ('POST', '/api/pbis/125/move', { before: 122 });
+      now = new Date('2026-11-27T01:12:00.000Z');
+      expect({ 並べ替え: 並べ替え.body, 数: (await 取り込む(開いたとき.cursor)).changedCount }).toEqual({
+        並べ替え: { kind: 'moved' },
+        数: 0,
+      });
+    } finally {
+      await close();
+    }
+  });
+
   it('EXTERNAL-CHANGES-API-12 リンクを付ける間に他の人が親のストーリーを変えていたら、親のストーリーを自分の保存として覚えない', async () => {
     // why: 版が 2 つ以上上がっていたら他の人の変更が混ざっているので、取りこぼすより二重に数えるほうを選ぶため(計画 external-changes-sync の D4、devops-work-item-create の D8)
     const data = createMockDataSource({ seed: sampleSeed(TODAY), now: () => new Date('2026-11-27T01:00:00.000Z') });
