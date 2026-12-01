@@ -158,7 +158,7 @@ sequenceDiagram
 | ID | テスト名 | 状態 |
 |---|---|---|
 | PORT-CONTRACT-55 | ストーリーを作ると、新規の状態で親もスプリントも無いまま、バックログの最後に出る(Feature なしを明示して作る) | 変更 |
-| PORT-CONTRACT-59 | Feature を付けてストーリーを作ると、読み直したときにその Feature の下にあり、その Feature のストーリーに出る(モック版だけ) | 新規 |
+| PORT-CONTRACT-59 | Feature を付けてストーリーを作ると、読み直したときにその Feature の下にあり、その Feature のストーリーに出る | 新規(モック版だけ。DevOps 版は #123) |
 
 ### 統合: DevOps 版(server/tests/integration/ado-data-source.test.ts)
 
