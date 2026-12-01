@@ -1,5 +1,6 @@
 import type { ConnectionSettings } from '../../domain/connection/settings.js';
 import type { ConnectionSeed } from '../connection.js';
+import { sampleSeed } from './sample-seed.js';
 
 /**
  * モック版の接続設定のサンプル。ログイン済みで、読み書きできる。
@@ -15,6 +16,10 @@ export function sampleConnectionSeed(now: Date): ConnectionSeed {
     signedIn: { account: 'dev1@contoso.onmicrosoft.com', tenantId: '72f988bf-86f1-41af-91ab-2d7cd011db47', expiresAt },
     organizations: [{ name: 'my-org', tenantId: '72f988bf-86f1-41af-91ab-2d7cd011db47', projects: [{ ...project, teams: [team] }] }],
     permissions: [],
+    // チームの Epic の候補は、サンプルデータ(sample-seed.ts)のチームの範囲の Epic と同じにする。取り下げと別のチームのものは除く(MOCK-DATA-7)
+    epics: (sampleSeed(now.toLocaleDateString('sv-SE')).epics ?? []).flatMap((e) =>
+      e.state === 'removed' || e.inTeamScope === false ? [] : [{ teamId: team.id, id: e.id, name: e.title, state: e.state }],
+    ),
   };
 }
 

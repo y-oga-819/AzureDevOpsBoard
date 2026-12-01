@@ -19,6 +19,7 @@ export function connectionRoutes(connection: ConnectionPort, settings: SettingsS
       project: body?.project ?? null,
       team: body?.team ?? null,
       pollIntervalSeconds: typeof body?.pollIntervalSeconds === 'number' ? body.pollIntervalSeconds : Number.NaN,
+      epic: body?.epic ?? null,
     };
     const result = await service.saveSettings(input);
     return result.kind === 'saved' ? c.json(result) : c.json({ error: 'invalidSettings', field: result.field }, 400);
@@ -36,6 +37,12 @@ export function connectionRoutes(connection: ConnectionPort, settings: SettingsS
 
   routes.get('/teams', async (c) => {
     const result = await service.listTeams(c.req.query('organizationUrl') ?? '', c.req.query('projectId') ?? '');
+    return isInputError(result) ? c.json(result, 400) : c.json(result);
+  });
+
+  routes.get('/epics', async (c) => {
+    const q = (name: string) => c.req.query(name) ?? '';
+    const result = await service.listEpics(q('organizationUrl'), q('projectId'), q('teamId'));
     return isInputError(result) ? c.json(result, 400) : c.json(result);
   });
 
