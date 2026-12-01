@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiFailure, connectionApi, type Failure, type Permissions, type Ref, type SettingsField, type SignIn } from '../api/connection';
+import {
+  ApiFailure,
+  connectionApi,
+  type EpicRef,
+  type Failure,
+  type Permissions,
+  type Ref,
+  type SettingsField,
+  type SignIn,
+} from '../api/connection';
 
 type SignInState = { kind: 'checking' } | SignIn | { kind: 'error'; message: string };
 type SaveState =
@@ -21,6 +30,7 @@ const FIELD_MESSAGES: Record<SettingsField, string> = {
   project: 'プロジェクトを選んでください',
   team: 'チームを選んでください',
   pollInterval: '取り込み間隔を選んでください',
+  epic: 'Epic を選び直してください',
 };
 
 /** 失敗の理由ごとの案内。利用者にできること(ログインし直す、待つ、ネットワークを確かめる)が理由ごとに違う */
@@ -60,6 +70,10 @@ export function ConnectPage({ onSaved }: { onSaved?: () => void } = {}) {
   const [project, setProject] = useState<Ref | null>(null);
   const [team, setTeam] = useState<Ref | null>(null);
   const [pollIntervalSeconds, setPollIntervalSeconds] = useState(30);
+  // Epic の候補と選んだ Epic。null は選ばない(すべて)。計画 epic-select
+  const [epics, setEpics] = useState<EpicRef[]>([]);
+  const [epic, setEpic] = useState<EpicRef | null>(null);
+  const [epicError, setEpicError] = useState<string | null>(null);
   const [projectError, setProjectError] = useState<string | null>(null);
   const [teamError, setTeamError] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<PermissionState>({ kind: 'idle' });
@@ -136,6 +150,30 @@ export function ConnectPage({ onSaved }: { onSaved?: () => void } = {}) {
     [begin, messageOf],
   );
 
+  const loadEpics = useCallback(
+    async (url: string, projectId: string, teamId: string) => {
+      const isLatest = begin('epics');
+      setEpicError(null);
+      try {
+        const result = await connectionApi.listEpics(url, projectId, teamId);
+        if (!isLatest()) return;
+        if (result.kind === 'found') {
+          setEpics(result.epics);
+        } else {
+          setEpics([]);
+          setEpicError('チームが見つかりません');
+        }
+      } catch (err) {
+        if (!isLatest()) return;
+        setEpics([]);
+        // DevOps 版は Epic の候補をまだ読めない(#117)。Epic は選ばなくても動くので、すべてを出すと案内する(計画 epic-select の D6)
+        const notYet = err instanceof ApiFailure && err.failure.kind === 'notImplemented';
+        setEpicError(notYet ? 'この接続ではまだ Epic を選べません。すべてのストーリーを出します' : messageOf(err));
+      }
+    },
+    [begin, messageOf],
+  );
+
   const loadPermissions = useCallback(
     async (url: string, projectId: string, teamId: string) => {
       const isLatest = begin('permissions');
@@ -159,9 +197,11 @@ export function ConnectPage({ onSaved }: { onSaved?: () => void } = {}) {
       void loadProjects(url);
       if (projectId === null) return;
       void loadTeams(url, projectId);
-      if (teamId !== null) void loadPermissions(url, projectId, teamId);
+      if (teamId === null) return;
+      void loadPermissions(url, projectId, teamId);
+      void loadEpics(url, projectId, teamId);
     },
-    [checkSignIn, loadProjects, loadTeams, loadPermissions],
+    [checkSignIn, loadProjects, loadTeams, loadPermissions, loadEpics],
   );
 
   useEffect(() => {
@@ -180,6 +220,7 @@ export function ConnectPage({ onSaved }: { onSaved?: () => void } = {}) {
         setProject(settings.project);
         setTeam(settings.team);
         setPollIntervalSeconds(settings.pollIntervalSeconds);
+        setEpic(settings.epic ?? null);
         checkAll(settings.organizationUrl, settings.project?.id ?? null, settings.team?.id ?? null, false);
       })
       .catch((err: unknown) => {
@@ -191,6 +232,14 @@ export function ConnectPage({ onSaved }: { onSaved?: () => void } = {}) {
 
   const changed = () => setSave({ kind: 'idle' });
 
+  // Epic はチームごとに違うので、組織・プロジェクト・チームを変えたら「すべて」に戻す
+  const resetEpic = () => {
+    begin('epics');
+    setEpic(null);
+    setEpics([]);
+    setEpicError(null);
+  };
+
   const onOrganizationBlur = () => {
     const url = organizationUrl.trim();
     if (url === checkedOrganizationUrl.current) return;
@@ -200,6 +249,7 @@ export function ConnectPage({ onSaved }: { onSaved?: () => void } = {}) {
     setTeams([]);
     setTeamError(null);
     setPermissions({ kind: 'idle' });
+    resetEpic();
     checkAll(url, null, null, false);
   };
 
@@ -209,6 +259,7 @@ export function ConnectPage({ onSaved }: { onSaved?: () => void } = {}) {
     setTeam(null);
     setTeams([]);
     setPermissions({ kind: 'idle' });
+    resetEpic();
     changed();
     if (next !== null) void loadTeams(organizationUrl.trim(), next.id);
   };
@@ -217,8 +268,12 @@ export function ConnectPage({ onSaved }: { onSaved?: () => void } = {}) {
     const next = teams.find((t) => t.id === id) ?? null;
     setTeam(next);
     setPermissions({ kind: 'idle' });
+    resetEpic();
     changed();
-    if (next !== null && project !== null) void loadPermissions(organizationUrl.trim(), project.id, next.id);
+    if (next !== null && project !== null) {
+      void loadPermissions(organizationUrl.trim(), project.id, next.id);
+      void loadEpics(organizationUrl.trim(), project.id, next.id);
+    }
   };
 
   const onRecheck = () => checkAll(organizationUrl.trim(), project?.id ?? null, team?.id ?? null, true);
@@ -236,7 +291,7 @@ export function ConnectPage({ onSaved }: { onSaved?: () => void } = {}) {
   const onSave = async () => {
     setSave({ kind: 'saving' });
     try {
-      await connectionApi.saveSettings({ organizationUrl: organizationUrl.trim(), project, team, pollIntervalSeconds });
+      await connectionApi.saveSettings({ organizationUrl: organizationUrl.trim(), project, team, pollIntervalSeconds, epic });
       setSave({ kind: 'saved' });
       onSaved?.();
     } catch (err) {
@@ -258,6 +313,8 @@ export function ConnectPage({ onSaved }: { onSaved?: () => void } = {}) {
   // 一覧を取る前は、保存した値だけを選択肢に出す(保存した接続先を確かめられるように)
   const projectOptions = projects.length > 0 ? projects : project !== null ? [project] : [];
   const teamOptions = teams.length > 0 ? teams : team !== null ? [team] : [];
+  // 保存した Epic が候補に無くても(終わった、候補を読めない)、選んだまま見せる(計画 epic-select の D5)
+  const epicOptions = epic !== null && !epics.some((e) => e.id === epic.id) ? [epic, ...epics] : epics;
   const listErrors = [...new Set([projectError, teamError].filter((m): m is string => m !== null))];
 
   return (
@@ -336,6 +393,26 @@ export function ConnectPage({ onSaved }: { onSaved?: () => void } = {}) {
             ))}
           </select>
           {fieldError('team')}
+        </div>
+        <div className="field">
+          <label htmlFor="connect-epic">Epic</label>
+          <select
+            id="connect-epic"
+            value={epic === null ? '' : String(epic.id)}
+            onChange={(e) => {
+              setEpic(epicOptions.find((o) => String(o.id) === e.target.value) ?? null);
+              changed();
+            }}
+          >
+            <option value="">すべて</option>
+            {epicOptions.map((o) => (
+              <option key={o.id} value={String(o.id)}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+          {epicError !== null && <div className="hint">{epicError}</div>}
+          {fieldError('epic')}
         </div>
         <div className="field">
           <label htmlFor="connect-interval">DevOpsからの取り込み間隔</label>

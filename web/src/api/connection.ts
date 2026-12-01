@@ -5,13 +5,17 @@
 
 export type Ref = { id: string; name: string };
 export type Check = 'allowed' | 'denied' | 'unknown';
-export type SettingsField = 'organization' | 'project' | 'team' | 'pollInterval';
+export type SettingsField = 'organization' | 'project' | 'team' | 'pollInterval' | 'epic';
+/** Epic。id は DevOps の作業項目の番号 */
+export type EpicRef = { id: number; name: string };
 
 export interface Settings {
   organizationUrl: string;
   project: Ref | null;
   team: Ref | null;
   pollIntervalSeconds: number;
+  /** 読んだ設定では、選んでいなければ省かれる。保存するときは選ばないなら null */
+  epic?: EpicRef | null;
 }
 
 export type SettingsLoad = { kind: 'saved'; settings: Settings } | { kind: 'none' } | { kind: 'unreadable' };
@@ -25,6 +29,8 @@ export type SignIn =
 export type Projects = { kind: 'found'; projects: Ref[] } | { kind: 'organizationNotFound' };
 export type Teams = { kind: 'found'; teams: Ref[] } | { kind: 'projectNotFound' };
 export type Permissions = { read: Check; write: Check };
+/** チームの Epic の候補(終わっていないもの。バックログの順) */
+export type Epics = { kind: 'found'; epics: EpicRef[] } | { kind: 'teamNotFound' };
 
 /** API が失敗したときの理由。画面は理由ごとに案内を変える */
 export type Failure =
@@ -98,6 +104,8 @@ export const connectionApi = {
   },
   listProjects: (organizationUrl: string) => request<Projects>(`/projects?${query({ organizationUrl })}`),
   listTeams: (organizationUrl: string, projectId: string) => request<Teams>(`/teams?${query({ organizationUrl, projectId })}`),
+  listEpics: (organizationUrl: string, projectId: string, teamId: string) =>
+    request<Epics>(`/epics?${query({ organizationUrl, projectId, teamId })}`),
   checkPermissions: (organizationUrl: string, projectId: string, teamId: string) =>
     request<Permissions>(`/permissions?${query({ organizationUrl, projectId, teamId })}`),
 };
