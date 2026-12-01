@@ -287,6 +287,20 @@ describe('PBI の詳細のタスク', () => {
   });
 });
 
+describe('ストーリーの詳細から DevOps を開く', () => {
+  it('PBI-DETAIL-SCREEN-19 詳細の「DevOpsで開く ↗」は、サーバーが返した作業項目の URL を新しいタブで開くリンクにする', async () => {
+    // why: ストーリーの履歴やアプリに無い項目を、番号で探し直さずに DevOps の作業項目の画面で見られるようにするため(計画 devops-links の D4、D5)
+    開く();
+    const pane = await 選ぶ('#122 案件一覧を表示できる');
+    const link = within(pane).getByRole('link', { name: 'DevOpsで開く ↗' });
+    expect({ href: link.getAttribute('href'), target: link.getAttribute('target'), rel: link.getAttribute('rel') }).toEqual({
+      href: 'https://dev.azure.com/my-org/project/_workitems/edit/122',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    });
+  });
+});
+
 describe('PBI を追加する', () => {
   it('PBI-DETAIL-SCREEN-9 ＋ PBIを追加で、タイトルを入れて Enter で作り、作った PBI の詳細を出す。作れなければ入力を残して理由を出す(Feature なしを送る)', async () => {
     // why: リファインメントで出た新しい PBI を、DevOps に切り替えずに足し、続けて説明と完了条件を書けるようにするため。押しただけでは作らない(計画 pbi-detail の Q3)
@@ -302,6 +316,7 @@ describe('PBI を追加する', () => {
       tasks: [],
       newTaskSprint: null,
       toPlan: { tasks: 0, decompose: true },
+      devOpsUrl: 'https://dev.azure.com/my-org/project/_workitems/edit/300',
       description: '',
       acceptanceCriteria: '',
     });

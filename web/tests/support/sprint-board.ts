@@ -71,5 +71,7 @@ export const sprintBoard = (change: Partial<Extract<SprintBoard, { kind: 'found'
   next: { id: 's13' },
   isCurrent: true,
   planNext: { id: 's13', name: 'スプリント 13' },
+  // DevOps のタスクボードの URL(サーバーが組み立てる。計画 devops-links)
+  devOpsUrl: 'https://dev.azure.com/my-org/project/_sprints/taskboard/team/project/s12',
   ...change,
 });
