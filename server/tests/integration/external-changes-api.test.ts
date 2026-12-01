@@ -249,6 +249,29 @@ describe('このアプリの保存の記録', () => {
     }
   });
 
+  it('EXTERNAL-CHANGES-API-21 DevOps 版でタスクの親を外しても、前の親のストーリーを他の人の変更として数えない', async () => {
+    // why: DevOps では親子のリンクを外すと前の親のストーリーにも版が付くので、自分で親を外すたびに「他の人の変更」と知らせないため(計画 devops-task-detach の D4)
+    let now = new Date('2026-11-27T01:10:00.000Z');
+    const { 呼ぶ, close } = await startDevOpsApp({ port: PORT, staticRoot, today: TODAY, now: () => now, data: sampleSeed(TODAY) });
+    try {
+      const 取り込む = async (cursor?: string) =>
+        (await 呼ぶ('GET', cursor === undefined ? '/api/sync' : `/api/sync?cursor=${encodeURIComponent(cursor)}`)).body as {
+          cursor: string;
+          changedCount: number | null;
+        };
+      const 開いたとき = await 取り込む();
+      now = new Date('2026-11-27T01:11:00.000Z');
+      const 外した = await 呼ぶ('PATCH', '/api/tasks/138/parent-story', { base: 123, parentId: null });
+      now = new Date('2026-11-27T01:12:00.000Z');
+      expect({ 外した: (外した.body as { kind: string }).kind, 数: (await 取り込む(開いたとき.cursor)).changedCount }).toEqual({
+        外した: 'saved',
+        数: 0,
+      });
+    } finally {
+      await close();
+    }
+  });
+
   it('EXTERNAL-CHANGES-API-20 DevOps 版で Feature を付けてストーリーを作っても、作ったストーリーも親の Feature も他の人の変更として数えない', async () => {
     // why: 取り込みが見るのはタスクとストーリーだけなので、リンクで Feature の版が上がっても知らせず、作ったストーリーは自分の作成として覚えるため(計画 devops-story-feature-link の D3)
     let now = new Date('2026-11-27T01:10:00.000Z');
