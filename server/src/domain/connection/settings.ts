@@ -4,7 +4,7 @@ import { isOrganizationName, parseOrganizationUrl } from './organization.js';
 /** 接続設定(ADR-0012)。組織は名前だけを持ち、URL は使うたびに組み立てる */
 export interface ConnectionSettings {
   organization: string;
-  /** name は表示のためだけ。DevOps の呼び出しは id で行う */
+  /** DevOps の呼び出しは id で行う。name は表示と、DevOps の画面へのリンク(名前で指す。計画 devops-links)に使う */
   project: { id: string; name: string };
   team: { id: string; name: string };
   pollIntervalSeconds: PollIntervalSeconds;
@@ -72,7 +72,7 @@ function epicChoice(value: unknown): EpicChoice | null {
   return { id, name };
 }
 
-/** プロジェクトかチーム。ID は DevOps の URL のパスに入るので GUID の形だけ。名前は表示のためだけ */
+/** プロジェクトかチーム。ID は DevOps の API の URL のパスに入るので GUID の形だけ。名前は表示と DevOps の画面へのリンクに使う(リンクでは段ごとにエンコードする) */
 function ref(value: unknown): { id: string; name: string } | null {
   if (typeof value !== 'object' || value === null) return null;
   const { id, name } = value as Record<string, unknown>;

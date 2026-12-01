@@ -2,6 +2,7 @@ import type { SettingsStore } from '../../ports/connection.js';
 import { DataSourceError, type DataSource } from '../../ports/data-source.js';
 import { backlogList, teamTaskList, type BacklogRow, type BacklogTeamTask } from '../../domain/backlog/backlog-list.js';
 import { storiesInEpic } from '../../domain/backlog/epic-filter.js';
+import { workItemUrl } from '../../domain/connection/devops-links.js';
 import type { EpicChoice } from '../../domain/connection/settings.js';
 import { planningSprint } from '../../domain/sprint/planning-sprint.js';
 import { sprintGoal, sprintPagePath } from '../../domain/wiki/sprint-page.js';
@@ -25,12 +26,15 @@ export interface PlanView {
   goal: string | null;
 }
 
+/** 一覧の行と、そのストーリーの DevOps の作業項目の画面(作れない名前なら null。計画 devops-links の D4) */
+export type BacklogViewRow = BacklogRow & { devOpsUrl: string | null };
+
 /**
  * バックログ画面のリードモデル(ADR-0011)。画面はこれを出すだけにする。teamTasks は一覧の下のチームタスク(計画 task-parking)、plan は右の計画のペイン。
  * epic は一覧を絞っている Epic(選んでいなければ null。計画 epic-select)
  */
 export type BacklogView =
-  { kind: 'found'; pbis: BacklogRow[]; teamTasks: BacklogTeamTask[]; plan: PlanView; epic: EpicChoice | null } | { kind: 'notConfigured' };
+  { kind: 'found'; pbis: BacklogViewRow[]; teamTasks: BacklogTeamTask[]; plan: PlanView; epic: EpicChoice | null } | { kind: 'notConfigured' };
 
 /**
  * バックログ画面のクエリサービス(計画 backlog-list)。読むだけで、DevOps には書き込まない。
@@ -92,7 +96,10 @@ export function createBacklogService(data: DataSource, settings: SettingsStore, 
         return {
           kind: 'found',
           // 一覧だけを Epic で絞る。チームタスクと計画のペインはスプリントのチームの作業なので絞らない(計画 epic-select の Q2)
-          pbis: backlogList({ pbis: shownPbis, tasks: backlog.tasks, sprints, rootPath, planningSprintPath }),
+          pbis: backlogList({ pbis: shownPbis, tasks: backlog.tasks, sprints, rootPath, planningSprintPath }).map((row) => ({
+            ...row,
+            devOpsUrl: workItemUrl(load.settings, row.id),
+          })),
           teamTasks: teamTaskList({ tasks: backlog.teamTasks, sprints, rootPath, planningSprintPath }),
           plan: {
             sprints: options.map(({ sprint, timing }) => ({
