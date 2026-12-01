@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
+import { BACKLOG_QUERY } from '../api/backlog';
 import { Link, Navigate } from 'react-router';
 import { ApiFailure, type Failure } from '../api/connection';
 import { changeTaskState } from '../api/tasks';
@@ -7,6 +8,7 @@ import { failureMessage } from './load-failure';
 import type { PlanEntryState } from './plan-entry';
 import { AddTask } from './AddTask';
 import { DevOpsLink } from './DevOpsLink';
+import { SprintCloseControl } from './SprintClose';
 import { SprintNotes } from './SprintNotes';
 import { TaskDetail } from './TaskDetail';
 import { TASK_DETAIL_QUERY, useTaskEdits } from './task-edits';
@@ -61,17 +63,25 @@ function SprintScreen({ large, onLargeChange }: { large: boolean; onLargeChange:
     placeholderData: keepPreviousData,
   });
   const moving = query.isPlaceholderData;
+  const queryClient = useQueryClient();
+  // 締める・元に戻すでタスクが動いたら、スプリント画面とバックログ画面を読み直す(計画 sprint-close)
+  const reload = () => {
+    void queryClient.invalidateQueries({ queryKey: SPRINT_BOARD_QUERY });
+    void queryClient.invalidateQueries({ queryKey: BACKLOG_QUERY });
+  };
   const nav = (refs: {
     previous: SprintRef | null;
     next: SprintRef | null;
     isCurrent: boolean;
     planNext?: PlanNext;
     devOpsUrl?: string | null;
+    closeControl?: ReactNode;
   }) => (
     <SprintNav
       {...refs}
       planNext={refs.planNext ?? null}
       devOpsUrl={refs.devOpsUrl ?? null}
+      closeControl={refs.closeControl ?? null}
       disabled={moving}
       onMove={setSprintId}
       large={large}
@@ -143,6 +153,10 @@ function SprintScreen({ large, onLargeChange }: { large: boolean; onLargeChange:
         isCurrent: board.isCurrent,
         planNext: board.planNext,
         devOpsUrl: board.devOpsUrl,
+        closeControl:
+          board.close === null ? null : (
+            <SprintCloseControl sprint={{ id: board.sprint.id, name: board.sprint.name }} close={board.close} onChanged={reload} />
+          ),
       })}
     />
   );
@@ -158,6 +172,7 @@ function SprintNav({
   isCurrent,
   planNext,
   devOpsUrl,
+  closeControl,
   disabled,
   onMove,
   large,
@@ -170,6 +185,8 @@ function SprintNav({
   planNext: PlanNext;
   /** 見ているスプリントの DevOps のタスクボード。null なら出さない(空の状態と見つからないときは本文の側に出す。計画 devops-links の D3、D6) */
   devOpsUrl: string | null;
+  /** 「スプリントを締める」と「締めました」。締めるを使えない接続と空の状態では null(計画 sprint-close) */
+  closeControl: ReactNode;
   disabled: boolean;
   onMove: (sprintId: string | undefined) => void;
   large: boolean;
@@ -192,6 +209,7 @@ function SprintNav({
       <button type="button" className={large ? 'button is-on' : 'button'} aria-pressed={large} onClick={() => onLargeChange(!large)}>
         大きく表示
       </button>
+      {closeControl}
       {planNext !== null && <PlanLink sprint={planNext}>次のスプリントを計画</PlanLink>}
       {devOpsUrl !== null && <DevOpsLink url={devOpsUrl}>DevOpsで開く ↗</DevOpsLink>}
     </div>
