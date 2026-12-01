@@ -6,10 +6,8 @@ import { saveGoal } from '../api/goal';
 import { saveFailureMessage } from './load-failure';
 import { TextEdits, type TextSave } from './text-edits';
 
-/** 3 秒手を止めたら保存する(データの置き場所。ADR-0005) */
+/** 3 秒手を止めたら保存する(計画 sprint-goal) */
 export const GOAL_IDLE_MS = 3000;
-
-export const HEADING_MESSAGE = '行の先頭に「##」があると Wiki の見出しになるため保存できません。「##」を消してください';
 
 /** 計画のペインで、そのスプリントを選んでいる一覧の読み取りか。既定のスプリントは 'default' のキーで持つので、中身で選ぶ */
 const isPlanOf = (sprintId: string) => (query: Query) => {
@@ -22,10 +20,8 @@ async function send(sprintId: string, _field: 'goal', base: string, value: strin
   switch (result.kind) {
     case 'saved':
       return { kind: 'saved', value: result.goal, rev: null };
-    case 'invalidGoal':
-      return { kind: 'rejected', message: HEADING_MESSAGE };
     case 'conflict':
-      // Wiki のページを最後に変えた人を読むクエリは無いので、名前は出さない(計画 sprint-goal の D8)
+      // メモ用のタスクを最後に変えた人は読んでいないので、名前は出さない(計画 sprint-goal の D8)
       return { kind: 'conflict', latest: result.latest, rev: null, both: result.both, by: null };
     case 'sprintNotFound':
       // 選べなくなったスプリント。読み直すと既定のスプリントに戻る

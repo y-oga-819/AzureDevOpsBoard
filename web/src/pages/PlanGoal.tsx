@@ -5,7 +5,7 @@ import type { ConflictChoice } from './text-edits';
 
 /**
  * 計画のペインのスプリントゴールの仮置き(画面イメージのスプリント計画タブ。計画 sprint-goal)。
- * 書いて離れるか 3 秒止まると、Wiki のスプリントページのゴールの節に保存する。ゴールは利用者の入力なので、テキストとして出す
+ * 書いて離れるか 3 秒止まると、メモ用のタスクの説明欄のゴールの節に保存する(ADR-0024)。ゴールは利用者の入力なので、テキストとして出す
  */
 export function PlanGoal({ sprintId, goal }: { sprintId: string; goal: string | null }) {
   const edits = useGoalEdits();
@@ -16,7 +16,7 @@ export function PlanGoal({ sprintId, goal }: { sprintId: string; goal: string | 
   const shown = state.drafts.goal?.value ?? goal ?? '';
   const status =
     goal === null
-      ? 'ゴールを読み込めませんでした。Wiki の権限か接続を確かめてください'
+      ? 'この接続では、まだスプリントゴールを使えません(DevOps 版は準備中です)'
       : `変更は自動で保存されます${state.pending > 0 ? ' ・ 保存しています…' : state.savedAt === null ? '' : ` ・ ${state.savedAt} 保存済み`}`;
   return (
     <div className="plan-goal">

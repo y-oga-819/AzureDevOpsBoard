@@ -1,10 +1,8 @@
 import { call } from './tasks';
 
-/** スプリントゴールの保存の結果(PUT /api/plan/:sprintId/goal。計画 sprint-goal) */
+/** スプリントゴールの保存の結果(PUT /api/plan/:sprintId/goal。計画 sprint-goal、sprint-notes) */
 export type SaveGoalResult =
   | { kind: 'saved'; goal: string }
-  /** 行の先頭に「##」がある(Wiki の見出しになる) */
-  | { kind: 'invalidGoal'; reason: 'heading' }
   /** 他の人が先にゴールを変えていた。both は「両方を残して編集」の内容 */
   | { kind: 'conflict'; latest: string; both: string }
   | { kind: 'sprintNotFound' }
