@@ -11,6 +11,7 @@ import { errorResponse } from './errors.js';
 import { meRoutes } from './me-routes.js';
 import { recordOwnSaves } from '../application/sync/own-saves.js';
 import { sprintBoardRoutes } from './sprint-board-routes.js';
+import { sprintCloseRoutes } from './sprint-close-routes.js';
 import { sprintNotesRoutes } from './sprint-notes-routes.js';
 import { syncRoutes } from './sync-routes.js';
 import { pbiRoutes } from './pbi-routes.js';
@@ -79,7 +80,10 @@ export function createApp(options: AppOptions): Hono {
   const today = options.today ?? (() => new Date().toLocaleDateString('sv-SE'));
   // どの API から保存しても、このアプリで保存した版を覚える(計画 external-changes-sync の D2)
   const { data, ownSaves } = recordOwnSaves(options.data);
-  api.route('/sprint-board', sprintBoardRoutes(data, options.settings, today));
+  // スプリントを締めるは、DevOps 版では試用環境で確かめるまで使わない(計画 sprint-close の D7)
+  const closeReady = options.dataSource === 'mock';
+  api.route('/sprint-board', sprintBoardRoutes(data, options.settings, today, closeReady));
+  api.route('/sprint-close', sprintCloseRoutes(data, options.settings, today, log, closeReady));
   api.route('/sprint-notes', sprintNotesRoutes(data, options.settings, today));
   api.route('/backlog', backlogRoutes(data, options.settings, today));
   api.route('/timeline', timelineRoutes(data, options.settings));
