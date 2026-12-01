@@ -47,6 +47,8 @@ export interface TaskDetail {
   parent: { id: number; title: string | null } | null;
   /** メモ。テキストとして出し、HTML として出さない */
   memo: string;
+  /** 依存するタスク(依存の順)。題名と状態は読めなければ null(計画 task-dependency) */
+  predecessors: Predecessor[];
   /** 最後に変えた人の表示名(読めなければ null)と、それが自分か(サーバーが決める)と、時刻(ISO 8601) */
   lastChange: { by: string | null; byMe: boolean; at: string };
 }
@@ -222,4 +224,39 @@ export function changeTaskParent(id: number, base: number | null, parentId: numb
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ base, parentId }),
   });
+}
+
+/** 依存するタスク 1 件。題名と状態は読めなければ null(消された、取り下げた) */
+export type Predecessor = { id: number; title: string | null; state: TaskState | null };
+
+/** 依存するタスクの候補(GET /api/tasks/:id/predecessor-choices。計画 task-dependency) */
+export type PredecessorChoicesView =
+  { kind: 'found'; tasks: { id: number; title: string }[] } | { kind: 'notFound' } | { kind: 'notConfigured' };
+
+/** 依存を足した・外した結果 */
+export type ChangeDependencyResult =
+  | { kind: 'saved'; task: { id: number; rev: number; predecessors: Predecessor[] } }
+  /** 足すと循環になる。何も保存していない */
+  | { kind: 'cycle' }
+  /** 足すタスクが無いか、取り下げてある */
+  | { kind: 'predecessorNotFound' }
+  | { kind: 'notFound' }
+  | { kind: 'notConfigured' };
+
+export function fetchPredecessorChoices(id: number): Promise<PredecessorChoicesView> {
+  return call<PredecessorChoicesView>(`/api/tasks/${id}/predecessor-choices`);
+}
+
+/** 依存の先を足す。もう足してあれば何も変えない */
+export function addTaskPredecessor(id: number, predecessorId: number): Promise<ChangeDependencyResult> {
+  return call<ChangeDependencyResult>(`/api/tasks/${id}/predecessors`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ predecessorId }),
+  });
+}
+
+/** 依存の先を外す。もう無ければ何も変えない */
+export function removeTaskPredecessor(id: number, predecessorId: number): Promise<ChangeDependencyResult> {
+  return call<ChangeDependencyResult>(`/api/tasks/${id}/predecessors/${predecessorId}`, { method: 'DELETE' });
 }

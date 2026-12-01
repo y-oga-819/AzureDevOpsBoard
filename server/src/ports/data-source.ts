@@ -42,6 +42,11 @@ export interface BoardQuery {
    * 取り下げたタスクは null を返す(ほかの読み取りと同じ。計画 task-parking)。書く側の tasks.get は、取り下げたかを確かめるために取り下げたタスクも返す
    */
   getTask(id: number): Promise<{ task: TaskDto; parent: PbiDto | null; changedBy: Person | null } | null>;
+  /**
+   * 番号で指したタスクを、指定した順に。無い・取り下げ・タスクでない番号は飛ばす。
+   * 依存の先の状態を読むのに使う(スプリントの外や別のストーリーのタスクのことがある。計画 task-dependency の D1)
+   */
+  listTasks(ids: readonly number[]): Promise<TaskDto[]>;
   /** 指定した時刻より後に変わった作業項目(同じ時刻は含めない) */
   listChangedSince(since: Date): Promise<{ tasks: TaskDto[]; pbis: PbiDto[] }>;
   /**

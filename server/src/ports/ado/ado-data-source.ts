@@ -528,6 +528,20 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         ).map((item) => taskOf(process, item));
       },
 
+      listTasks: async (ids) => {
+        // 番号は数字だけを送る。読めない番号は飛ばし、渡した順に返す(batch)
+        const wanted = [...new Set(ids)].filter((id) => Number.isSafeInteger(id) && id > 0);
+        if (wanted.length === 0) return [];
+        const s = await target();
+        const process = await processOf(s);
+        const byId = new Map(
+          (await batch(s, wanted, { $expand: 'Relations' }))
+            .filter((item) => isLiveTask(process, item))
+            .map((item) => [item.id, taskOf(process, item)] as const),
+        );
+        return ids.flatMap((id) => byId.get(id) ?? []);
+      },
+
       getTask: async (id) => {
         const s = await target();
         const process = await processOf(s);

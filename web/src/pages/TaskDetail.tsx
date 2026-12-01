@@ -3,12 +3,17 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ApiFailure, type Failure } from '../api/connection';
 import type { TaskState } from '../api/sprint-board';
 import {
+  addTaskPredecessor,
   changeTaskAssignee,
   changeTaskParent,
   changeTaskSprint,
   changeTaskState,
+  fetchPredecessorChoices,
   fetchTaskChoices,
   fetchTaskDetail,
+  removeTaskPredecessor,
+  type ChangeDependencyResult,
+  type Predecessor,
   type SeenAssignee,
   type TaskDetail as Detail,
   type TaskDetailView,
@@ -40,6 +45,11 @@ const assigneeLabel = (latest: { assignee: { displayName: string } | null }) => 
 /** 親ストーリーの表示。題名が読めなければ番号だけ */
 const parentLabel = (parent: Detail['parent']) =>
   parent === null ? 'なし(チームタスク)' : parent.title === null ? `#${parent.id}` : `#${parent.id} ${parent.title}`;
+/** 依存するタスク 1 件の表示。「#132 題名(完了)」。読めなければ「#999(読めません)」 */
+const predecessorLabel = (p: Predecessor) =>
+  p.title === null || p.state === null ? `#${p.id}(読めません)` : `#${p.id} ${p.title}(${STATE_LABELS[p.state]})`;
+/** 依存するタスクの候補。タスクごとに違う(同じスプリントと同じストーリー。計画 task-dependency の Q3) */
+const predecessorChoicesQuery = (id: number) => ['predecessor-choices', id];
 /** スプリントと親ストーリーの候補。タスクによらないので、詳細を開くたびに読み直さず 1 つを共有する(計画 task-move の D1) */
 const TASK_CHOICES_QUERY = ['task-choices'];
 
@@ -85,6 +95,13 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
   const edits = useTaskEdits();
   const text = edits.of(id);
   const [saving, setSaving] = useState(false);
+  /** 「＋ 依存を追加」を押して、候補の選択欄を出しているか */
+  const [adding, setAdding] = useState(false);
+  const predecessorChoices = useQuery({
+    queryKey: predecessorChoicesQuery(id),
+    queryFn: () => fetchPredecessorChoices(id),
+    enabled: adding,
+  });
   const [notice, setNotice] = useState<string | null>(null);
   const stateId = useId();
   const sprintFieldId = useId();
@@ -188,6 +205,35 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
           return {
             kind: 'rejected',
             message: `#${parentId} のストーリーが見つかりません。完了したか、取り下げられた可能性があります。候補を読み直しました`,
+          };
+        default:
+          return result;
+      }
+    });
+
+  /** 依存を足す・外す。DevOps 版はまだ書けないので準備中と出す(計画 task-dependency の D4) */
+  const changeDependency = (predecessorId: number, send: () => Promise<ChangeDependencyResult>) =>
+    save(async () => {
+      let result;
+      try {
+        result = await send();
+      } catch (err) {
+        if (err instanceof ApiFailure && err.failure.kind === 'notImplemented') {
+          return { kind: 'rejected', message: 'この接続では、まだ依存を変えられません(DevOps 版は準備中です)' };
+        }
+        throw err;
+      }
+      switch (result.kind) {
+        case 'saved':
+          setAdding(false);
+          return { kind: 'saved', change: { rev: result.task.rev, predecessors: result.task.predecessors } };
+        case 'cycle':
+          return { kind: 'rejected', message: `#${predecessorId} を足すと互いに待ち合い、どちらも着手できなくなるので、足しませんでした` };
+        case 'predecessorNotFound':
+          void queryClient.invalidateQueries({ queryKey: predecessorChoicesQuery(id) });
+          return {
+            kind: 'rejected',
+            message: `#${predecessorId} のタスクが見つかりません。消されたか、取り下げられた可能性があります。候補を読み直しました`,
           };
         default:
           return result;
@@ -370,6 +416,60 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
           {choices.isError && (
             <div className="notice is-warning">スプリントと親ストーリーの候補を読み込めませんでした。開き直してください</div>
           )}
+          <div className="dependencies">
+            <div className="dependencies-head">
+              依存するタスク<span className="hint">(全部完了すると「着手可能」になります)</span>
+            </div>
+            <ul className="chips" aria-label="依存するタスク">
+              {found.predecessors.map((p) => (
+                <li key={p.id} className={p.state === 'done' ? 'chip is-done' : p.state === null ? 'chip is-unknown' : 'chip'}>
+                  {predecessorLabel(p)}
+                  <button
+                    type="button"
+                    className="chip-remove"
+                    aria-label={`#${p.id} の依存を外す`}
+                    disabled={busy}
+                    onClick={() => changeDependency(p.id, () => removeTaskPredecessor(found.id, p.id))}
+                  />
+                </li>
+              ))}
+            </ul>
+            {!adding ? (
+              <button type="button" className="chip-add" disabled={busy} onClick={() => setAdding(true)}>
+                ＋ 依存を追加
+              </button>
+            ) : predecessorChoices.data?.kind === 'found' && predecessorChoices.data.tasks.length === 0 ? (
+              <div className="hint">
+                選べるタスクがありません。同じスプリントか同じストーリーの、終わっていないタスクから選べます
+                <button type="button" className="small" onClick={() => setAdding(false)}>
+                  閉じる
+                </button>
+              </div>
+            ) : (
+              <div className="dependency-pick">
+                <select
+                  aria-label="依存するタスクを選ぶ"
+                  value=""
+                  disabled={busy || predecessorChoices.data?.kind !== 'found'}
+                  onChange={(e) => {
+                    const predecessorId = Number(e.target.value);
+                    if (predecessorId > 0) changeDependency(predecessorId, () => addTaskPredecessor(found.id, predecessorId));
+                  }}
+                >
+                  <option value="">選んでください</option>
+                  {(predecessorChoices.data?.kind === 'found' ? predecessorChoices.data.tasks : []).map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {`#${t.id} ${t.title}`}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="small" onClick={() => setAdding(false)}>
+                  やめる
+                </button>
+              </div>
+            )}
+            {predecessorChoices.isError && <div className="notice is-warning">候補を読み込めませんでした。もう一度押してください</div>}
+          </div>
           <div className="memo">
             <label htmlFor={memoId}>メモ</label>
             {conflictPanel(found, 'memo')}
