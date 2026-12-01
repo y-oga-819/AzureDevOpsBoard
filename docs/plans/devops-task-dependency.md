@@ -154,7 +154,7 @@ DevOps は相手の #132 に Successor(Dependency-Forward)のリンクを付け�
 
 | ID | テスト名 | 状態 |
 |---|---|---|
-| TASK-DEPENDENCY-API-9 | DevOps 版でも依存を足し外しでき、依存の先のタスクの Successor にも出る | 新規 |
+| TASK-DEPENDENCY-API-9 | DevOps 版でも依存を足し外しでき、読み直したタスク詳細に出る | 新規 |
 | EXTERNAL-CHANGES-API-25 | DevOps 版で依存を足しても外しても、開いたタスクも依存の先のタスクも他の人の変更として数えない | 新規(D3) |
 
 ### 単体・E2E
