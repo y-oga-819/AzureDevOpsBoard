@@ -295,6 +295,31 @@ describe('このアプリの保存の記録', () => {
     }
   });
 
+  it('EXTERNAL-CHANGES-API-25 DevOps 版で依存を足しても外しても、開いたタスクも依存の先のタスクも他の人の変更として数えない', async () => {
+    // why: DevOps では依存のリンクを付け外しすると依存の先のタスクにも版が付くので、自分の操作のたびに「他の人の変更」と知らせないため(計画 devops-task-dependency の D3)
+    let now = new Date('2026-11-27T01:10:00.000Z');
+    const { 呼ぶ, close } = await startDevOpsApp({ port: PORT, staticRoot, today: TODAY, now: () => now, data: sampleSeed(TODAY) });
+    try {
+      const 取り込む = async (cursor?: string) =>
+        (await 呼ぶ('GET', cursor === undefined ? '/api/sync' : `/api/sync?cursor=${encodeURIComponent(cursor)}`)).body as {
+          cursor: string;
+          changedCount: number | null;
+        };
+      const 開いたとき = await 取り込む();
+      now = new Date('2026-11-27T01:11:00.000Z');
+      const 足した = await 呼ぶ('POST', '/api/tasks/134/predecessors', { predecessorId: 135 });
+      const 外した = await 呼ぶ('DELETE', '/api/tasks/133/predecessors/132');
+      now = new Date('2026-11-27T01:12:00.000Z');
+      expect({ 足した: 足した.body.kind, 外した: 外した.body.kind, 数: (await 取り込む(開いたとき.cursor)).changedCount }).toEqual({
+        足した: 'saved',
+        外した: 'saved',
+        数: 0,
+      });
+    } finally {
+      await close();
+    }
+  });
+
   it('EXTERNAL-CHANGES-API-15 DevOps 版で自分が並べ替えたストーリーは、他の人の変更として数えない', async () => {
     // why: DevOps では並べ替えで動かしたストーリーの版が上がるので、並べ替えるたびに「他の人の変更」と知らせないため(計画 devops-backlog-reorder の D4)
     let now = new Date('2026-11-27T01:10:00.000Z');

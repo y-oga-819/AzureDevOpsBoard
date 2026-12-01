@@ -31,12 +31,18 @@ export function asWorkItem(value: unknown): WorkItem | null {
 
 export const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
+/** リンクの先の作業項目の ID(URL の最後の数字)。指定の種類のリンクでなければ null */
+export function linkTargetOf(relation: Relation, rel: string): number | null {
+  if (relation.rel !== rel || typeof relation.url !== 'string') return null;
+  const id = Number(/\/(\d+)$/.exec(relation.url)?.[1]);
+  return Number.isInteger(id) ? id : null;
+}
+
 /** リンクの URL の最後の数字(作業項目の ID) */
 export function linkedIds(item: WorkItem, rel: string): number[] {
   return (item.relations ?? []).flatMap((r) => {
-    if (r.rel !== rel || typeof r.url !== 'string') return [];
-    const id = Number(/\/(\d+)$/.exec(r.url)?.[1]);
-    return Number.isInteger(id) ? [id] : [];
+    const id = linkTargetOf(r, rel);
+    return id === null ? [] : [id];
   });
 }
 

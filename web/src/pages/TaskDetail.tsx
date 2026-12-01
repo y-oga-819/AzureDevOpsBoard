@@ -203,18 +203,10 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
       }
     });
 
-  /** 依存を足す・外す。DevOps 版はまだ書けないので準備中と出す(計画 task-dependency の D4) */
+  /** 依存を足す・外す(DevOps 版でも書ける。計画 devops-task-dependency) */
   const changeDependency = (predecessorId: number, send: () => Promise<ChangeDependencyResult>) =>
     save(async () => {
-      let result;
-      try {
-        result = await send();
-      } catch (err) {
-        if (err instanceof ApiFailure && err.failure.kind === 'notImplemented') {
-          return { kind: 'rejected', message: 'この接続では、まだ依存を変えられません(DevOps 版は準備中です)' };
-        }
-        throw err;
-      }
+      const result = await send();
       switch (result.kind) {
         case 'saved':
           setAdding(false);

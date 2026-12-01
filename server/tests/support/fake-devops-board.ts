@@ -30,6 +30,9 @@ import type { PbiFields, PbiState, Person, PortfolioState, TaskFields, TaskState
  *   書けるのはタイトル・状態・スプリント・担当・説明・完了条件だけ。知らない項目・状態の名前・人は 400。説明などは送られた HTML のまま持つ
  *   担当は uniqueName(`<id>@contoso.com`)で受け付け、空の文字で外す。Content-Type が application/json-patch+json でなければ 415(推測)。応答は、まとめての取得の 1 件と同じ形
  *   タスクの親のリンクは、`remove /relations/<位置>`(その位置が親のリンクのときだけ)で外し、`add /relations/-` で付ける。親が既にあるのに付けると 400(計画 devops-work-item-create の D7。推測)
+ *   タスクの依存のリンク(Dependency-Reverse)も、`remove /relations/<位置>` で外し、`add /relations/-` で付ける。リンクの操作は前から順に当てる。
+ *   依存の先は別のタスクだけで、もうある・自分・無い番号は 400、足すと循環になるなら 400(本文の形は推測)。依存を変えたら相手のタスクにも版を付ける(計画 devops-task-dependency の D5。推測)
+ * - タスクのリンクには、依存の先(Dependency-Reverse)の後ろに、自分を依存の先にしている作業項目への Successor(Dependency-Forward)を入れる(推測)
  * - 作業項目の作成(`wit/workitems/$<種類>` の POST。validateOnly のときは扱わず fake-devops.ts に任せる)は、seed の写しにタスクかストーリーを足す(計画 devops-work-item-create の D7)
  *   番号は今ある最大の番号の次、rev は 1、状態はその種類の最初の状態、並び順の値は無し。種類がタスクか要求のレベルの種類でなければ 400
  *   タイトルが無い、スプリントがバックログの一番上のパスかチームのスプリントでない、知らない項目は 400(推測)。エリアが無ければプロジェクトの一番上、書けないチームのエリアなら 400 と TF237111
@@ -333,11 +336,14 @@ export const PROCESSES: Record<
 /** 親へのリンクの種類 */
 const PARENT_REL = 'System.LinkTypes.Hierarchy-Reverse';
 
-/** 親のリンクの値(`{ rel, url }`)から、リンクの先の番号を読む。親のリンクでなければ null */
-function linkTarget(value: unknown): number | null {
+/** 依存の先へのリンクの種類 */
+const PREDECESSOR_REL = 'System.LinkTypes.Dependency-Reverse';
+
+/** リンクの値(`{ rel, url }`)から、リンクの先の番号を読む。指定の種類(既定は親)のリンクでなければ null */
+function linkTarget(value: unknown, kind: string = PARENT_REL): number | null {
   if (typeof value !== 'object' || value === null) return null;
   const { rel, url } = value as { rel?: unknown; url?: unknown };
-  if (rel !== PARENT_REL || typeof url !== 'string') return null;
+  if (rel !== kind || typeof url !== 'string') return null;
   const id = Number(/\/_apis\/wit\/workItems\/(\d+)$/i.exec(url)?.[1]);
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
@@ -508,7 +514,10 @@ export function createFakeBoard(
       fields: { ...item.fields, ...(parent === null ? {} : { 'System.Parent': parent }) },
       // 親のリンクは依存のリンクの後ろに置く(位置を 0 と決め打ちした実装を見つけるため。計画 devops-work-item-create の D7)
       relations: [
-        ...predecessors.map((id) => link('System.LinkTypes.Dependency-Reverse', id)),
+        ...predecessors.map((id) => link(PREDECESSOR_REL, id)),
+        ...all
+          .filter((other) => other.predecessors.includes(item.id))
+          .map((other) => link('System.LinkTypes.Dependency-Forward', other.id)),
         ...all.filter((child) => child.parent === item.id).map((child) => link('System.LinkTypes.Hierarchy-Forward', child.id)),
         ...(parent === null ? [] : [link('System.LinkTypes.Hierarchy-Reverse', parent)]),
       ],
@@ -672,18 +681,45 @@ export function createFakeBoard(
     const target: { title: string; iterationPath: string; description: string } | undefined = task ?? pbi;
     if (target === undefined) return { status: 400, body: { message: 'fake: unsupported work item type' } };
     const invalid = { status: 400, body: { message: 'fake: invalid patch' } };
-    // リンクの操作を先に確かめ、断るときは何も変えない。位置は更新の前のリンクの並びで数える
+    // リンクの操作を先に確かめ、断るときは何も変えない。位置は、前の操作を当てた後のリンクの並びで数える(JSON Patch と同じく順に当てる)
     let parent = task?.parentId ?? null;
+    let predecessors = [...(task?.predecessorIds ?? [])];
+    const links = item.relations.map((r) => ({ rel: r.rel, id: Number(/(\d+)$/.exec(r.url)?.[1]) }));
+    /** 依存の先をたどって、そのタスクに戻るか(開いたタスクの依存は、この更新で当てた後のもので数える) */
+    const reaches = (from: number, to: number): boolean => {
+      const seen = new Set<number>();
+      const stack = [from];
+      while (stack.length > 0) {
+        const at = stack.pop() as number;
+        if (at === to) return true;
+        if (seen.has(at)) continue;
+        seen.add(at);
+        stack.push(...(at === id ? predecessors : (data.tasks.find((t) => t.id === at)?.predecessorIds ?? [])));
+      }
+      return false;
+    };
     for (const op of ops) {
       const at = /^\/relations\/(\d+|-)$/.exec(op.path)?.[1];
       if (at === undefined) continue;
       if (task === undefined) return invalid;
       if (op.op === 'remove' && at !== '-') {
-        if (item.relations[Number(at)]?.rel !== PARENT_REL || parent === null) return invalid;
-        parent = null;
+        const removing = links[Number(at)];
+        if (removing?.rel === PARENT_REL && parent !== null) parent = null;
+        else if (removing?.rel === PREDECESSOR_REL) predecessors = predecessors.filter((p) => p !== removing.id);
+        else return invalid;
+        links.splice(Number(at), 1);
+      } else if (op.op === 'add' && at === '-' && linkTarget(op.value, PREDECESSOR_REL) !== null) {
+        const predecessorId = linkTarget(op.value, PREDECESSOR_REL) as number;
+        if (predecessorId === id || predecessors.includes(predecessorId) || !data.tasks.some((t) => t.id === predecessorId)) return invalid;
+        if (reaches(predecessorId, id)) {
+          return { status: 400, body: { message: 'TF201063: fake: the link would create a circular relationship.' } };
+        }
+        predecessors.push(predecessorId);
+        links.push({ rel: PREDECESSOR_REL, id: predecessorId });
       } else if (op.op === 'add' && at === '-') {
         const parentId = linkTarget(op.value);
         if (parentId === null || parentId === id || !items().some((i) => i.id === parentId)) return invalid;
+        links.push({ rel: PARENT_REL, id: parentId });
         if (parent !== null) {
           return {
             status: 400,
@@ -717,6 +753,13 @@ export function createFakeBoard(
     if (task !== undefined && task.parentId !== parent) {
       for (const other of [task.parentId, parent]) if (other !== null) bump(other);
       task.parentId = parent;
+    }
+    // 依存のリンクを付け外ししたら、相手のタスクにも版を付ける(Successor のリンクが変わる。計画 devops-task-dependency の D5。推測)
+    if (task !== undefined) {
+      const before = task.predecessorIds;
+      for (const other of [...before.filter((p) => !predecessors.includes(p)), ...predecessors.filter((p) => !before.includes(p))])
+        bump(other);
+      task.predecessorIds = predecessors;
     }
     revs.set(id, rev + 1);
     changedAt.set(id, now().toISOString());
