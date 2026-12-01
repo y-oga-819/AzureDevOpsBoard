@@ -17,6 +17,8 @@ export interface TaskCard {
   assignee: Person | null;
   /** 「タスク分解」のタスク(自動で作られたもの) */
   isDecompose: boolean;
+  /** 着手可能か、依存待ち(on は終わっていない依存の先の番号)。未着手の実タスクでなければ null。サーバーが決める(計画 task-dependency) */
+  readiness: { kind: 'ready' } | { kind: 'waiting'; on: number[] } | null;
 }
 
 export interface Columns {

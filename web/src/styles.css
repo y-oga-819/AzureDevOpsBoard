@@ -737,6 +737,15 @@ a.button {
   background: #efefec;
   color: var(--sub);
 }
+/* 着手可能と依存待ち(画面イメージのカンバンの未着手のカード。計画 task-dependency) */
+.badge.is-ready {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.badge.is-waiting {
+  background: #fdebd8;
+  color: var(--warning);
+}
 .badge.is-unplanned {
   background: #fdebd8;
   color: var(--warning);
@@ -894,6 +903,83 @@ a.button {
   font: inherit;
   font-size: 17px;
   font-weight: 700;
+}
+/* 依存するタスク(画面イメージのタスク詳細ドロワー。計画 task-dependency) */
+.dependencies {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dependencies-head {
+  font-size: 12px;
+  color: var(--sub);
+}
+.dependencies .hint {
+  color: var(--sub);
+  font-size: 12px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 999px;
+  background: #efefec;
+  color: var(--ink);
+  font-size: 12px;
+}
+.chip.is-done {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.chip.is-unknown {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.chip-remove {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.chip-remove::before {
+  content: '×';
+}
+.chip-add {
+  align-self: flex-start;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px dashed #c9cbcf;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--sub);
+  font-size: 12px;
+}
+.dependency-pick {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.dependency-pick select {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  padding: 0 8px;
+  background: var(--surface);
+  color: var(--ink);
 }
 .memo {
   display: flex;

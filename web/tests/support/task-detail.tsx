@@ -10,11 +10,14 @@ export type Detail = {
   rev: number;
   title: string;
   state: 'todo' | 'inProgress' | 'done';
+  sprintId: string | null;
   sprintName: string | null;
   assignee: { displayName: string } | null;
   assignedToMe: boolean;
   parent: { id: number; title: string | null } | null;
   memo: string;
+  /** 依存するタスク。題名と状態は読めなければ null(計画 task-dependency) */
+  predecessors: { id: number; title: string | null; state: 'todo' | 'inProgress' | 'done' | null }[];
   /** 最後に変えた人。by は表示名、byMe はそれが自分か、at は時刻(ISO 8601) */
   lastChange: { by: string | null; byMe: boolean; at: string };
 };
@@ -28,11 +31,13 @@ export const 詳細 = (change: Partial<Detail> = {}): ApiResponse => ({
       rev: 4,
       title: 'ログイン失敗時のエラー画面',
       state: 'todo',
+      sprintId: 's12',
       sprintName: 'スプリント 12',
       assignee: null,
       assignedToMe: false,
       parent: { id: 121, title: 'SAMLでログインできる' },
       memo: '',
+      predecessors: [],
       lastChange: { by: 'dev1', byMe: true, at: '2026-11-27T01:00:00.000Z' },
       ...change,
     },
@@ -42,6 +47,26 @@ export const 自分にした: ApiResponse = {
   status: 200,
   body: { kind: 'saved', task: { id: 134, rev: 5, assignee: { displayName: 'dev1' }, assignedToMe: true } },
 };
+
+/** スプリントと親ストーリーの候補の API の応答(計画 task-move)。既定は実施中とこれからのスプリントと、未完了のストーリー */
+export const 候補 = (
+  change: { sprints?: { id: string; name: string }[]; parents?: { id: number; title: string }[] } = {},
+): ApiResponse => ({
+  status: 200,
+  body: {
+    kind: 'found',
+    sprints: [
+      { id: 's12', name: 'スプリント 12' },
+      { id: 's13', name: 'スプリント 13' },
+    ],
+    parents: [
+      { id: 121, title: 'SAMLでログインできる' },
+      { id: 122, title: '案件一覧を表示できる' },
+      { id: 127, title: 'ログアウトできる' },
+    ],
+    ...change,
+  },
+});
 
 /** スプリント画面を開く。routes で API の応答を足す・差し替える */
 export const 開く = (routes: Record<string, Route> = {}) => {
@@ -58,6 +83,7 @@ export const 開く = (routes: Record<string, Route> = {}) => {
       assignedToMe: true,
     }),
     'PATCH /api/tasks/134/assignee': 自分にした,
+    'GET /api/tasks/choices': 候補(),
     ...routes,
   });
   window.history.pushState({}, '', '/');
@@ -83,17 +109,19 @@ export const 詳細を開く = async (name: string) => {
 export const 読み終わる = (drawer: HTMLElement) => within(drawer).findByRole<HTMLInputElement>('textbox', { name: 'タイトル' });
 export const タイトル欄 = (drawer: HTMLElement) => within(drawer).getByRole<HTMLInputElement>('textbox', { name: 'タイトル' });
 export const メモ欄 = (drawer: HTMLElement) => within(drawer).getByRole<HTMLTextAreaElement>('textbox', { name: 'メモ' });
-/** タスク詳細の項目(スプリント、担当、親PBI)に出ている文字 */
+/** タスク詳細の項目(スプリント、担当、親PBI)に出ている文字。選択欄なら選んでいる項目の文字 */
 export const 項目 = (drawer: HTMLElement, name: string) => {
   const dt = within(drawer)
     .getAllByRole('term')
     .find((t) => t.textContent === name);
-  return dt?.nextElementSibling?.textContent ?? null;
+  const dd = dt?.nextElementSibling ?? null;
+  const select = dd?.querySelector('select') ?? null;
+  return select !== null ? (select.selectedOptions[0]?.textContent ?? null) : (dd?.textContent ?? null);
 };
-export const 送った = () =>
+export const 送った = (method = 'PATCH') =>
   vi
     .mocked(fetch)
-    .mock.calls.filter(([, init]) => init?.method === 'PATCH')
+    .mock.calls.filter(([, init]) => init?.method === method)
     .map(([input, init]) => ({ path: String(input), body: JSON.parse(String(init?.body)) as unknown }));
 export const 読んだ回数 = (path: string) => vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === path).length;
 export const 押せない = (element: HTMLElement) => (element as HTMLButtonElement | HTMLSelectElement).disabled;

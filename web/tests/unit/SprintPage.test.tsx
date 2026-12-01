@@ -87,6 +87,31 @@ describe('スプリント画面のカンバンとリスト', () => {
     });
   });
 
+  it('SPRINT-SCREEN-60 カンバンの未着手のカードに、着手可能か依存待ちと番号を出す', async () => {
+    // why: デイリースクラムで手が空いた人が、次に手を付けられるタスクをその場で選べるようにするため(計画 task-dependency)
+    開く();
+    await 見出し();
+    const 印 = (lane: string) =>
+      within(within(レーン(lane)).getByRole('list', { name: '未着手' }))
+        .getAllByRole('listitem')
+        .map((li) => [
+          li.querySelector('.task-title')?.textContent,
+          li.querySelector('.badge.is-ready, .badge.is-waiting')?.textContent ?? null,
+        ]);
+    expect({
+      '#122': 印('#122 案件一覧を表示できる'),
+      '#123': 印('#123 デモ用のサンプルデータを用意する'),
+      チームタスク: 印('チームタスク(ストーリーなし)'),
+    }).toEqual({
+      '#122': [
+        ['#136 一覧画面のテーブル', '依存待ち #135'],
+        ['#137 並べ替えAPIの呼び出し', '依存待ち #136'],
+      ],
+      '#123': [['#138 タスク分解', null]],
+      チームタスク: [['#142 依存ライブラリの脆弱性対応', '着手可能']],
+    });
+  });
+
   it('SPRINT-SCREEN-6 リストに切り替えると、PBI ごとにタスクの状態と担当の一覧を出す', async () => {
     // why: カードを並べるより一覧のほうが、タスクの多い PBI を見渡しやすいため
     開く();

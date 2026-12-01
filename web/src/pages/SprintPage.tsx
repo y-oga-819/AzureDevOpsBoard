@@ -729,6 +729,12 @@ function KanbanCard({
       </button>
       <div className="task-meta">
         {card.isDecompose && <span className="badge">自動生成</span>}
+        {/* 未着手の列にあるカードにだけ出す。動かした直後、読み直すまでの間に前の印を出さないため(計画 task-dependency の D5) */}
+        {card.state === 'todo' && card.readiness !== null && (
+          <span className={card.readiness.kind === 'ready' ? 'badge is-ready' : 'badge is-waiting'}>
+            {card.readiness.kind === 'ready' ? '着手可能' : `依存待ち ${card.readiness.on.map((id) => `#${id}`).join('、')}`}
+          </span>
+        )}
         <span className={card.assignee === null ? 'who is-none' : 'who'}>{card.assignee?.displayName ?? '未割当'}</span>
       </div>
     </li>

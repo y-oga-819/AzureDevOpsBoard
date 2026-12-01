@@ -268,6 +268,36 @@ describe('Epic を選んだときのスプリント画面', () => {
   });
 });
 
+describe('カードの着手可能と依存待ち', () => {
+  it('SPRINT-BOARD-API-20 カードに着手可能か依存待ちを返し、スプリントの外の依存の先は状態を読んで決める', async () => {
+    // why: 別のスプリントや別のストーリーにある依存の先も、その状態で着手できるかを決めるため。スプリントの中だけで決めると、終わっていないタスクを待っているのに着手可能と出る(計画 task-dependency の D1)
+    const seed = sampleSeed(TODAY);
+    // #134 はスプリント 11 の完了した #118 を、#142 はスプリント未設定の未着手の #160 を待つ
+    const tasks = seed.tasks.map((t) =>
+      t.id === 134 ? { ...t, predecessorIds: [118] } : t.id === 142 ? { ...t, predecessorIds: [160] } : t,
+    );
+    const { body } = await getSprintBoard(mockData({ ...seed, tasks }));
+    const view = body as {
+      lanes: { tasks: { id: number; readiness: unknown }[] }[];
+      teamLane: { tasks: { id: number; readiness: unknown }[] };
+    };
+    const readiness = Object.fromEntries([...view.lanes.flatMap((l) => l.tasks), ...view.teamLane.tasks].map((t) => [t.id, t.readiness]));
+    expect(readiness).toEqual({
+      131: null,
+      132: null,
+      133: null,
+      134: { kind: 'ready' },
+      135: null,
+      136: { kind: 'waiting', on: [135] },
+      137: { kind: 'waiting', on: [136] },
+      138: null,
+      140: null,
+      141: null,
+      142: { kind: 'waiting', on: [160] },
+    });
+  });
+});
+
 describe('計画のペインへの入口(スプリント画面)', () => {
   const 次に計画 = (body: Record<string, unknown>) => body.planNext;
 

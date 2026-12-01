@@ -7,7 +7,7 @@ import { createApp } from '../../src/http/app.js';
 import { DataSourceError, type DataSource } from '../../src/ports/data-source.js';
 import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
-import { sampleSeed } from '../../src/ports/mock/sample-seed.js';
+import { sampleSeed, sprintId } from '../../src/ports/mock/sample-seed.js';
 import { must } from '../support/must.js';
 import { PROJECT, TEAM_A, connectionSeed } from '../support/connection-seed.js';
 
@@ -80,7 +80,7 @@ const whoAmIが失敗する = (data: DataSource): DataSource => ({
 });
 
 describe('タスクの詳細を読む API', () => {
-  it('TASK-DETAIL-API-1 タスクの番号、タイトル、状態、スプリント名、担当、親 PBI、メモを返し、担当が自分かを返す', async () => {
+  it('TASK-DETAIL-API-1 タスクの番号、タイトル、状態、スプリント名、担当、親 PBI、メモ、依存するタスクを返し、担当が自分かを返す(スプリントの id も返す)', async () => {
     // why: デイリースクラムで、タスクを開いて誰の担当か、どの PBI のタスクかを確かめ、その場で担当を変えられるようにするため(計画 task-assignee)
     expect(await 詳細を読む(mockData(), 133)).toEqual({
       status: 200,
@@ -91,11 +91,13 @@ describe('タスクの詳細を読む API', () => {
           rev: 1,
           title: 'ACSでアサーションを検証する',
           state: 'inProgress',
+          sprintId: sprintId(12),
           sprintName: 'スプリント 12',
           assignee: { displayName: 'dev1' },
           assignedToMe: true,
           parent: { id: 121, title: 'SAMLでログインできる' },
           memo: '署名検証はライブラリの設定で有効化する。\n証明書はKey Vaultから読む。',
+          predecessors: [{ id: 132, title: '/auth/login のリダイレクトを実装', state: 'done' }],
           // サンプルデータには変えた人の記録が無い
           lastChange: { by: null, byMe: false, at: '2026-11-27T01:00:00.000Z' },
         },
