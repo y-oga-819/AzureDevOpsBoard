@@ -37,11 +37,9 @@ async function send(sprintId: string, _field: 'goal', base: string, value: strin
 
 /**
  * 計画のペインのスプリントゴールの書きかけと、スプリントごとの保存の列(計画 sprint-goal)。タスクと PBI と同じ部品を、スプリントの id で使う。
- * 3 秒の数えもここに持つ(画面の部品が消えても、書きかけを送れるように)。画面の枠の側に 1 つだけ持つ
+ * 画面の枠の側に 1 つだけ持つ
  */
 export class GoalEdits extends TextEdits<'goal', string> {
-  private timers = new Map<string, ReturnType<typeof setTimeout>>();
-
   constructor(queryClient: QueryClient, reloadSprintBoard: () => void) {
     const reloadBacklog = () => void queryClient.invalidateQueries({ queryKey: BACKLOG_QUERY });
     super({
@@ -64,33 +62,9 @@ export class GoalEdits extends TextEdits<'goal', string> {
       onNotConfigured: reloadBacklog,
       // サーバーは前後の空白を除いて保存する
       normalize: (value) => value.trim(),
+      // 3 秒手を止めたら、離れなくても送る
+      idleMs: GOAL_IDLE_MS,
     });
-  }
-
-  /** 入力した。3 秒手を止めたら、離れなくても送る */
-  override edit(sprintId: string, field: 'goal', serverValue: string, value: string) {
-    super.edit(sprintId, field, serverValue, value);
-    this.stopTimer(sprintId);
-    this.timers.set(
-      sprintId,
-      setTimeout(() => {
-        this.timers.delete(sprintId);
-        this.saveNow(sprintId, field);
-      }, GOAL_IDLE_MS),
-    );
-  }
-
-  /** 入力欄から離れた(スプリントを変えたときも)。数えを止めてすぐ送る */
-  override leave(sprintId: string, field: 'goal') {
-    this.stopTimer(sprintId);
-    super.leave(sprintId, field);
-  }
-
-  private stopTimer(sprintId: string) {
-    const timer = this.timers.get(sprintId);
-    if (timer === undefined) return;
-    clearTimeout(timer);
-    this.timers.delete(sprintId);
   }
 }
 
