@@ -1907,3 +1907,15 @@ a.button {
   font-weight: 400;
   color: var(--sub);
 }
+/* ストーリーを追加する欄の親の Feature(計画 story-feature-on-create) */
+.feature-select {
+  display: block;
+  width: 100%;
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--field-line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+}

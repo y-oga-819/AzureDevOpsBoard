@@ -875,7 +875,7 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
   it('DEVOPS-DATA-SOURCE-73 ストーリーの作成は、要求のレベルの既定の種類で、タイトル・バックログの一番上のパス・チームの既定のエリアだけを送り、親のリンクを付けない', async () => {
     // why: チームが決めた既定の種類(1 つ目とは限らない)で作り、親の Feature はこのストーリーでは付けないため(計画 devops-work-item-create の D2、D4、Q2)
     const { ds, devops } = await setupWithFake({ process: 'custom', defaultPbiType: 'Ticket' });
-    const created = await ds.pbis.create({ title: '新しいストーリー' });
+    const created = await ds.pbis.create({ title: '新しいストーリー', featureId: null });
     expect({
       送った: devops.workItemCreates().map((c) => ({ type: c.type, ops: 送った項目(c.ops) })),
       読み直し: must(await ds.pbis.get(created.id)).fields.state,
@@ -932,7 +932,7 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
     const エリアが無い = await setupWithFake({ teamAreas: [] });
     expect({
       無いスプリント: await failureOf(断られる.ds.tasks.create({ title: '題名', parentId: null, iterationPath: 'スクラムアプリ\\無い' })),
-      エリアが無い: await failureOf(エリアが無い.ds.pbis.create({ title: '題名' })),
+      エリアが無い: await failureOf(エリアが無い.ds.pbis.create({ title: '題名', featureId: null })),
       作った: (await 断られる.ds.query.listBacklog()).teamTasks.length,
       エリアが無いときに送った: エリアが無い.devops.workItemCreates().length,
     }).toEqual({ 無いスプリント: 'unavailable', エリアが無い: 'unavailable', 作った: 0, エリアが無いときに送った: 0 });
@@ -941,10 +941,19 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
   it('DEVOPS-DATA-SOURCE-77 作成の URL のパスには、プロセスの設定で読んだ種類の名前をエンコードして入れる', async () => {
     // why: URL のパスに入れる値で別の API へトークン付きで送らないよう、DevOps から読んだ種類の名前だけを、区切りにならない形で入れるため(docs/design/security.md、計画 devops-work-item-create の Q3)
     const { ds, devops } = await setupWithFake({ process: 'agile' });
-    await ds.pbis.create({ title: '題名' });
+    await ds.pbis.create({ title: '題名', featureId: null });
     expect(devops.requests().filter((r) => r.includes('/_apis/wit/workitems/$'))).toEqual([
       `/my-org/${PROJECT.id}/_apis/wit/workitems/$User%20Story`,
     ]);
+  });
+
+  it('DEVOPS-DATA-SOURCE-78 Feature を付けてストーリーを作ろうとすると、作らずに準備中で失敗する', async () => {
+    // why: DevOps 版で親のリンクを書くのは別のストーリー(#123)。黙って Feature なしで作ると、選んだのに付いていないことに気づけないため(計画 story-feature-on-create の Q5)
+    const { ds, devops } = await setupWithFake();
+    expect({
+      失敗: await failureOf(ds.pbis.create({ title: '題名', featureId: 110 })),
+      送った: devops.workItemCreates().length,
+    }).toEqual({ 失敗: 'notImplemented', 送った: 0 });
   });
 });
 
