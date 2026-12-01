@@ -1,3 +1,4 @@
+import { isClosed } from '../../domain/sprint/sprint-close.js';
 import { plannableSprints } from '../../domain/sprint/sprint-plan.js';
 import { adjacentSprints, selectSprint } from '../../domain/sprint/sprint-navigation.js';
 import {
@@ -92,13 +93,16 @@ async function readable<T>(read: Promise<T>): Promise<{ value: T } | null> {
   }
 }
 
-/** スプリント画面のメモの読み取り。メモを読めない実装なら null(計画 sprint-notes の D6) */
+/**
+ * スプリント画面のメモの読み取り。メモを読めない実装なら null(計画 sprint-notes の D6)。
+ * closed はメモ用のタスクが完了か(締めたか。ADR-0024、計画 sprint-close の D1)。画面のメモには入れない
+ */
 export async function readSprintNotes(
   data: DataSource,
   sprints: readonly SprintDto[],
   sprint: SprintDto & { startDate: string; finishDate: string },
   today: string,
-): Promise<SprintNotesView | null> {
+): Promise<{ view: SprintNotesView; closed: boolean } | null> {
   const previousRef = adjacentSprints([...sprints], { kind: 'sprint', id: sprint.id }).previous;
   const previous = previousRef === null ? undefined : sprints.find((s) => s.id === previousRef.id);
   const both = await readable(
@@ -106,7 +110,7 @@ export async function readSprintNotes(
   );
   if (both === null) return null;
   const [own, before] = both.value;
-  return {
+  const view = {
     ...sprintNotes(
       own?.description ?? null,
       previous === undefined ? null : { name: previous.name, html: before?.description ?? null },
@@ -115,6 +119,7 @@ export async function readSprintNotes(
     ),
     taskTitle: own?.title ?? sprintNotesTitle(sprint.name),
   };
+  return { view, closed: isClosed(own) };
 }
 
 /** 計画のペインのゴール。無ければ ''。メモを読めない実装なら null(計画 sprint-notes の D6) */
