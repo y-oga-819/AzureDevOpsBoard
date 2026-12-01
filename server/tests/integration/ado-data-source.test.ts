@@ -976,3 +976,79 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
     });
   });
 });
+
+describe('DevOps 版はバックログの並べ替えを、チームの並べ替えの API で書く', () => {
+  /** 並び順が 121, 122, 123, 124 のバックログ。123 は完了、125 はチームのエリアの外 */
+  const 並べ替えのデータ = () =>
+    data({
+      pbis: [pbi(121), pbi(122), { ...pbi(123), state: 'done' }, pbi(124), pbi(125)],
+      tasks: [],
+    });
+  const 外のエリア = { areaPaths: { 125: 'スクラムアプリ\\別のチーム' } };
+
+  it('DEVOPS-DATA-SOURCE-85 並べ替えは、チームの並べ替えの API に、動かすストーリーと、DevOps の今の順から決めた前後の作業項目を送る', async () => {
+    // why: 並び順の値は DevOps に付けさせ、完了で一覧に出ないストーリーをまたいでも、DevOps の今の順で基準のすぐ前(後ろ)に入れるため(計画 devops-backlog-reorder の D1)
+    const { ds, devops } = await setupWithFake({ data: 並べ替えのデータ(), ...外のエリア });
+    const 前へ = await ds.pbis.move(124, { before: 122 });
+    const 後ろへ = await ds.pbis.move(121, { after: 122 });
+    expect({
+      結果: [前へ.kind, 後ろへ.kind],
+      送った: devops.reorders(),
+      経路: devops.requests().filter((r) => r.includes('workitemsorder')),
+      順: (await ds.query.listBacklog()).pbis.map((p) => p.id),
+    }).toEqual({
+      結果: ['moved', 'moved'],
+      送った: [
+        { ids: [124], previousId: 121, nextId: 122, parentId: 0 },
+        { ids: [121], previousId: 122, nextId: 0, parentId: 0 },
+      ],
+      経路: [
+        `/my-org/${PROJECT.id}/${TEAM_A.id}/_apis/work/workitemsorder`,
+        `/my-org/${PROJECT.id}/${TEAM_A.id}/_apis/work/workitemsorder`,
+      ],
+      順: [124, 122, 121],
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-86 既にその位置にあるか、基準が完了かチームのエリアの外なら、並べ替えの API を呼ばない', async () => {
+    // why: 何も変えないのに版を上げない。チームのバックログに出ていないストーリーの前後に入れないため(計画 devops-backlog-reorder の D2、D3)
+    const { ds, devops } = await setupWithFake({ data: 並べ替えのデータ(), ...外のエリア });
+    expect({
+      既にその位置: (await ds.pbis.move(121, { before: 122 })).kind,
+      完了が基準: (await ds.pbis.move(121, { before: 123 })).kind,
+      外のエリアが基準: (await ds.pbis.move(121, { after: 125 })).kind,
+      外のエリアを動かす: (await ds.pbis.move(125, { before: 121 })).kind,
+      送った: devops.reorders().length,
+      版: must(await ds.pbis.get(121)).rev,
+    }).toEqual({
+      既にその位置: 'moved',
+      完了が基準: 'notFound',
+      外のエリアが基準: 'notFound',
+      外のエリアを動かす: 'notFound',
+      送った: 0,
+      版: 1,
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-87 並べ替えの権限が無ければ、403 でも 400 の TF237111 でも、権限が無いとして失敗する', async () => {
+    // why: Readers の人(#25 で確かめた)や PIM の writer が切れた人に、「届きません」ではなく権限が無いことを知らせるため
+    const 結果 = async (status: 400 | 403) => {
+      const connection = connectionSeed({ permissions: [{ teamId: TEAM_A.id, read: true, write: status !== 400 }] });
+      const { ds, devops } = await setupWithFake({ data: 並べ替えのデータ() }, { connection });
+      if (status === 403)
+        devops.respond('_apis/work/workitemsorder', { status: 403, body: JSON.stringify({ message: 'TF401019: access denied' }) });
+      return failureOf(ds.pbis.move(124, { before: 121 }));
+    };
+    expect({ 'TF237111 の 400': await 結果(400), 403: await 結果(403) }).toEqual({ 'TF237111 の 400': 'forbidden', 403: 'forbidden' });
+  });
+
+  it('DEVOPS-DATA-SOURCE-88 DevOps が並べ替えを受け付けなければ、届かないときと同じ失敗(unavailable)にする', async () => {
+    // why: 並べ替えられたように見せず、画面が知らせを出して DevOps の今の順に読み直すため(計画 backlog-reorder)
+    const { ds, devops } = await setupWithFake({ data: 並べ替えのデータ() });
+    devops.respond('_apis/work/workitemsorder', { status: 400, body: JSON.stringify({ message: 'VS403000: invalid reorder' }) });
+    expect({
+      失敗: await failureOf(ds.pbis.move(124, { before: 121 })),
+      順: (await ds.query.listBacklog()).pbis.map((p) => p.id),
+    }).toEqual({ 失敗: 'unavailable', 順: [121, 122, 124, 125] });
+  });
+});

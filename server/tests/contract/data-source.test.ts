@@ -53,8 +53,6 @@ const devOps = (process: FakeProcess): { name: string; create: CreateDataSource 
  * 独自のプロセスの 3 つに流し、名前を固定で持っていないことを確かめる(ADR-0020)
  */
 const readers = [mock, devOps('scrum'), devOps('agile'), devOps('custom')];
-/** DevOps 版をまだ作っていないメソッド。モック版だけに流す */
-const allMethods = [mock];
 
 const dev1 = { id: 'dev1', displayName: 'dev1' };
 const dev2 = { id: 'dev2', displayName: 'dev2' };
@@ -636,14 +634,30 @@ for (const { create } of readers) {
   });
 }
 
-for (const { create } of allMethods) {
-  describe('ポートの書き込み', () => {
+for (const { create } of readers) {
+  describe('ポートの並べ替え', () => {
     it('PORT-CONTRACT-12 PBI を別の PBI の前に移すと、バックログの順番が変わる', async () => {
       // why: 優先順の数値を直接書かずに、並べ替えの操作で順番を変えるため(データの置き場所)
       const ds = await create(seed, () => T1);
       await ds.pbis.move(205, { before: 201 });
       const { pbis } = await ds.query.listBacklog();
       expect(pbis.map((p) => p.id)).toEqual([205, 201, 204]);
+    });
+
+    it('PORT-CONTRACT-65 PBI を別の PBI の後ろに移すと、バックログの順番が変わる', async () => {
+      // why: 画面で行の下半分に落としたとき、その PBI のすぐ後ろに入れるため(計画 backlog-reorder)
+      const ds = await create(seed, () => T1);
+      const result = await ds.pbis.move(201, { after: 204 });
+      const { pbis } = await ds.query.listBacklog();
+      expect({ kind: result.kind, 順: pbis.map((p) => p.id) }).toEqual({ kind: 'moved', 順: [204, 201, 205] });
+    });
+
+    it('PORT-CONTRACT-66 無い PBI を動かそうとすると、見つからないを返し、順番を変えない', async () => {
+      // why: 画面で見たあとに消された PBI を、黙って動かしたことにしないため(計画 backlog-reorder の D2)
+      const ds = await create(seed, () => T1);
+      const result = await ds.pbis.move(999, { before: 201 });
+      const { pbis } = await ds.query.listBacklog();
+      expect({ kind: result.kind, 順: pbis.map((p) => p.id) }).toEqual({ kind: 'notFound', 順: [201, 204, 205] });
     });
   });
 }
