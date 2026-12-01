@@ -13,10 +13,20 @@ import type { PbiState, TaskState } from '../../src/ports/types.js';
 
 /** DevOps の応答の形(チームのバックログ設定と、作業項目の種類の一覧) */
 const 種類 = (name: string) => ({ name, url: `https://fake/_apis/wit/workItemTypes/${name}` });
-const バックログ設定 = (要求: string[], タスク: string[], 並び順: unknown = 'Microsoft.VSTS.Common.StackRank') => ({
-  requirementBacklog: { workItemTypes: 要求.map(種類), defaultWorkItemType: 種類(要求[0] ?? '') },
-  taskBacklog: { workItemTypes: タスク.map(種類), defaultWorkItemType: 種類(タスク[0] ?? '') },
-  portfolioBacklogs: [{ workItemTypes: [種類('Feature')] }, { workItemTypes: [種類('Epic')] }],
+/** Story より上のレベル。既定は、Epic を先に並べ、rank で Feature が下(Story に近い)と分かる形 */
+const 標準の上のレベル: { types: string[]; rank?: number }[] = [
+  { types: ['Epic'], rank: 3 },
+  { types: ['Feature'], rank: 2 },
+];
+const バックログ設定 = (
+  要求: string[],
+  タスク: string[],
+  並び順: unknown = 'Microsoft.VSTS.Common.StackRank',
+  上のレベル: { types: string[]; rank?: number }[] = 標準の上のレベル,
+) => ({
+  requirementBacklog: { rank: 1, workItemTypes: 要求.map(種類), defaultWorkItemType: 種類(要求[0] ?? '') },
+  taskBacklog: { rank: 0, workItemTypes: タスク.map(種類), defaultWorkItemType: 種類(タスク[0] ?? '') },
+  portfolioBacklogs: 上のレベル.map((l) => ({ ...(l.rank === undefined ? {} : { rank: l.rank }), workItemTypes: l.types.map(種類) })),
   bugWorkItems: { workItemTypes: [種類('Bug')] },
   backlogFields: { typeFields: 並び順 === null ? {} : { Order: 並び順 } },
 });
@@ -130,6 +140,34 @@ describe('プロセスの設定の読み方', () => {
     expect(表.map(({ id, 設定, 種類の一覧 }) => ({ id, 読めた: readProcess(設定, 種類の一覧) !== null }))).toEqual(
       表.map(({ id }) => ({ id, 読めた: false })),
     );
+  });
+
+  it('WORK-ITEM-PROCESS-7 Feature と Epic のレベルの種類は、Story より上のレベルを rank の順に並べた 1 つ目と 2 つ目から読み、rank が無ければ無いとする', () => {
+    // why: 継承プロセスで Feature や Epic の名前を変えても読め、上のレベルが分からない設定でも、Feature を使わないスプリント画面などは読めるようにするため(ADR-0020、計画 devops-epic-feature-read の D2)
+    const 表 = [
+      { id: '標準(Epic が配列の先)', 上のレベル: 標準の上のレベル },
+      {
+        id: '名前を変え、3 つのレベルがある',
+        上のレベル: [
+          { types: ['Initiative'], rank: 4 },
+          { types: ['Capability', 'Enabler'], rank: 2 },
+          { types: ['Theme'], rank: 3 },
+        ],
+      },
+      { id: 'rank が無い', 上のレベル: [{ types: ['Feature'] }, { types: ['Epic'] }] },
+      { id: 'レベルが 1 つだけ', 上のレベル: [{ types: ['Feature'], rank: 2 }] },
+    ];
+    expect(
+      表.map(({ id, 上のレベル }) => {
+        const process = 読めた(readProcess(バックログ設定(['User Story'], ['Task'], undefined, 上のレベル), Agileの種類));
+        return { id, featureTypes: process.featureTypes, epicTypes: process.epicTypes };
+      }),
+    ).toEqual([
+      { id: '標準(Epic が配列の先)', featureTypes: ['Feature'], epicTypes: ['Epic'] },
+      { id: '名前を変え、3 つのレベルがある', featureTypes: ['Capability', 'Enabler'], epicTypes: ['Theme'] },
+      { id: 'rank が無い', featureTypes: [], epicTypes: [] },
+      { id: 'レベルが 1 つだけ', featureTypes: ['Feature'], epicTypes: [] },
+    ]);
   });
 });
 

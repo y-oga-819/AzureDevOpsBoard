@@ -101,7 +101,7 @@ export function PbiDetail({
     } catch (err) {
       setRemoving(false);
       setConfirming(false);
-      setNotice(saveFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }, 'PBI'));
+      setNotice(saveFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }, 'ストーリー'));
     }
   };
 
@@ -110,15 +110,21 @@ export function PbiDetail({
     <div className="pbi-detail">
       <div className="pbi-detail-head">
         <div className="pbi-detail-title">
-          <div className="sub">{`PBI #${pbi.id} ・ 優先順 ${pbi.rank}`}</div>
+          <div className="sub">{`ストーリー #${pbi.id} ・ 優先順 ${pbi.rank}`}</div>
           {/* 入力中も止めない。止めると入力中の文字が失われる(計画 task-text-autosave の D8) */}
           <input className="title-input is-plain" aria-label="タイトル" {...textInput('title')} />
           {conflictPanel('title')}
         </div>
-        <button type="button" className="icon-button" aria-label="前のPBI" disabled={onPrevious === null} onClick={onPrevious ?? undefined}>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="前のストーリー"
+          disabled={onPrevious === null}
+          onClick={onPrevious ?? undefined}
+        >
           ↑
         </button>
-        <button type="button" className="icon-button" aria-label="次のPBI" disabled={onNext === null} onClick={onNext ?? undefined}>
+        <button type="button" className="icon-button" aria-label="次のストーリー" disabled={onNext === null} onClick={onNext ?? undefined}>
           ↓
         </button>
       </div>
@@ -254,7 +260,7 @@ export function AddPbi({
       result = await createPbi(title);
     } catch (err) {
       setSaving(false);
-      setError(createFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }, '一覧', 'PBI'));
+      setError(createFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }, '一覧', 'ストーリー'));
       // 作れたかどうかを一覧で確かめられるよう、読み直す(タスクの追加と同じ)
       onFailed();
       return;
@@ -281,11 +287,11 @@ export function AddPbi({
   };
   return (
     <div className="pbi-detail">
-      <div className="field-label">新しい PBI</div>
+      <div className="field-label">新しいストーリー</div>
       <input
         ref={input}
         className="title-input"
-        aria-label="新しい PBI のタイトル"
+        aria-label="新しいストーリーのタイトル"
         placeholder="タイトルを入れて Enter で登録"
         value={title}
         disabled={saving}

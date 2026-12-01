@@ -129,9 +129,9 @@ export function PlanPane({
         />
       ))}
       {plan.teamTasks.length > 0 && (
-        <section className="plan-card" aria-label="チームタスク(PBIなし)">
+        <section className="plan-card" aria-label="チームタスク(ストーリーなし)">
           <div className="plan-card-head">
-            <div className="plan-card-title">チームタスク(PBIなし)</div>
+            <div className="plan-card-title">チームタスク(ストーリーなし)</div>
           </div>
           <TaskList tasks={plan.teamTasks} view={view} onToggle={toggle} />
         </section>
@@ -156,7 +156,7 @@ export function PlanPane({
           if (target !== null) void drop(target);
         }}
       >
-        PBI、またはチームタスクをここへドラッグ
+        ストーリー、またはチームタスクをここへドラッグ
         <span className="plan-drop-sub">未完了でスプリント未設定のタスクが、チェック済みで入ります</span>
       </div>
       <div className="plan-total" data-testid="plan-total">
@@ -164,12 +164,12 @@ export function PlanPane({
         <span className="spacer" />
         <b>{total}</b>
         <span>件</span>
-        <span className="plan-total-sub">{`(PBI ${pbiCount}件分${teamChecked > 0 ? `、チームタスク ${teamChecked}件` : ''})`}</span>
+        <span className="plan-total-sub">{`(ストーリー ${pbiCount}件分${teamChecked > 0 ? `、チームタスク ${teamChecked}件` : ''})`}</span>
       </div>
       <ul className="plan-notes">
         <li>チェックしたタスクだけがスプリントに入ります(タスクのIteration Pathを設定)</li>
         <li>完了済みのタスクは表示しません(終わったスプリントのまま)</li>
-        <li>タスクが0件のPBIを入れると、「タスク分解」タスクを自動で作ります</li>
+        <li>タスクが0件のストーリーを入れると、「タスク分解」タスクを自動で作ります</li>
         <li>前スプリントの未完了タスクは、レトロでスプリントから外してある前提です</li>
       </ul>
     </div>
@@ -216,7 +216,7 @@ function CardView({
         </button>
       </div>
       <TaskList tasks={card.tasks} view={view} onToggle={onToggle} />
-      <div className="plan-card-hint">タスクの追加は左の一覧で(このPBIのタスクは自動でチェックされます)</div>
+      <div className="plan-card-hint">タスクの追加は左の一覧で(このストーリーのタスクは自動でチェックされます)</div>
     </section>
   );
 }

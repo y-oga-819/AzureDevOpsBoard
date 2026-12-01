@@ -20,14 +20,14 @@ export { BACKLOG_QUERY } from '../api/backlog';
 
 /**
  * 右のペインの様子(計画 pbi-detail の右のペインの表)。
- * none は PBI を選んでいない(message は取り下げた・一覧からなくなったときの知らせ)、adding は「＋ PBIを追加」のタイトルの入力中
+ * none は PBI を選んでいない(message は取り下げた・一覧からなくなったときの知らせ)、adding は「＋ ストーリーを追加」のタイトルの入力中
  */
 type Pane =
   { kind: 'none'; message: string | null; discard: number | null } | { kind: 'detail'; id: number } | { kind: 'adding'; previous: Pane };
 
 /**
  * バックログ画面(画面イメージのバックログ画面の左の一覧)。サーバーが返したリードモデルを出すだけにする。
- * 右のペインはタブ「スプリント計画｜詳細」。最初はスプリント計画(計画 sprint-planning-tab)、PBI のタイトルを押すと選んだ PBI の詳細(計画 pbi-detail)。
+ * 右のペインはタブ「スプリント計画｜詳細」。最初はスプリント計画(計画 sprint-planning-tab)、ストーリーのタイトルを押すと選んだ PBI の詳細(計画 pbi-detail)。
  * 計画のペインで選んだスプリントで読み、バッジの青と足す先もそのスプリントになる(計画 sprint-planning-tab の D1)。
  * 開いた PBI の中でタスクを追加できる(計画 backlog-task-add)。
  * 一覧の下にチームタスクを出し、チームタスクを PBI の行へドラッグできる(計画 task-parking)。
@@ -133,7 +133,7 @@ export function BacklogPage() {
     ...pbiEdits
       .errors()
       .filter((e) => e.id !== selectedId)
-      .map((e) => ({ key: `pbi-${e.id}`, text: `PBI #${e.id}: ${e.message}` })),
+      .map((e) => ({ key: `pbi-${e.id}`, text: `ストーリー #${e.id}: ${e.message}` })),
     ...taskEdits
       .errors()
       .filter((e) => e.id !== openTaskId)
@@ -156,7 +156,7 @@ export function BacklogPage() {
               setTab('detail');
             }}
           >
-            ＋ PBIを追加
+            ＋ ストーリーを追加
           </button>
         </div>
         {goneNotice && (
@@ -176,7 +176,7 @@ export function BacklogPage() {
         )}
         <ParkingNoticeBar notice={parking.notice} />
         {backlog.pbis.length === 0 ? (
-          <div className="notice is-info">未完了の PBI はありません</div>
+          <div className="notice is-info">未完了のストーリーはありません</div>
         ) : (
           <div className="backlog-table">
             <div className="backlog-columns" aria-hidden="true">
@@ -187,7 +187,7 @@ export function BacklogPage() {
               <span className="col-state">状態(自動)</span>
               <span className="col-sprints">スプリント</span>
             </div>
-            <ol className="backlog-list" aria-label="PBI の一覧">
+            <ol className="backlog-list" aria-label="ストーリーの一覧">
               {backlog.pbis.map((pbi) => (
                 <PbiRow
                   key={pbi.id}
@@ -305,7 +305,7 @@ export function BacklogPage() {
                 {pane.message}
               </div>
             ) : (
-              <div className="pane-empty">PBI のタイトルを押すと、ここに詳細を出します</div>
+              <div className="pane-empty">ストーリーのタイトルを押すと、ここに詳細を出します</div>
             )}
           </div>
         )}

@@ -1,4 +1,4 @@
-import type { PbiState, TaskState } from '../types.js';
+import type { PbiState, PortfolioState, TaskState } from '../types.js';
 
 /**
  * DevOps のプロセスの設定(ADR-0020、計画 devops-process-config)。DevOps の名前をアプリの言葉に訳すので、ドメインではなく DevOps 版の中に置く(D8)。
@@ -13,6 +13,10 @@ export interface WorkItemProcess {
   pbiTypes: readonly string[];
   /** タスクとして扱う種類(タスクのレベルの種類。Bug の分類を除く) */
   taskTypes: readonly string[];
+  /** Feature として扱う種類(Story のすぐ上のレベルの種類)。分からなければ空(計画 devops-epic-feature-read の D2) */
+  featureTypes: readonly string[];
+  /** Epic として扱う種類(Feature のすぐ上のレベルの種類)。分からなければ空 */
+  epicTypes: readonly string[];
   /** 並び順のフィールド。WIQL に入れるので、フィールド名の形だけを受け付ける */
   orderField: string;
   /** 種類ごとの状態。並びは DevOps の返す順 */
@@ -36,6 +40,17 @@ const typeNames = (level: unknown): string[] =>
     const name = asObject(t)?.name;
     return typeof name === 'string' && name !== '' ? [name] : [];
   });
+
+/**
+ * Story より上のレベル(portfolioBacklogs)を rank の小さい順(下のレベルから)に並べ、1 つ目を Feature、2 つ目を Epic のレベルとする。
+ * rank の無いレベルがあれば、どちらも分からない(空)とする。名前(Feature、Epic)では探さない(ADR-0020)
+ */
+function portfolioLevels(config: Json): { featureTypes: string[]; epicTypes: string[] } {
+  const levels = asArray(config.portfolioBacklogs).map((level) => ({ rank: asObject(level)?.rank, types: typeNames(level) }));
+  if (levels.some((l) => typeof l.rank !== 'number')) return { featureTypes: [], epicTypes: [] };
+  const [feature, epic] = [...levels].sort((a, b) => (a.rank as number) - (b.rank as number));
+  return { featureTypes: feature?.types ?? [], epicTypes: epic?.types ?? [] };
+}
 
 /**
  * チームのバックログ設定(work/backlogconfiguration)と、作業項目の種類の一覧(wit/workitemtypes)から、プロセスの設定を作る。
@@ -66,7 +81,7 @@ export function readProcess(backlogConfiguration: unknown, workItemTypes: unknow
     );
   }
   if ([...pbiTypes, ...taskTypes].some((t) => (states.get(t)?.length ?? 0) === 0)) return null;
-  return { pbiTypes, taskTypes, orderField, states };
+  return { pbiTypes, taskTypes, ...portfolioLevels(config), orderField, states };
 }
 
 const categoryOf = (process: WorkItemProcess, type: string, name: string) =>
@@ -93,6 +108,21 @@ export function pbiStateOf(process: WorkItemProcess, type: string, name: string)
     case 'InProgress':
     case 'Resolved':
       return 'committed';
+    case 'Completed':
+      return 'done';
+    case 'Removed':
+      return 'removed';
+    default:
+      return 'new';
+  }
+}
+
+/** 状態の名前を、その種類の分類で Epic と Feature の状態として読む。一覧に無ければ新規(計画 epic-feature-read の D4) */
+export function portfolioStateOf(process: WorkItemProcess, type: string, name: string): PortfolioState | 'removed' {
+  switch (categoryOf(process, type, name)) {
+    case 'InProgress':
+    case 'Resolved':
+      return 'inProgress';
     case 'Completed':
       return 'done';
     case 'Removed':

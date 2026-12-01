@@ -31,9 +31,9 @@ const 開く = async ({
   });
   window.history.pushState({}, '', '/backlog');
   render(<App />);
-  await screen.findByRole('list', { name: 'PBI の一覧' });
+  await screen.findByRole('list', { name: 'ストーリーの一覧' });
 };
-const 一覧 = () => screen.getByRole('list', { name: 'PBI の一覧' });
+const 一覧 = () => screen.getByRole('list', { name: 'ストーリーの一覧' });
 const 行 = (name: string) => within(一覧()).getByRole('listitem', { name });
 const つかむ = (name: string) => within(行(name)).getByTestId('pbi-drag');
 /** 一覧に出ている順(番号と「順」の数) */
@@ -163,7 +163,7 @@ describe('並べ替えられなかったとき', () => {
     });
     並べ替える('#127 ログアウトできる', '#126 担当者で案件を絞り込む', '上半分');
     expect(await screen.findByTestId('order-notice')).toHaveTextContent(
-      '並べ替えられませんでした。DevOps で完了・取り下げにされたか、消された PBI があります',
+      '並べ替えられませんでした。DevOps で完了・取り下げにされたか、消されたストーリーがあります',
     );
     await waitFor(() => expect(出ている順()).toEqual(['1 #122', '2 #124', '3 #127']));
     並べ替える('#127 ログアウトできる', '#122 案件一覧を表示できる', '上半分');
@@ -175,7 +175,7 @@ describe('並べ替えられなかったとき', () => {
     await 開く({ move: { status: 501, body: { error: 'notImplemented' } } });
     並べ替える('#127 ログアウトできる', '#122 案件一覧を表示できる', '上半分');
     expect(await screen.findByTestId('order-notice')).toHaveTextContent(
-      'この接続では、まだPBI の順番を変えられません(DevOps 版は準備中です)',
+      'この接続では、まだストーリーの順番を変えられません(DevOps 版は準備中です)',
     );
     await waitFor(() => expect(出ている順()).toEqual(['1 #122', '2 #126', '3 #124', '4 #127']));
   });

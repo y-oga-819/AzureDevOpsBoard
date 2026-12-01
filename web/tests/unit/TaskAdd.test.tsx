@@ -25,7 +25,7 @@ const 待たせる = () => {
 };
 const レーン = (name: string) => screen.getByRole('region', { name });
 const PBIの段 = () => レーン('#121 SAMLでログインできる');
-const チームの段 = () => レーン('チームタスク(PBIなし)');
+const チームの段 = () => レーン('チームタスク(ストーリーなし)');
 /** その段の「＋」を押して、入力欄を返す */
 const 追加を開く = (lane: HTMLElement, name = '＋ タスクを追加') => {
   fireEvent.click(within(lane).getByRole('button', { name }));
@@ -171,7 +171,7 @@ describe('スプリント画面のリストでタスクを追加する', () => {
     const before = 読み込んだ回数();
     入れて送る(追加を開く(PBIの段()), 'ログインの監査ログを出す');
     expect(await within(PBIの段()).findByRole('alert')).toHaveTextContent(
-      'この PBI が見つかりません。DevOps で消されたか取り下げられた可能性があります',
+      'このストーリーが見つかりません。DevOps で消されたか取り下げられた可能性があります',
     );
     await waitFor(() => expect(読み込んだ回数()).toBe(before + 1));
   });

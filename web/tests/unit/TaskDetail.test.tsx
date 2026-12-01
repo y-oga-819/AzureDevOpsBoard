@@ -42,7 +42,7 @@ describe('タスク詳細を開く', () => {
       状態: (within(drawer).getByRole('combobox', { name: '状態' }) as HTMLSelectElement).value,
       スプリント: 項目(drawer, 'スプリント'),
       担当: 項目(drawer, '担当'),
-      親PBI: 項目(drawer, '親PBI'),
+      親PBI: 項目(drawer, '親ストーリー'),
       メモ: メモ欄(drawer).value,
     }).toEqual({
       番号: true,
@@ -83,10 +83,10 @@ describe('タスク詳細を開く', () => {
     await 準備();
     const チームタスク = await 詳細を開く('#142 依存ライブラリの脆弱性対応');
     expect((await 読み終わる(チームタスク)).value).toBe('依存ライブラリの脆弱性対応');
-    const なし = 項目(チームタスク, '親PBI');
+    const なし = 項目(チームタスク, '親ストーリー');
     fireEvent.click(screen.getByRole('button', { name: '#134 ログイン失敗時のエラー画面' }));
     await waitFor(() => expect(タイトル欄(チームタスク).value).toBe('ログイン失敗時のエラー画面'));
-    expect({ なし, 番号だけ: 項目(チームタスク, '親PBI') }).toEqual({ なし: 'なし(チームタスク)', 番号だけ: '#121' });
+    expect({ なし, 番号だけ: 項目(チームタスク, '親ストーリー') }).toEqual({ なし: 'なし(チームタスク)', 番号だけ: '#121' });
   });
 
   it('TASK-DETAIL-SCREEN-15 スプリントに入っていなければ、スプリントに「未設定」と出す', async () => {

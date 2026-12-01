@@ -63,8 +63,8 @@ export class PbiEdits extends TextEdits<PbiField> {
     const reloadBacklog = () => void queryClient.invalidateQueries({ queryKey: BACKLOG_QUERY });
     super({
       labels: { title: 'タイトル', description: '説明', acceptanceCriteria: '完了条件' },
-      conflictReminder: '先に DevOps で変わっていた内容があります。PBI を開いて、残す内容を選んでください',
-      failureMessage: (err) => saveFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }, 'PBI'),
+      conflictReminder: '先に DevOps で変わっていた内容があります。ストーリーを開いて、残す内容を選んでください',
+      failureMessage: (err) => saveFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }, 'ストーリー'),
       send,
       cancelReads: () => queryClient.cancelQueries({ queryKey: BACKLOG_QUERY }),
       setServer: (id, field, value) =>

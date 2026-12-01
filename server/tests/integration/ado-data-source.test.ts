@@ -768,3 +768,79 @@ describe('DevOps 版は作業項目の種類・状態・並び順をチームの
     expect({ result, 送った: devops.workItemPatches().length }).toEqual({ result: 'unavailable', 送った: 0 });
   });
 });
+
+describe('DevOps 版の Epic と Feature の範囲', () => {
+  const OTHER = 'スクラムアプリ\\チームB';
+  const feature = (id: number, epicId: number | null, predecessorIds: number[] = []) => ({
+    id,
+    title: `Feature ${id}`,
+    state: 'new' as const,
+    epicId,
+    predecessorIds,
+  });
+  const epic = (id: number) => ({ id, title: `Epic ${id}`, state: 'inProgress' as const });
+
+  it('DEVOPS-DATA-SOURCE-70 Feature はチームの PBI の親とチームのエリアのものと、その依存の先 1 段だけを返し、Epic はそれらの親とチームのエリアのものを返し、依存の先としてだけ読んだものはチームの範囲の外とする', async () => {
+    // why: 線表に出す Feature を、チームの Story がぶら下がるものとチームが持つものに限り、別のアプリの依存は題名だけ出せるようにし、Epic の候補に別のチームの Epic を混ぜないため(ADR-0020、計画 epic-feature-read の D5)
+    const ds = await setup({
+      data: data({
+        pbis: [
+          { ...pbi(121), featureId: 411 },
+          { ...pbi(122), featureId: 412 },
+          { ...pbi(123), state: 'done', featureId: 413 },
+        ],
+        tasks: [],
+        features: [
+          feature(411, 501, [415]),
+          feature(412, 504),
+          feature(413, null),
+          feature(414, 501, [413]),
+          feature(415, 503, [416]),
+          feature(416, 504),
+        ],
+        epics: [epic(501), epic(502), epic(503), epic(504)],
+      }),
+      // チームのエリアにあるのは、PBI 121・123、Feature 414、Epic 502 だけ
+      areaPaths: { 122: OTHER, 411: OTHER, 412: OTHER, 413: OTHER, 415: OTHER, 416: OTHER, 501: OTHER, 503: OTHER, 504: OTHER },
+    });
+    const { epics, features } = await ds.query.listEpicsAndFeatures();
+    expect({
+      features: features.map((f) => ({ id: f.id, epicId: f.epicId, predecessorIds: f.predecessorIds, inTeamScope: f.inTeamScope })),
+      epics: epics.map((e) => ({ id: e.id, inTeamScope: e.inTeamScope })),
+    }).toEqual({
+      features: [
+        { id: 411, epicId: 501, predecessorIds: [415], inTeamScope: true },
+        { id: 413, epicId: null, predecessorIds: [], inTeamScope: true },
+        { id: 414, epicId: 501, predecessorIds: [413], inTeamScope: true },
+        { id: 415, epicId: 503, predecessorIds: [416], inTeamScope: false },
+      ],
+      epics: [
+        { id: 501, inTeamScope: true },
+        { id: 502, inTeamScope: true },
+        { id: 503, inTeamScope: false },
+      ],
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-71 PBI の親や Feature の親が、Feature や Epic のレベルの種類でなければ、親の番号を返さない', async () => {
+    // why: DevOps では Story を Epic の直下や別の Story の下にも付けられるので、Epic や Story を Feature として線表に出さないため(計画 epic-feature-read の D4)
+    const ds = await setup({
+      data: data({
+        pbis: [pbi(121), pbi(122), { ...pbi(123), featureId: 412 }],
+        tasks: [],
+        features: [feature(411, null), feature(412, 501)],
+        epics: [epic(501)],
+      }),
+      // PBI 121 は Epic の直下、PBI 122 は PBI 121 の下、Feature 411 は Feature 412 の下
+      parentIds: { 121: 501, 122: 121, 411: 412 },
+    });
+    const { features } = await ds.query.listEpicsAndFeatures();
+    expect({
+      PBI: Object.fromEntries((await ds.query.listBacklog()).pbis.map((p) => [p.id, p.featureId])),
+      Feature: Object.fromEntries(features.map((f) => [f.id, f.epicId])),
+    }).toEqual({
+      PBI: { 121: null, 122: null, 123: 412 },
+      Feature: { 411: null, 412: 501 },
+    });
+  });
+});

@@ -5,13 +5,14 @@ import { Pbi } from '../../domain/work-item/pbi.js';
 import { Task } from '../../domain/work-item/task.js';
 import type { SettingsStore } from '../connection.js';
 import { DataSourceError, type DataSource, type SaveResult } from '../data-source.js';
-import type { PbiDto, Person, SprintDto, TaskDto, TeamCalendarDto, Weekday, WikiPageDto } from '../types.js';
+import type { EpicDto, FeatureDto, PbiDto, Person, SprintDto, TaskDto, TeamCalendarDto, Weekday, WikiPageDto } from '../types.js';
 import { API_VERSION, PAGE_SIZE, createAdoClient, describeCall } from './ado-client.js';
 import {
   closedStateNames,
   isClosed,
   isRemoved,
   pbiStateOf,
+  portfolioStateOf,
   readProcess,
   sameCategory,
   stateToWrite,
@@ -44,6 +45,8 @@ const parentFields = (process: WorkItemProcess) => [
   'System.Description',
   'System.ChangedDate',
   'Microsoft.VSTS.Common.AcceptanceCriteria',
+  // リンクを読まないので、親の番号はフィールドから読む(計画 devops-epic-feature-read の D3)
+  'System.Parent',
   process.orderField,
 ];
 
@@ -58,7 +61,8 @@ type WriteResult = { kind: 'saved'; item: WorkItem } | { kind: 'conflict'; item:
 /**
  * DevOps 版(ADR-0008)。スプリント画面に要る読み取り(計画 sprint-board の「DevOps 版の読み取り」)、バックログ画面の読み取り(計画 devops-backlog-read)、
  * タスク詳細とタスク・PBI 1 件の読み取り(計画 devops-task-read)、変わった作業項目の読み取り(計画 devops-changed-since)、
- * タスクと PBI の保存(計画 devops-work-item-save)、Wiki のページの保存(計画 devops-wiki-save)を作った。
+ * タスクと PBI の保存(計画 devops-work-item-save)、Wiki のページの保存(計画 devops-wiki-save)、
+ * PBI の親の Feature と、Epic と Feature の一覧の読み取り(計画 devops-epic-feature-read)を作った。
  * 作ったメソッドは、契約テスト(tests/contract/)の readers に流す。残りは各ストーリーで足す。
  * - 接続設定は要求のたびに読む。無いか読めなければ notConfigured、プロジェクトかチームが 404 なら targetNotFound を throw する(計画の D9)
  * - URL のパスに入れる値は GUID の形のときだけにし、WIQL の文字列の「'」は重ねる(docs/design/security.md)
@@ -370,12 +374,130 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
     return result;
   };
 
-  const toSaveResult = <T>(result: WriteResult, make: (item: WorkItem) => T): SaveResult<T> =>
+  const toSaveResult = async <T>(result: WriteResult, make: (item: WorkItem) => T | Promise<T>): Promise<SaveResult<T>> =>
     result.kind === 'notFound'
       ? result
       : result.kind === 'saved'
-        ? { kind: 'saved', value: make(result.item) }
-        : { kind: 'conflict', latest: make(result.item) };
+        ? { kind: 'saved', value: await make(result.item) }
+        : { kind: 'conflict', latest: await make(result.item) };
+
+  /** 作業項目の種類を、番号ごとにまとめて読む。読めない番号は入らない */
+  const typesOf = async (s: ConnectionSettings, ids: readonly number[]) =>
+    new Map((await batch(s, ids, { fields: ['System.WorkItemType'] })).map((item) => [item.id, typeOf(item)]));
+
+  /**
+   * PBI の DTO にする。親の種類をまとめて 1 回で読み、Feature のレベルの種類のときだけ親の番号を featureId にする(計画 devops-epic-feature-read の D3)。
+   * 種類を既に読んだ作業項目は known に渡す
+   */
+  const pbisOf = async (
+    s: ConnectionSettings,
+    process: WorkItemProcess,
+    items: readonly WorkItem[],
+    known: ReadonlyMap<number, string> = new Map(),
+  ): Promise<PbiDto[]> => {
+    const parentIds = [...new Set(items.flatMap((item) => parentIdOf(item) ?? []))];
+    const unknown = parentIds.filter((id) => !known.has(id));
+    const types = new Map([...known, ...(process.featureTypes.length === 0 || unknown.length === 0 ? [] : await typesOf(s, unknown))]);
+    return items.map((item) => {
+      const parentId = parentIdOf(item);
+      const isFeature = parentId !== null && process.featureTypes.includes(types.get(parentId) ?? '');
+      return pbiOf(process, item, isFeature ? parentId : null);
+    });
+  };
+  const pbiDtoOf = async (s: ConnectionSettings, process: WorkItemProcess, item: WorkItem) =>
+    (await pbisOf(s, process, [item]))[0] as PbiDto;
+
+  /**
+   * Epic と Feature の一覧(ポートの約束と、計画 devops-epic-feature-read の D4)。
+   * Feature はチームの PBI(完了も含む)の親とチームのエリアのもの、その依存の先 1 段。Epic はそれらの親とチームのエリアのもの
+   */
+  const epicsAndFeatures = async (): Promise<{ epics: EpicDto[]; features: FeatureDto[] }> => {
+    const s = await target();
+    const [areaConditions, process] = await Promise.all([teamAreaConditions(s), processOf(s)]);
+    if (areaConditions.length === 0 || process.featureTypes.length === 0) return { epics: [], features: [] };
+    const area = `(${areaConditions.join(' OR ')})`;
+    const portfolioTypes = [...process.featureTypes, ...process.epicTypes];
+    const [pbiIds, portfolioIds] = await Promise.all([
+      wiqlIds(s, process, [typeCondition(process.pbiTypes), ...stateExclusions(process, process.pbiTypes, ['Removed']), area]),
+      wiqlIds(s, process, [typeCondition(portfolioTypes), ...stateExclusions(process, portfolioTypes, ['Removed']), area]),
+    ]);
+    // PBI は親の番号だけが要るので、本文を運ばないようフィールドを指定して読む
+    const [teamPbis, areaItems] = await Promise.all([
+      batch(s, pbiIds, { fields: ['System.WorkItemType', 'System.State', 'System.Parent'] }),
+      batch(s, portfolioIds, { $expand: 'Relations' }),
+    ]);
+    const known = new Map(areaItems.map((item) => [item.id, item]));
+    /** まだ読んでいない作業項目を読んで known に足す */
+    const readMore = async (ids: readonly number[], request: Parameters<typeof batch>[2]) => {
+      const missing = [...new Set(ids)].filter((id) => !known.has(id));
+      for (const item of await batch(s, missing, request)) known.set(item.id, item);
+    };
+    const isLive = (types: readonly string[]) => (item: WorkItem | undefined) =>
+      item !== undefined && types.includes(typeOf(item)) && !isRemoved(process, typeOf(item), stateNameOf(item));
+    const liveFeature = isLive(process.featureTypes);
+    const liveEpic = isLive(process.epicTypes);
+
+    const pbiParents = teamPbis.filter((p) => !isRemoved(process, typeOf(p), stateNameOf(p))).flatMap((p) => parentIdOf(p) ?? []);
+    await readMore(pbiParents, { $expand: 'Relations' });
+    const scoped = [...new Set([...areaItems.map((item) => item.id), ...pbiParents])].flatMap((id) => {
+      const item = known.get(id);
+      return item !== undefined && liveFeature(item) ? [item] : [];
+    });
+    const scopedIds = new Set(scoped.map((f) => f.id));
+    // 依存の先は 1 段だけたどる
+    const predecessorIds = scoped.flatMap((f) => linkedIds(f, PREDECESSOR_LINK));
+    await readMore(predecessorIds, { $expand: 'Relations' });
+    const outer = [...new Set(predecessorIds)].flatMap((id) => {
+      const item = known.get(id);
+      return !scopedIds.has(id) && item !== undefined && liveFeature(item) ? [item] : [];
+    });
+
+    // Feature の親は、取り下げた Epic でも種類を見て番号を返すので、取り下げも含めて読む
+    const features = [...scoped, ...outer];
+    await readMore(
+      features.flatMap((f) => parentIdOf(f) ?? []),
+      { fields: ['System.WorkItemType', 'System.Title', 'System.State', process.orderField] },
+    );
+    const epicIdOf = (feature: WorkItem) => {
+      const parentId = parentIdOf(feature);
+      const parent = parentId === null ? undefined : known.get(parentId);
+      return parent !== undefined && process.epicTypes.includes(typeOf(parent)) ? (parentId as number) : null;
+    };
+    const scopedEpicIds = new Set([...areaItems.filter(liveEpic).map((e) => e.id), ...scoped.flatMap((f) => epicIdOf(f) ?? [])]);
+    const epics = [...new Set([...scopedEpicIds, ...outer.flatMap((f) => epicIdOf(f) ?? [])])].flatMap((id) => {
+      const item = known.get(id);
+      return item !== undefined && liveEpic(item) ? [item] : [];
+    });
+    const stateOf = (item: WorkItem) => portfolioStateOf(process, typeOf(item), stateNameOf(item)) as EpicDto['state'];
+    return {
+      epics: byOrder(process, epics).map((e) => ({
+        id: e.id,
+        title: text(e.fields['System.Title']),
+        state: stateOf(e),
+        inTeamScope: scopedEpicIds.has(e.id),
+      })),
+      features: byOrder(process, features).map((f) => ({
+        id: f.id,
+        title: text(f.fields['System.Title']),
+        state: stateOf(f),
+        epicId: epicIdOf(f),
+        predecessorIds: linkedIds(f, PREDECESSOR_LINK),
+        inTeamScope: scopedIds.has(f.id),
+      })),
+    };
+  };
+
+  /** Feature の下の PBI を、完了も含めて並び順で。子のリンクから読み、エリアでは絞らない(計画 devops-epic-feature-read の D5) */
+  const pbisOfFeatures = async (featureIds: readonly number[]): Promise<PbiDto[]> => {
+    const wanted = [...new Set(featureIds.filter((id) => Number.isSafeInteger(id) && id > 0))];
+    if (wanted.length === 0) return [];
+    const s = await target();
+    const process = await processOf(s);
+    const features = (await batch(s, wanted, { $expand: 'Relations' })).filter((f) => process.featureTypes.includes(typeOf(f)));
+    const children = await batch(s, [...new Set(features.flatMap((f) => linkedIds(f, CHILD_LINK)))], { $expand: 'Relations' });
+    const pbis = children.filter((item) => process.pbiTypes.includes(typeOf(item)) && !isRemoved(process, typeOf(item), stateNameOf(item)));
+    return pbisOf(s, process, byOrder(process, pbis), new Map(features.map((f) => [f.id, typeOf(f)])));
+  };
 
   return {
     query: {
@@ -452,16 +574,14 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
           index,
           priority: item.fields[process.orderField],
         }));
-        return {
-          tasks,
-          parents: parents
-            .sort((a, b) => {
-              const pa = typeof a.priority === 'number' ? a.priority : Number.POSITIVE_INFINITY;
-              const pb = typeof b.priority === 'number' ? b.priority : Number.POSITIVE_INFINITY;
-              return pa === pb ? a.index - b.index : pa - pb;
-            })
-            .map(({ item }) => pbiOf(process, item)),
-        };
+        const sorted = parents
+          .sort((a, b) => {
+            const pa = typeof a.priority === 'number' ? a.priority : Number.POSITIVE_INFINITY;
+            const pb = typeof b.priority === 'number' ? b.priority : Number.POSITIVE_INFINITY;
+            return pa === pb ? a.index - b.index : pa - pb;
+          })
+          .map(({ item }) => item);
+        return { tasks, parents: await pbisOf(s, process, sorted) };
       },
 
       listBacklog: async () => {
@@ -484,7 +604,7 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         const byId = new Map(read.map((item) => [item.id, item]));
         const pick = (ids: readonly number[]) => ids.flatMap((id) => byId.get(id) ?? []);
         return {
-          pbis: pbis.map((item) => pbiOf(process, item)),
+          pbis: await pbisOf(s, process, pbis),
           tasks: byOrder(process, pick(childIds)).map((item) => taskOf(process, item)),
           // 親へのリンクの無い、完了していないものがチームタスク。並びは WIQL の順(優先順)
           teamTasks: pick(openTaskIds)
@@ -514,7 +634,11 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         // 取り下げたタスクは読み取りに返さない(ポートの約束。計画 task-parking)
         if (task.state === 'removed') return null;
         const parent = task.parentId === null ? null : await readPbi(s, process, task.parentId);
-        return { task, parent: parent === null ? null : pbiOf(process, parent), changedBy: personOf(item.fields['System.ChangedBy']) };
+        return {
+          task,
+          parent: parent === null ? null : await pbiDtoOf(s, process, parent),
+          changedBy: personOf(item.fields['System.ChangedBy']),
+        };
       },
       listChangedSince: async (since) => {
         // 時刻は受け取った Date から作り直し、利用者の文字列を WIQL に入れない(docs/design/security.md)
@@ -543,12 +667,11 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         const typed = (types: readonly string[]) => changed.filter((item) => types.includes(text(item.fields['System.WorkItemType'])));
         return {
           tasks: typed(process.taskTypes).map((item) => taskOf(process, item)),
-          pbis: typed(process.pbiTypes).map((item) => pbiOf(process, item)),
+          pbis: await pbisOf(s, process, typed(process.pbiTypes)),
         };
       },
-      // #99 で作る
-      listEpicsAndFeatures: notYet,
-      listPbisOfFeatures: notYet,
+      listEpicsAndFeatures: epicsAndFeatures,
+      listPbisOfFeatures: pbisOfFeatures,
       getWikiPage: wikiPage,
     },
     tasks: {
@@ -601,7 +724,7 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         const s = await target();
         const process = await processOf(s);
         const item = await readPbi(s, process, id);
-        return item === null ? null : Pbi.fromDto(pbiOf(process, item));
+        return item === null ? null : Pbi.fromDto(await pbiDtoOf(s, process, item));
       },
       save: async (pbi) => {
         const changed = pbi.changedFields();
@@ -622,7 +745,9 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         if (changed.acceptanceCriteria !== undefined) {
           ops.push({ op: 'add', path: `/fields/${ACCEPTANCE_CRITERIA}`, value: changed.acceptanceCriteria });
         }
-        return toSaveResult(await writeWorkItem(s, process.pbiTypes, pbi.id, pbi.rev, ops), (item) => Pbi.fromDto(pbiOf(process, item)));
+        return toSaveResult(await writeWorkItem(s, process.pbiTypes, pbi.id, pbi.rev, ops), async (item) =>
+          Pbi.fromDto(await pbiDtoOf(s, process, item)),
+        );
       },
       create: notYet,
       move: notYet,
@@ -691,6 +816,16 @@ function linkedIds(item: WorkItem, rel: string): number[] {
 
 const PARENT_LINK = 'System.LinkTypes.Hierarchy-Reverse';
 const CHILD_LINK = 'System.LinkTypes.Hierarchy-Forward';
+/** 依存の先(Predecessor)へのリンク */
+const PREDECESSOR_LINK = 'System.LinkTypes.Dependency-Reverse';
+
+/** 親の番号。リンクを読んだときはリンクから、フィールドだけを読んだときは System.Parent から(計画 devops-epic-feature-read の D3) */
+function parentIdOf(item: WorkItem): number | null {
+  const linked = linkedIds(item, PARENT_LINK)[0];
+  if (linked !== undefined) return linked;
+  const field = item.fields['System.Parent'];
+  return typeof field === 'number' && Number.isSafeInteger(field) && field > 0 ? field : null;
+}
 
 const typeOf = (item: WorkItem) => text(item.fields['System.WorkItemType']);
 const stateNameOf = (item: WorkItem) => text(item.fields['System.State']);
@@ -725,7 +860,7 @@ function taskOf(process: WorkItemProcess, item: WorkItem): TaskDto {
     iterationPath: text(f['System.IterationPath']),
     description: text(f[DESCRIPTION]),
     parentId: linkedIds(item, PARENT_LINK)[0] ?? null,
-    predecessorIds: linkedIds(item, 'System.LinkTypes.Dependency-Reverse'),
+    predecessorIds: linkedIds(item, PREDECESSOR_LINK),
     tags: text(f['System.Tags'])
       .split(';')
       .map((t) => t.trim())
@@ -733,7 +868,8 @@ function taskOf(process: WorkItemProcess, item: WorkItem): TaskDto {
   };
 }
 
-function pbiOf(process: WorkItemProcess, item: WorkItem): PbiDto {
+/** PBI の DTO。親の Feature の番号は、親の種類を読んで決めたものを渡す(pbisOf) */
+function pbiOf(process: WorkItemProcess, item: WorkItem, featureId: number | null): PbiDto {
   const f = item.fields;
   return {
     id: item.id,
@@ -744,7 +880,6 @@ function pbiOf(process: WorkItemProcess, item: WorkItem): PbiDto {
     iterationPath: text(f['System.IterationPath']),
     description: text(f[DESCRIPTION]),
     acceptanceCriteria: text(f[ACCEPTANCE_CRITERIA]),
-    // 親の Feature は #99 で読む
-    featureId: null,
+    featureId,
   };
 }

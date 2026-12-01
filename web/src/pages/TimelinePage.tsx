@@ -90,7 +90,7 @@ export function TimelinePage() {
             className="link-button"
             onClick={() => setOpen(allOpen ? new Set() : new Set(withStories.map((f) => f.id)))}
           >
-            {allOpen ? 'Story をすべて閉じる' : 'Story をすべて開く'}
+            {allOpen ? 'ストーリーをすべて閉じる' : 'ストーリーをすべて開く'}
           </button>
         )}
       </div>
@@ -299,14 +299,14 @@ function FeatureCard({ feature: f, open, dim, pressed, onToggle, onSelect }: Car
       </div>
       <div className="timeline-counts" data-testid="story-counts">{`完了 ${done} / ${total} ・ 進行中 ${inProgress}`}</div>
       {total === 0 ? (
-        <div className="timeline-no-story">Story はまだありません</div>
+        <div className="timeline-no-story">ストーリーはまだありません</div>
       ) : (
         <button type="button" className="link-button timeline-toggle" aria-expanded={open} onClick={onToggle}>
-          {`${open ? '▼' : '▶'} Story ${total} 件`}
+          {`${open ? '▼' : '▶'} ストーリー ${total} 件`}
         </button>
       )}
       {open && total > 0 && (
-        <ul aria-label={`#${f.id} の Story`} className="timeline-stories">
+        <ul aria-label={`#${f.id} のストーリー`} className="timeline-stories">
           {f.stories.map((s) => (
             <StoryRow key={s.id} story={s} />
           ))}

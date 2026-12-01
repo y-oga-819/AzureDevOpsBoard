@@ -16,7 +16,7 @@ const 列のFeature = (name: string) =>
   within(列(name))
     .queryAllByRole('group')
     .map((g) => g.getAttribute('aria-label'));
-const Storyの開閉 = (name: string) => within(カード(name)).getByRole('button', { name: /^[▶▼] Story/ });
+const Storyの開閉 = (name: string) => within(カード(name)).getByRole('button', { name: /^[▶▼] ストーリー/ });
 const 説明 = () => screen.getByTestId('timeline-info').textContent;
 /** 線表の API を呼んだときの epic の指定 */
 const 指定したアプリ = () =>
@@ -73,7 +73,7 @@ describe('線表の画面', () => {
     fireEvent.click(Storyの開閉('#111 案件一覧'));
     const 開いたとき = {
       文字: Storyの開閉('#111 案件一覧').textContent,
-      Story: within(within(カード('#111 案件一覧')).getByRole('list', { name: '#111 の Story' }))
+      Story: within(within(カード('#111 案件一覧')).getByRole('list', { name: '#111 のストーリー' }))
         .getAllByRole('listitem')
         .map((li) => li.textContent),
       ほかのFeature: within(カード('#110 ログイン')).queryByRole('list'),
@@ -81,9 +81,9 @@ describe('線表の画面', () => {
     fireEvent.click(Storyの開閉('#111 案件一覧'));
 
     expect({ 閉じているとき, 開いたとき, 閉じたあと: within(カード('#111 案件一覧')).queryByRole('list') }).toEqual({
-      閉じているとき: { 文字: '▶ Story 3 件', 一覧: null },
+      閉じているとき: { 文字: '▶ ストーリー 3 件', 一覧: null },
       開いたとき: {
-        文字: '▼ Story 3 件',
+        文字: '▼ ストーリー 3 件',
         Story: ['#122 案件一覧を表示できる進行中12', '#126 担当者で案件を絞り込む新規—', '#125 案件一覧をCSVで書き出す未着手—'],
         ほかのFeature: null,
       },
@@ -96,12 +96,12 @@ describe('線表の画面', () => {
     開く();
     await screen.findByRole('group', { name: '#110 ログイン' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Story をすべて開く' }));
-    const 開いたとき = screen.getAllByRole('list', { name: /の Story$/ }).map((l) => l.getAttribute('aria-label'));
-    fireEvent.click(screen.getByRole('button', { name: 'Story をすべて閉じる' }));
+    fireEvent.click(screen.getByRole('button', { name: 'ストーリーをすべて開く' }));
+    const 開いたとき = screen.getAllByRole('list', { name: /のストーリー$/ }).map((l) => l.getAttribute('aria-label'));
+    fireEvent.click(screen.getByRole('button', { name: 'ストーリーをすべて閉じる' }));
 
-    expect({ 開いたとき, 閉じたあと: screen.queryAllByRole('list', { name: /の Story$/ }).length }).toEqual({
-      開いたとき: ['#110 の Story', '#111 の Story', '#113 の Story', '#112 の Story'],
+    expect({ 開いたとき, 閉じたあと: screen.queryAllByRole('list', { name: /のストーリー$/ }).length }).toEqual({
+      開いたとき: ['#110 のストーリー', '#111 のストーリー', '#113 のストーリー', '#112 のストーリー'],
       閉じたあと: 0,
     });
   });

@@ -17,7 +17,7 @@ const 開く = async (create: Route = 作れた) => {
   });
   window.history.pushState({}, '', '/backlog');
   render(<App />);
-  await screen.findByRole('list', { name: 'PBI の一覧' });
+  await screen.findByRole('list', { name: 'ストーリーの一覧' });
 };
 const 行 = (name: string) => screen.getByRole('listitem', { name });
 const 開く_PBI = (name: string) => fireEvent.click(within(行(name)).getByRole('button', { name: 'タスクを表示' }));
@@ -116,7 +116,7 @@ describe('バックログの一覧でタスクを追加する', () => {
     });
     window.history.pushState({}, '', '/backlog');
     render(<App />);
-    await screen.findByRole('list', { name: 'PBI の一覧' });
+    await screen.findByRole('list', { name: 'ストーリーの一覧' });
     開く_PBI('#122 案件一覧を表示できる');
     開く_PBI('#124 案件の詳細画面');
     // 行が残るとき(読み直した一覧にまだある)
@@ -129,7 +129,7 @@ describe('バックログの一覧でタスクを追加する', () => {
     入れて送る(入力欄を取る(124), '詳細のエラー表示');
     await waitFor(() => expect(screen.queryByRole('listitem', { name: '#124 案件の詳細画面' })).toBeNull());
     expect({ 残る, 一覧の上: screen.getByTestId('backlog-notice').textContent }).toEqual({
-      残る: { 理由: 'この PBI が見つかりません。DevOps で消されたか取り下げられた可能性があります', 値: '一覧の空の状態を出す' },
+      残る: { 理由: 'このストーリーが見つかりません。DevOps で消されたか取り下げられた可能性があります', 値: '一覧の空の状態を出す' },
       一覧の上: '#124 が見つかりません。DevOps で消されたか取り下げられた可能性があります',
     });
   });

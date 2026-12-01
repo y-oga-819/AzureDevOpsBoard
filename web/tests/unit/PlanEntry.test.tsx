@@ -36,7 +36,7 @@ const 読んだ = (path: string) => vi.mocked(fetch).mock.calls.some(([input]) =
 const 計画のペイン = () => screen.findByRole('tabpanel', { name: 'スプリント計画' });
 const 選んでいるスプリント = async () =>
   within(await 計画のペイン()).getByRole<HTMLSelectElement>('combobox', { name: '計画するスプリント' }).value;
-const 一覧 = () => screen.findByRole('list', { name: 'PBI の一覧' });
+const 一覧 = () => screen.findByRole('list', { name: 'ストーリーの一覧' });
 /** 計画のペインで計画するスプリントを選び、PBI の詳細を開く */
 const 詳細を開く = async (name: string, sprint: string | null = S13_ID) => {
   await 一覧();
@@ -86,7 +86,7 @@ describe('スプリント画面から計画のペインへ', () => {
     開く('/', { 'GET /api/sprint-board': 空(null) });
     await screen.findByRole('region', { name: '今日を含むスプリントはありません' });
     const 無いとき = {
-      文: screen.queryByText(/バックログからPBIを選んで/),
+      文: screen.queryByText(/バックログからストーリーを選んで/),
       リンク: screen.queryByRole('link', { name: /の計画を始める$/ }),
     };
     cleanup();
@@ -99,7 +99,7 @@ describe('スプリント画面から計画のペインへ', () => {
       見出しの右: screen.queryByRole('link', { name: '次のスプリントを計画' }),
     }).toEqual({
       無いとき: { 文: null, リンク: null },
-      本文: '次のスプリントは スプリント 13(12/9(水)〜12/22(火))です。バックログからPBIを選んで、スプリントの計画を始めましょう。',
+      本文: '次のスプリントは スプリント 13(12/9(水)〜12/22(火))です。バックログからストーリーを選んで、スプリントの計画を始めましょう。',
       見出しの右: null,
     });
     fireEvent.click(within(region).getByRole('link', { name: 'スプリント 13 の計画を始める' }));
