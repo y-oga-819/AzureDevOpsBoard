@@ -598,8 +598,7 @@ for (const { create } of readers) {
 }
 
 /**
- * メモ用のタスク(ADR-0024)。読み取りはモック版と DevOps 版に流す(計画 devops-sprint-notes-read)。
- * 説明欄を付けた作成は DevOps 版でまだ準備中なので、モック版だけに流す(#157 で readers へ移す)
+ * メモ用のタスク(ADR-0024)。読み取り(計画 devops-sprint-notes-read)も作成(計画 devops-sprint-notes-save)も、モック版と DevOps 版に流す
  */
 const メモ = (id: number, iterationPath: string, state: 'todo' | 'done' | 'removed' = 'todo') => ({
   ...task(id, null, iterationPath),
@@ -650,7 +649,7 @@ for (const { create } of readers) {
   });
 }
 
-for (const { create } of [mock]) {
+for (const { create } of readers) {
   describe('メモ用のタスクの作成', () => {
     it('PORT-CONTRACT-79 説明欄とタグを付けてタスクを作ると、その説明欄とタグで読める', async () => {
       // why: メモ用のタスクを、最初の保存の 1 回で、タグと説明欄の付いた形で作るため(計画 sprint-notes の D4)
