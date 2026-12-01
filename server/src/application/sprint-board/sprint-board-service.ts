@@ -23,7 +23,7 @@ export type SprintBoardView =
   | {
       kind: 'found';
       sprint: { id: string; name: string; startDate: string; finishDate: string; businessDays: BusinessDays };
-      /** ゴール・朝会アジェンダ・NextAction・議事録(メモ用のタスク)。メモを読めない接続(DevOps 版は準備中)なら null(計画 sprint-notes の D6) */
+      /** ゴール・朝会アジェンダ・NextAction・議事録(メモ用のタスク)。メモを読めない実装なら null(計画 sprint-notes の D6) */
       notes: SprintNotesView | null;
       progress: SprintProgress;
       people: Person[];
