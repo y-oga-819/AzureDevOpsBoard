@@ -5,9 +5,10 @@ import { WikiPage } from '../../domain/wiki/wiki-page.js';
 import { Pbi } from '../../domain/work-item/pbi.js';
 import { Task } from '../../domain/work-item/task.js';
 import type { SettingsStore } from '../connection.js';
-import { DataSourceError, type DataSource, type SaveResult } from '../data-source.js';
+import { DataSourceError, type DataSource, type MovePosition, type SaveResult } from '../data-source.js';
 import type { EpicDto, FeatureDto, PbiDto, Person, SprintDto, TaskDto, TeamCalendarDto, Weekday, WikiPageDto } from '../types.js';
 import { API_VERSION, PAGE_SIZE, createAdoClient, describeCall } from './ado-client.js';
+import { reorderNeighbors } from './backlog-reorder.js';
 import {
   closedStateNames,
   isClosed,
@@ -69,7 +70,7 @@ type WriteResult = { kind: 'saved'; item: WorkItem } | { kind: 'conflict'; item:
  * タスク詳細とタスク・PBI 1 件の読み取り(計画 devops-task-read)、変わった作業項目の読み取り(計画 devops-changed-since)、
  * タスクと PBI の保存(計画 devops-work-item-save)、Wiki のページの保存(計画 devops-wiki-save)、
  * PBI の親の Feature と、Epic と Feature の一覧の読み取り(計画 devops-epic-feature-read)、
- * タスクとストーリーの作成とタスクの親の付け替え(計画 devops-work-item-create)を作った。
+ * タスクとストーリーの作成とタスクの親の付け替え(計画 devops-work-item-create)、バックログの並べ替え(計画 devops-backlog-reorder)を作った。
  * 作ったメソッドは、契約テスト(tests/contract/)の readers に流す。残りは各ストーリーで足す。
  * - 接続設定は要求のたびに読む。無いか読めなければ notConfigured、プロジェクトかチームが 404 なら targetNotFound を throw する(計画の D9)
  * - URL のパスに入れる値は GUID の形のときだけにし、WIQL の文字列の「'」は重ねる(docs/design/security.md)
@@ -552,6 +553,53 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
     };
   };
 
+  /** バックログの一覧(listBacklog)と同じ、チームのエリアの完了・取り下げでないストーリーの WIQL の条件 */
+  const backlogPbiConditions = (process: WorkItemProcess, areaConditions: readonly string[]) => [
+    typeCondition(process.pbiTypes),
+    ...stateExclusions(process, process.pbiTypes),
+    `(${areaConditions.join(' OR ')})`,
+  ];
+
+  /**
+   * バックログの並べ替え(計画 devops-backlog-reorder)。前後の作業項目は、一覧と同じ条件と順で DevOps の今の並びを読んで決め(D1)、
+   * チームの並べ替えの API に送る。並び順の値は DevOps が付ける。一覧に無ければ送らずに notFound(D2)、既にその位置なら送らない(D3)
+   */
+  const moveInBacklog = async (id: number, position: MovePosition): Promise<{ kind: 'moved' } | { kind: 'notFound' }> => {
+    const s = await target();
+    const [areaConditions, process] = await Promise.all([teamAreaConditions(s), processOf(s)]);
+    if (areaConditions.length === 0) return { kind: 'notFound' };
+    const ids = await wiqlIds(s, process, backlogPbiConditions(process, areaConditions));
+    const read = await batch(s, ids, { fields: ['System.WorkItemType', 'System.State', process.orderField] });
+    const order = byOrder(
+      process,
+      read.filter((item) => !isClosedItem(process, item)),
+    ).map((item) => item.id);
+    const neighbors = reorderNeighbors(order, id, position);
+    if (neighbors.kind === 'notFound') return neighbors;
+    if (neighbors.kind === 'unchanged') return { kind: 'moved' };
+    // 送る番号は、どれも DevOps から読んだ一覧の番号(利用者の値をそのまま送らない)
+    const path = withVersion(teamApi(s, 'work/workitemsorder'));
+    const res = await call(s.organization, path, {
+      method: 'PATCH',
+      contentType: 'application/json',
+      body: JSON.stringify({ ids: [id], previousId: neighbors.previousId, nextId: neighbors.nextId, parentId: 0 }),
+    });
+    if (res.ok) {
+      await res.body?.cancel();
+      return { kind: 'moved' };
+    }
+    if (res.status === 404) {
+      await res.body?.cancel();
+      throw new DataSourceError('targetNotFound', '接続設定のプロジェクトかチームが見つかりません', undefined, describeCall(404, path));
+    }
+    // 本文は権限の失敗を見分けるためだけに読み、ログや例外には入れない(docs/design/security.md)
+    const body = await res.text().catch(() => '');
+    if (res.status === 400 && PERMISSION_DENIED.test(body)) {
+      throw new DataSourceError('forbidden', 'Azure DevOps の権限がありません', undefined, describeCall(res.status, path));
+    }
+    throw new DataSourceError('unavailable', 'Azure DevOps が並べ替えを受け付けませんでした', undefined, describeCall(res.status, path));
+  };
+
   /** Feature の下の PBI を、完了も含めて並び順で。子のリンクから読み、エリアでは絞らない(計画 devops-epic-feature-read の D5) */
   const pbisOfFeatures = async (featureIds: readonly number[]): Promise<PbiDto[]> => {
     const wanted = [...new Set(featureIds.filter((id) => Number.isSafeInteger(id) && id > 0))];
@@ -655,7 +703,7 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         // PBI もチームタスクの候補も、チームのエリアで絞る(計画 devops-backlog-read の D1、D4)
         const area = `(${areaConditions.join(' OR ')})`;
         const [pbiIds, openTaskIds] = await Promise.all([
-          wiqlIds(s, process, [typeCondition(process.pbiTypes), ...stateExclusions(process, process.pbiTypes), area]),
+          wiqlIds(s, process, backlogPbiConditions(process, areaConditions)),
           wiqlIds(s, process, [typeCondition(process.taskTypes), ...stateExclusions(process, process.taskTypes), area]),
         ]);
         // WIQL で除けなかった完了・取り下げは、読んだ後に種類ごとの分類で除く(計画 devops-process-config の D6)
@@ -844,7 +892,7 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         const ops = await newItemOps(s, input.title, backlogRootPath(s, settings));
         return Pbi.fromDto(await pbiDtoOf(s, process, await createWorkItem(s, process.defaultPbiType, ops)));
       },
-      move: notYet,
+      move: moveInBacklog,
     },
     wikiPages: {
       get: async (path) => {
