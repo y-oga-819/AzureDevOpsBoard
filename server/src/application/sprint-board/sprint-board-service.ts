@@ -6,6 +6,7 @@ import { sprintBacklog, type CompletedPbi, type PbiLane, type TeamLane } from '.
 import { adjacentSprints, selectSprint, sprintsAroundToday, type SprintRef } from '../../domain/sprint/sprint-navigation.js';
 import { sprintProgress, type SprintProgress } from '../../domain/sprint/sprint-progress.js';
 import { sprintSituation, type NoCurrentSprintReason } from '../../domain/sprint/sprint-situation.js';
+import { sprintNotes, type SprintNotes } from '../../domain/wiki/sprint-notes.js';
 import { sprintGoal, sprintPagePath } from '../../domain/wiki/sprint-page.js';
 
 /**
@@ -18,6 +19,8 @@ export type SprintBoardView =
       sprint: { id: string; name: string; startDate: string; finishDate: string; businessDays: BusinessDays };
       /** Wiki のスプリントページのゴール。無ければ null */
       goal: string | null;
+      /** 朝会アジェンダ・NextAction・議事録(計画 sprint-notes) */
+      notes: SprintNotes;
       progress: SprintProgress;
       people: Person[];
       lanes: PbiLane[];
@@ -80,13 +83,18 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
         }
         const { sprint, isCurrent } = selected;
         const { startDate, finishDate } = sprint;
+        const around = adjacentSprints(sprints, { kind: 'sprint', id: sprint.id });
+        // 議題の引き継ぎに使う、並びで 1 つ前のスプリント(計画 sprint-notes の D1)
+        const previous = around.previous === null ? undefined : sprints.find((s) => s.id === around.previous?.id);
+        const team = load.settings.team.name;
 
-        const [calendar, workItems, members, page] = await Promise.all([
+        const [calendar, workItems, members, page, previousPage] = await Promise.all([
           data.query.getTeamCalendar(sprint.id),
           data.query.listSprintWorkItems(sprint.path),
           data.query.listTeamMembers(),
           // ページの場所のチーム名は、保存した接続設定のもの(計画の D17)
-          data.query.getWikiPage(sprintPagePath(load.settings.team.name, sprint.path)),
+          data.query.getWikiPage(sprintPagePath(team, sprint.path)),
+          previous === undefined ? null : data.query.getWikiPage(sprintPagePath(team, previous.path)),
         ]);
         const days = businessDays({ startDate, finishDate, today, ...calendar });
         const backlog = sprintBacklog({ tasks: workItems.tasks, parents: workItems.parents, members });
@@ -94,9 +102,15 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
           kind: 'found',
           sprint: { id: sprint.id, name: sprint.name, startDate, finishDate, businessDays: days },
           goal: page === null ? null : sprintGoal(page.content),
+          notes: sprintNotes(
+            page?.content ?? null,
+            previous === undefined ? null : { name: previous.name, content: previousPage?.content ?? null },
+            { startDate, finishDate },
+            today,
+          ),
           progress: sprintProgress(workItems.tasks, days, startDate <= today && today <= finishDate),
           ...backlog,
-          ...adjacentSprints(sprints, { kind: 'sprint', id: sprint.id }),
+          ...around,
           isCurrent,
           planNext: planNextOf(sprints, today),
         };

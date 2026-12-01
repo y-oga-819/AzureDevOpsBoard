@@ -10,6 +10,7 @@ import { connectionRoutes } from './connection-routes.js';
 import { errorResponse } from './errors.js';
 import { meRoutes } from './me-routes.js';
 import { recordOwnSaves } from '../application/sync/own-saves.js';
+import { sprintNotesRoutes } from './sprint-notes-routes.js';
 import { sprintBoardRoutes } from './sprint-board-routes.js';
 import { syncRoutes } from './sync-routes.js';
 import { pbiRoutes } from './pbi-routes.js';
@@ -66,6 +67,7 @@ export function createApp(options: AppOptions): Hono {
   api.route('/tasks', taskRoutes(data, options.settings, today, log));
   api.route('/pbis', pbiRoutes(data, options.settings));
   api.route('/plan', planRoutes(data, options.settings, today, log));
+  api.route('/sprint-notes', sprintNotesRoutes(data, options.settings, today));
   api.route('/sync', syncRoutes(data, options.settings, ownSaves, options.now ?? (() => new Date())));
   api.onError((err, c) => errorResponse(err, c, log));
   api.all('*', (c) => c.json({ error: 'not_found' }, 404));
