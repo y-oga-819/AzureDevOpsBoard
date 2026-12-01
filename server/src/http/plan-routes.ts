@@ -1,5 +1,4 @@
 import { Hono } from 'hono';
-import { createSprintGoalService } from '../application/plan/sprint-goal-service.js';
 import { createSprintPlanService } from '../application/plan/sprint-plan-service.js';
 import type { SettingsStore } from '../ports/connection.js';
 import type { DataSource } from '../ports/data-source.js';
@@ -33,16 +32,7 @@ function changesOf(body: unknown): { id: number; planned: boolean }[] | null {
  */
 export function planRoutes(data: DataSource, settings: SettingsStore, today: () => string, log: (line: string) => void): Hono {
   const service = createSprintPlanService(data, settings, today, log);
-  const goals = createSprintGoalService(data, settings, today);
   const routes = new Hono();
-
-  // スプリントゴール。base は画面が書き始めたときに元にした値(計画 sprint-goal)
-  routes.put('/:sprintId/goal', async (c) => {
-    const body: unknown = await c.req.json().catch(() => null);
-    const { base, goal } = typeof body === 'object' && body !== null ? (body as { base?: unknown; goal?: unknown }) : {};
-    if (typeof base !== 'string' || typeof goal !== 'string') return c.json({ error: 'invalidRequest' }, 400);
-    return c.json(await goals.saveGoal(c.req.param('sprintId'), base, goal));
-  });
 
   // チェックの付け外しを 1.5 秒まとめたもの。差し引きゼロは画面が除き、届いてもサーバーは何もしない(D19)
   routes.put('/:sprintId/tasks', async (c) => {
