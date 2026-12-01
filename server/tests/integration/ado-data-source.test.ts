@@ -872,10 +872,10 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
     ]);
   });
 
-  it('DEVOPS-DATA-SOURCE-73 ストーリーの作成は、要求のレベルの既定の種類で、タイトル・バックログの一番上のパス・チームの既定のエリアだけを送り、親のリンクを付けない', async () => {
-    // why: チームが決めた既定の種類(1 つ目とは限らない)で作り、親の Feature はこのストーリーでは付けないため(計画 devops-work-item-create の D2、D4、Q2)
+  it('DEVOPS-DATA-SOURCE-73 Feature なしのストーリーの作成は、要求のレベルの既定の種類で、タイトル・バックログの一番上のパス・チームの既定のエリアだけを送り、親のリンクを付けない', async () => {
+    // why: チームが決めた既定の種類(1 つ目とは限らない)で作り、Feature を選ばなければ親を付けないため(計画 devops-work-item-create の D2、D4、devops-story-feature-link)
     const { ds, devops } = await setupWithFake({ process: 'custom', defaultPbiType: 'Ticket' });
-    const created = await ds.pbis.create({ title: '新しいストーリー' });
+    const created = await ds.pbis.create({ title: '新しいストーリー', featureId: null });
     expect({
       送った: devops.workItemCreates().map((c) => ({ type: c.type, ops: 送った項目(c.ops) })),
       読み直し: must(await ds.pbis.get(created.id)).fields.state,
@@ -932,7 +932,7 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
     const エリアが無い = await setupWithFake({ teamAreas: [] });
     expect({
       無いスプリント: await failureOf(断られる.ds.tasks.create({ title: '題名', parentId: null, iterationPath: 'スクラムアプリ\\無い' })),
-      エリアが無い: await failureOf(エリアが無い.ds.pbis.create({ title: '題名' })),
+      エリアが無い: await failureOf(エリアが無い.ds.pbis.create({ title: '題名', featureId: null })),
       作った: (await 断られる.ds.query.listBacklog()).teamTasks.length,
       エリアが無いときに送った: エリアが無い.devops.workItemCreates().length,
     }).toEqual({ 無いスプリント: 'unavailable', エリアが無い: 'unavailable', 作った: 0, エリアが無いときに送った: 0 });
@@ -941,9 +941,38 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
   it('DEVOPS-DATA-SOURCE-77 作成の URL のパスには、プロセスの設定で読んだ種類の名前をエンコードして入れる', async () => {
     // why: URL のパスに入れる値で別の API へトークン付きで送らないよう、DevOps から読んだ種類の名前だけを、区切りにならない形で入れるため(docs/design/security.md、計画 devops-work-item-create の Q3)
     const { ds, devops } = await setupWithFake({ process: 'agile' });
-    await ds.pbis.create({ title: '題名' });
+    await ds.pbis.create({ title: '題名', featureId: null });
     expect(devops.requests().filter((r) => r.includes('/_apis/wit/workitems/$'))).toEqual([
       `/my-org/${PROJECT.id}/_apis/wit/workitems/$User%20Story`,
     ]);
+  });
+
+  it('DEVOPS-DATA-SOURCE-90 Feature を付けたストーリーの作成は、同じ 1 回の要求で、その Feature への親のリンクを足す', async () => {
+    // why: 作ってから別の要求でリンクを足すと、途中で失敗したときに Feature の無いストーリーが残り、線表にも Epic の絞り込みにも出ないため(計画 devops-story-feature-link の D1)
+    const { ds, devops } = await setupWithFake({
+      data: data({
+        pbis: [pbi(121)],
+        tasks: [],
+        features: [{ id: 411, title: 'Feature 411', state: 'new', epicId: 501, predecessorIds: [] }],
+        epics: [{ id: 501, title: 'Epic 501', state: 'inProgress' }],
+      }),
+    });
+    const created = await ds.pbis.create({ title: '新しいストーリー', featureId: 411 });
+    expect({
+      送った: devops.workItemCreates().map((c) => 送った項目(c.ops)),
+      更新: devops.workItemPatches().length,
+      featureId: created.featureId,
+    }).toEqual({
+      送った: [
+        [
+          ['add', '/fields/System.Title', '新しいストーリー'],
+          ['add', '/fields/System.IterationPath', 'スクラムアプリ'],
+          ['add', '/fields/System.AreaPath', AREA],
+          ['add', '/relations/-', 親のリンク(411)],
+        ],
+      ],
+      更新: 0,
+      featureId: 411,
+    });
   });
 });

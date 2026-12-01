@@ -132,7 +132,7 @@ export function sampleSeed(today: string): DataSourceSeed {
       task(134, 'ログイン失敗時のエラー画面', { parentId: 121, iterationPath: s12 }),
       task(135, '一覧APIをWIQLで実装', { parentId: 122, iterationPath: s12, state: 'inProgress', assignedTo: dev2 }),
       task(136, '一覧画面のテーブル', { parentId: 122, iterationPath: s12, predecessorIds: [135] }),
-      task(137, '並べ替えAPIの呼び出し', { parentId: 122, iterationPath: s12 }),
+      task(137, '並べ替えAPIの呼び出し', { parentId: 122, iterationPath: s12, predecessorIds: [136] }),
       task(138, 'タスク分解', { parentId: 123, iterationPath: s12, tags: ['app-decompose'] }),
       task(150, '詳細APIを作る', { parentId: 124, iterationPath: ROOT }),
       task(151, '詳細画面のレイアウト', { parentId: 124, iterationPath: ROOT }),

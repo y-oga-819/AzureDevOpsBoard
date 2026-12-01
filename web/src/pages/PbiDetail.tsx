@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { BacklogRow } from '../api/backlog';
 import { ApiFailure } from '../api/connection';
-import { createPbi, removePbi, type CreatePbiResult } from '../api/pbis';
+import { createPbi, fetchFeatureChoices, removePbi, type CreatePbiResult, type FeatureChoices } from '../api/pbis';
 import { AddTask } from './AddTask';
 import { PBI_STATE_LABELS, SprintBadges, TASK_STATE_LABELS } from './backlog-parts';
 import { ConflictPanel } from './ConflictPanel';
@@ -231,7 +231,8 @@ export function PbiDetail({
 
 /**
  * 「＋ PBIを追加」で右のペインに出す、タイトルの入力欄(計画 pbi-detail の Q3)。押しただけでは作らず、Enter で作る。
- * 作れたら一覧を読み直してから、作った PBI の詳細を出す。作れなかったら入力を残して理由を出す
+ * 作れたら一覧を読み直してから、作った PBI の詳細を出す。作れなかったら入力を残して理由を出す。
+ * 親の Feature は任意で、既定は「Feature なし」。候補は欄を開いたときに読み、読めなくても Feature なしで作れる(計画 story-feature-on-create)
  */
 export function AddPbi({
   onCreated,
@@ -244,9 +245,12 @@ export function AddPbi({
   onCancel: () => void;
 }) {
   const [title, setTitle] = useState('');
+  const [featureId, setFeatureId] = useState<number | null>(null);
+  const choices = useFeatureChoices();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const featureSelectId = useId();
   useEffect(() => {
     if (!saving) input.current?.focus();
   }, [saving]);
@@ -257,10 +261,11 @@ export function AddPbi({
     setError(null);
     let result: CreatePbiResult;
     try {
-      result = await createPbi(title);
+      result = await createPbi(title, featureId);
     } catch (err) {
       setSaving(false);
-      setError(createFailureMessage(err instanceof ApiFailure ? err.failure : { kind: 'failed' }, '一覧', 'ストーリー'));
+      const failure = err instanceof ApiFailure ? err.failure : { kind: 'failed' as const };
+      setError(createFailureMessage(failure, '一覧', 'ストーリー'));
       // 作れたかどうかを一覧で確かめられるよう、読み直す(タスクの追加と同じ)
       onFailed();
       return;
@@ -272,6 +277,13 @@ export function AddPbi({
       case 'invalidTitle':
         setSaving(false);
         setError(result.reason === 'tooLong' ? `タイトルは ${result.maxLength} 文字までです` : 'タイトルを入力してください');
+        return;
+      case 'featureNotFound':
+        // 欄を開いてから Feature が終わった・取り下げられた。候補を読み直して選び直してもらう(計画 story-feature-on-create の Q4)
+        setSaving(false);
+        setFeatureId(null);
+        setError('選んだ Feature は候補からなくなりました。選び直してください');
+        choices.reload();
         return;
       case 'notConfigured':
         setSaving(false);
@@ -298,6 +310,30 @@ export function AddPbi({
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={onKeyDown}
       />
+      <div>
+        <label className="field-label" htmlFor={featureSelectId}>
+          親の Feature
+        </label>
+        <select
+          id={featureSelectId}
+          className="feature-select"
+          value={featureId ?? ''}
+          disabled={saving}
+          onChange={(e) => setFeatureId(e.target.value === '' ? null : Number(e.target.value))}
+        >
+          <option value="">Feature なし</option>
+          {choices.groups.map((g) => (
+            <optgroup key={g.epic?.id ?? 'none'} label={g.epic?.name ?? 'Epic なし'}>
+              {g.features.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        {choices.failed && <div className="hint">Feature の候補を読めませんでした。Feature なしで追加できます</div>}
+      </div>
       {error !== null && (
         <div className="notice is-error" role="alert">
           {error}
@@ -310,6 +346,29 @@ export function AddPbi({
       </div>
     </div>
   );
+}
+
+type FeatureGroups = Extract<FeatureChoices, { kind: 'found' }>['groups'];
+
+/** 親の Feature の候補を読む。読めなければ候補なし(Feature なしだけ)にして failed を立てる */
+function useFeatureChoices(): { groups: FeatureGroups; failed: boolean; reload: () => void } {
+  const [state, setState] = useState<{ groups: FeatureGroups; failed: boolean }>({ groups: [], failed: false });
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let active = true;
+    fetchFeatureChoices().then(
+      (result) => {
+        if (active) setState({ groups: result.kind === 'found' ? result.groups : [], failed: false });
+      },
+      () => {
+        if (active) setState({ groups: [], failed: true });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [round]);
+  return { ...state, reload: () => setRound((n) => n + 1) };
 }
 
 /**

@@ -86,6 +86,10 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
         };
       },
       listChildTasks: async (pbiId) => clone(live().filter((t) => t.parentId === pbiId)),
+      listTasks: async (ids) => {
+        const found = ids.flatMap((id) => tasks.get(id) ?? []).filter((t) => t.state !== 'removed');
+        return clone(found);
+      },
       listChangedSince: async (since) => {
         const after = (item: { changedAt: string }) => new Date(item.changedAt).getTime() > since.getTime();
         return { tasks: clone([...tasks.values()].filter(after)), pbis: clone([...pbis.values()].filter(after)) };
@@ -159,7 +163,7 @@ export function createMockDataSource({ seed, now, editor = () => seed.me }: Mock
           changedAt: now().toISOString(),
           title: input.title,
           state: 'new',
-          featureId: null,
+          featureId: input.featureId,
           iterationPath: seed.rootPath,
           description: '',
           acceptanceCriteria: '',

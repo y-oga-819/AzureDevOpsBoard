@@ -325,6 +325,18 @@ for (const { create } of readers) {
         詳細: null,
       });
     });
+
+    it('PORT-CONTRACT-70 番号で指したタスクを指定の順に返し、無い・取り下げ・タスクでない番号は飛ばす', async () => {
+      // why: 着手可能か依存待ちかを、スプリントの外や別のストーリーにある依存の先の状態からも決めるため。もう終わらない依存の先は待たない(計画 task-dependency の D1、Q2)
+      const 取り下げた = { ...task(308, 201, 'P\\S2'), state: 'removed' as const };
+      const ds = await create({ ...seed, tasks: [...seed.tasks, 取り下げた] }, () => T1);
+      const tasks = await ds.query.listTasks([306, 9999, 304, 308, 201, 301]);
+      expect(tasks.map((t) => ({ id: t.id, title: t.title, state: t.state, predecessorIds: t.predecessorIds }))).toEqual([
+        { id: 306, title: 'タスク 306', state: 'done', predecessorIds: [] },
+        { id: 304, title: 'タスク 304', state: 'todo', predecessorIds: [] },
+        { id: 301, title: 'タスク 301', state: 'todo', predecessorIds: [] },
+      ]);
+    });
   });
 }
 
@@ -506,10 +518,10 @@ for (const { create } of readers) {
       });
     });
 
-    it('PORT-CONTRACT-55 ストーリーを作ると、新規の状態で親もスプリントも無いまま、バックログの最後に出る', async () => {
+    it('PORT-CONTRACT-55 ストーリーを作ると、新規の状態で親もスプリントも無いまま、バックログの最後に出る(Feature なしを明示して作る)', async () => {
       // why: バックログで足したストーリーを、まだ計画していないストーリーとして一覧の最後に出し、そこから並べ替えや計画に進めるため(計画 pbi-detail の Q3)
       const ds = await create(seed, () => T1);
-      const created = await ds.pbis.create({ title: '新しいストーリー' });
+      const created = await ds.pbis.create({ title: '新しいストーリー', featureId: null });
       const { pbis } = await ds.query.listBacklog();
       expect({
         新しい: !seed.pbis.some((p) => p.id === created.id),
@@ -564,6 +576,18 @@ for (const { create } of readers) {
         前の親: ids(await ds.query.listChildTasks(204)),
         親: must(await ds.tasks.get(305)).fields.parentId,
       }).toEqual({ result: 'saved', 新しい親: [301, 302, 305], 前の親: [], 親: 201 });
+    });
+
+    it('PORT-CONTRACT-59 Feature を付けてストーリーを作ると、読み直したときにその Feature の下にあり、その Feature のストーリーに出る', async () => {
+      // why: バックログで足したストーリーを、その場で選んだ Feature(Epic)に属させ、線表にも出すため(ADR-0020、計画 story-feature-on-create、devops-story-feature-link)
+      const ds = await create(階層, () => T1);
+      const created = await ds.pbis.create({ title: '新しいストーリー', featureId: 401 });
+      expect({
+        featureId: created.featureId,
+        読み直し: must(await ds.pbis.get(created.id)).featureId,
+        Featureのストーリー: ids(await ds.query.listPbisOfFeatures([401])).includes(created.id),
+        バックログの最後: (await ds.query.listBacklog()).pbis.at(-1)?.featureId,
+      }).toEqual({ featureId: 401, 読み直し: 401, Featureのストーリー: true, バックログの最後: 401 });
     });
   });
 
