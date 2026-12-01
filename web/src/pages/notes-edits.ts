@@ -6,10 +6,8 @@ import { saveItems, saveMinutes, type ItemChange, type NextAction, type SprintNo
 import { saveFailureMessage } from './load-failure';
 import { TextEdits, type TextSave } from './text-edits';
 
-/** 最後の操作から送るまで待つ時間。議事録の 3 秒とそろえる(ADR-0005、計画 sprint-notes の D3) */
+/** 最後の操作から送るまで待つ時間。議事録の 3 秒とそろえる(計画 sprint-notes の D7) */
 export const NOTES_SAVE_DELAY_MS = 3000;
-
-export const MINUTES_HEADING_MESSAGE = '行の先頭に「##」があると Wiki の見出しになるため保存できません。「##」を消してください';
 
 /** スプリント画面の読み取りのキー(SprintPage の SPRINT_BOARD_QUERY と同じ。画面の部品から読み込むと循環するので値で持つ) */
 const BOARD_QUERY = ['sprint-board'] as const;
@@ -26,7 +24,7 @@ const isBoardOf = (sprintId: string) => (query: Query) => {
 function setNotes(queryClient: QueryClient, sprintId: string, change: (notes: SprintNotes) => SprintNotes) {
   for (const query of queryClient.getQueryCache().findAll({ queryKey: BOARD_QUERY, predicate: isBoardOf(sprintId) })) {
     queryClient.setQueryData<SprintBoard>(query.queryKey, (current) =>
-      current?.kind === 'found' ? { ...current, notes: change(current.notes) } : current,
+      current?.kind === 'found' && current.notes !== null ? { ...current, notes: change(current.notes) } : current,
     );
   }
 }
@@ -201,10 +199,8 @@ async function sendMinutes(key: string, _field: 'minutes', base: string, value: 
   switch (result.kind) {
     case 'saved':
       return { kind: 'saved', value: result.text, rev: null };
-    case 'invalidMinutes':
-      return { kind: 'rejected', message: MINUTES_HEADING_MESSAGE };
     case 'conflict':
-      // Wiki のページを最後に変えた人を読むクエリは無いので、名前は出さない(ゴールと同じ)
+      // メモ用のタスクを最後に変えた人は読んでいないので、名前は出さない(ゴールと同じ)
       return { kind: 'conflict', latest: result.latest, rev: null, both: result.both, by: null };
     case 'dayNotFound':
     case 'sprintNotFound':

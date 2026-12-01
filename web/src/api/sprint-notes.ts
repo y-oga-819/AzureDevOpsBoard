@@ -6,8 +6,10 @@ export interface NextAction {
   done: boolean;
 }
 
-/** スプリント画面の朝会アジェンダ・NextAction・議事録(GET /api/sprint-board の notes。計画 sprint-notes) */
+/** スプリント画面のゴール・朝会アジェンダ・NextAction・議事録(GET /api/sprint-board の notes。計画 sprint-notes) */
 export interface SprintNotes {
+  /** ゴール。無ければ '' */
+  goal: string;
   agenda: string[];
   /** 議題の節が無く、前のスプリントの議題を出しているとき、そのスプリントの名前 */
   agendaFrom: string | null;
@@ -16,11 +18,13 @@ export interface SprintNotes {
   minutes: { date: string; text: string }[];
   /** 今日がスプリントの中なら今日 */
   today: string | null;
+  /** 保存先のメモ用のタスクの題名(DevOps でどのタスクを見ればよいか) */
+  taskTitle: string;
 }
 
 export type ItemList = 'agenda' | 'nextActions';
 
-/** 議題・NextAction の操作。項目は文字で探す(計画 sprint-notes の D2) */
+/** 議題・NextAction の操作。項目は文字で探す(計画 sprint-notes の D7) */
 export type ItemChange =
   | { list: ItemList; op: 'add'; text: string }
   | { list: ItemList; op: 'remove'; text: string }
@@ -32,7 +36,6 @@ export type SaveItemsResult =
 
 export type SaveMinutesResult =
   | { kind: 'saved'; text: string }
-  | { kind: 'invalidMinutes'; reason: 'heading' }
   | { kind: 'conflict'; latest: string; both: string }
   | { kind: 'dayNotFound' }
   | { kind: 'sprintNotFound' }

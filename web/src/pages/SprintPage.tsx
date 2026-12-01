@@ -333,7 +333,7 @@ function SprintBoardView({
   onViewChange: (view: View) => void;
   nav: ReactNode;
 }) {
-  const { sprint, goal, progress } = board;
+  const { sprint, notes, progress } = board;
   const { elapsed, total } = sprint.businessDays;
   return (
     <div className="sprint">
@@ -347,10 +347,13 @@ function SprintBoardView({
         {nav}
       </div>
 
-      <section className="card" aria-label="スプリントゴール">
-        <div className="label">スプリントゴール</div>
-        {goal === null ? <div className="goal is-empty">ゴールはまだ書かれていません</div> : <div className="goal">{goal}</div>}
-      </section>
+      {/* ゴールはメモ用のタスクに置く。メモを読めない接続(DevOps 版は準備中)では出さない(計画 sprint-notes の D6) */}
+      {notes !== null && (
+        <section className="card" aria-label="スプリントゴール">
+          <div className="label">スプリントゴール</div>
+          {notes.goal === '' ? <div className="goal is-empty">ゴールはまだ書かれていません</div> : <div className="goal">{notes.goal}</div>}
+        </section>
+      )}
 
       <section className="card" aria-labelledby="progress-title">
         <div className="progress-head">
@@ -374,7 +377,15 @@ function SprintBoardView({
       {/* スプリントバックログの右に朝会アジェンダ・NextAction・議事録。幅が狭ければ下へ回る(画面イメージ。計画 sprint-notes) */}
       <div className="sprint-columns">
         <Backlog board={board} view={view} onViewChange={onViewChange} />
-        <SprintNotes sprintId={sprint.id} notes={board.notes} />
+        {notes === null ? (
+          <aside className="sprint-notes" aria-label="朝会">
+            <section className="card notes-card">
+              <div className="notice">この接続では、まだ朝会アジェンダ・NextAction・議事録を使えません(DevOps 版は準備中です)</div>
+            </section>
+          </aside>
+        ) : (
+          <SprintNotes sprintId={sprint.id} notes={notes} />
+        )}
       </div>
     </div>
   );

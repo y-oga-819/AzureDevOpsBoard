@@ -58,7 +58,7 @@ export interface TextEditsOptions<F extends string, K extends string | number = 
    */
   normalize?: (value: string) => string;
   /**
-   * 手を止めてから、離れなくても送るまでの時間(ゴールと議事録の 3 秒。ADR-0005)。無ければ、離れたときだけ送る。
+   * 手を止めてから、離れなくても送るまでの時間(ゴールと議事録の 3 秒。計画 sprint-goal、sprint-notes)。無ければ、離れたときだけ送る。
    * 数えはここに持つ(画面の部品が消えても、書きかけを送れるように)
    */
   idleMs?: number;

@@ -255,7 +255,7 @@ function Minutes({ sprintId, notes }: { sprintId: string; notes: Notes }) {
         </div>
       )}
       <div className="save-status" data-testid="minutes-status">
-        {`日付ごとに Wiki のスプリントページへ自動で保存されます${
+        {`日付ごとに、タスク「${notes.taskTitle}」の説明へ自動で保存されます${
           state.pending > 0 ? ' ・ 保存しています…' : state.savedAt === null ? '' : ` ・ ${state.savedAt} 保存済み`
         }`}
       </div>
