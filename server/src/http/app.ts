@@ -63,7 +63,7 @@ export function createApp(options: AppOptions): Hono {
   api.route('/backlog', backlogRoutes(data, options.settings, today, log));
   api.route('/timeline', timelineRoutes(data, options.settings));
   api.route('/me', meRoutes(data, options.settings));
-  api.route('/tasks', taskRoutes(data, options.settings, log));
+  api.route('/tasks', taskRoutes(data, options.settings, today, log));
   api.route('/pbis', pbiRoutes(data, options.settings));
   api.route('/plan', planRoutes(data, options.settings, today, log));
   api.route('/sync', syncRoutes(data, options.settings, ownSaves, options.now ?? (() => new Date())));

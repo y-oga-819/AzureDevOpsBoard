@@ -36,6 +36,8 @@ export interface TaskDetail {
   rev: number;
   title: string;
   state: TaskState;
+  /** チームのスプリントの id。入っていなければ null。スプリントを変えるときに見た値として送る */
+  sprintId: string | null;
   /** チームのスプリントに入っていなければ null */
   sprintName: string | null;
   assignee: { displayName: string } | null;
@@ -176,4 +178,48 @@ export function attachTask(id: number, parentId: number, sprintId: string | null
 /** チームタスクを取り下げる */
 export function removeTask(id: number): Promise<RemoveTaskResult> {
   return call<RemoveTaskResult>(`/api/tasks/${id}/remove`, { method: 'POST' });
+}
+
+/** タスク詳細のスプリントと親ストーリーの候補(GET /api/tasks/choices。計画 task-move) */
+export type TaskChoicesView =
+  { kind: 'found'; sprints: { id: string; name: string }[]; parents: { id: number; title: string }[] } | { kind: 'notConfigured' };
+
+export function fetchTaskChoices(): Promise<TaskChoicesView> {
+  return call<TaskChoicesView>('/api/tasks/choices');
+}
+
+/** スプリントを変えた結果(PATCH /api/tasks/:id/sprint) */
+export type ChangeSprintResult =
+  | { kind: 'saved'; task: { id: number; rev: number; sprintId: string | null; sprintName: string | null } }
+  /** 先にスプリントが変わっていた。sprintName は今のスプリント(未設定なら null) */
+  | { kind: 'conflict'; latest: { sprintName: string | null } }
+  | { kind: 'sprintNotFound' }
+  | { kind: 'notFound' }
+  | { kind: 'notConfigured' };
+
+/** スプリントを変える。base は画面で見たスプリントの id、sprintId は選んだスプリント(null は未設定) */
+export function changeTaskSprint(id: number, base: string | null, sprintId: string | null): Promise<ChangeSprintResult> {
+  return call<ChangeSprintResult>(`/api/tasks/${id}/sprint`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ base, sprintId }),
+  });
+}
+
+/** 親ストーリーを変えた結果(PATCH /api/tasks/:id/parent-story) */
+export type ChangeParentResult =
+  | { kind: 'saved'; task: { id: number; rev: number; parent: TaskDetail['parent'] } }
+  /** 先に親が変わっていた。parent は今の親(なしなら null) */
+  | { kind: 'conflict'; latest: { parent: TaskDetail['parent'] } }
+  | { kind: 'parentNotFound' }
+  | { kind: 'notFound' }
+  | { kind: 'notConfigured' };
+
+/** 親ストーリーを変える。base は画面で見た親の番号、parentId は選んだストーリー(null はなし。チームタスクにする) */
+export function changeTaskParent(id: number, base: number | null, parentId: number | null): Promise<ChangeParentResult> {
+  return call<ChangeParentResult>(`/api/tasks/${id}/parent-story`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ base, parentId }),
+  });
 }

@@ -72,6 +72,11 @@ export class Task {
     return this.with({ parentId: pbiId });
   }
 
+  /** 親を外してチームタスクにする(タスク詳細で親を「なし」にしたとき。計画 task-move) */
+  detach(): Task {
+    return this.with({ parentId: null });
+  }
+
   /** 取り下げ。DevOps の状態を Removed にし、他の項目は残す(計画 task-parking の Q1) */
   remove(): Task {
     return this.with({ state: 'removed' });
