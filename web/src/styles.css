@@ -405,16 +405,6 @@ a.button {
   color: var(--sub);
   font-weight: 500;
 }
-.goal {
-  font-size: 17px;
-  font-weight: 500;
-  margin-top: 4px;
-  white-space: pre-wrap;
-}
-.goal.is-empty {
-  color: var(--sub);
-  font-weight: 400;
-}
 .progress-head {
   display: flex;
   align-items: baseline;
@@ -1752,35 +1742,6 @@ a.button {
 }
 .backlog-row[draggable='true'] {
   cursor: grab;
-}
-
-/* 計画のペインのスプリントゴール(計画 sprint-goal) */
-.plan-goal {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.plan-goal label {
-  font-size: 12px;
-  color: var(--sub);
-}
-.plan-goal textarea {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 8px 10px;
-  border: 1px solid var(--field-line);
-  border-radius: 8px;
-  background: var(--surface);
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-  resize: vertical;
-}
-.plan-goal textarea:disabled {
-  background: var(--code-bg);
-}
-.plan-goal .save-status.is-error {
-  color: var(--error);
 }
 
 /* 線表(計画 feature-timeline)。画面イメージ「線表の提案(版 6)」に合わせる */

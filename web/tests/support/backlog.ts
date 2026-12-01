@@ -79,7 +79,6 @@ export const plan = (): Plan => ({
     { id: S13_ID, name: 'スプリント 13', startDate: '2026-12-09', finishDate: '2026-12-22', timing: 'next' },
   ],
   selected: { id: S12_ID, name: 'スプリント 12' },
-  goal: 'ログインから案件一覧の表示までを、顧客デモで動かして見せられる状態にする',
   cards: [
     {
       pbi: { id: 122, title: '案件一覧を表示できる' },

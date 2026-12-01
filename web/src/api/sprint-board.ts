@@ -90,7 +90,6 @@ export type SprintBoard =
   | {
       kind: 'found';
       sprint: { id: string; name: string; startDate: string; finishDate: string; businessDays: { elapsed: number; total: number } };
-      goal: string | null;
       progress: { planned: ProgressBar; unplanned: ProgressBar; todayRatio: number | null };
       people: Person[];
       lanes: PbiLane[];
