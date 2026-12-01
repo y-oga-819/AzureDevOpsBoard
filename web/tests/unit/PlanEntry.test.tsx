@@ -15,8 +15,8 @@ afterEach(() => {
 /** 計画のペインで選んだスプリントごとのバックログの応答。sprint の指定が無いか s12 なら既定のスプリント 12 */
 const 選んだ計画 = (id: string | null): Plan => {
   const base = plan();
-  if (id === S13_ID) return { ...base, selected: { id: S13_ID, name: 'スプリント 13' }, cards: [], teamTasks: [], goal: '' };
-  if (id === 'none') return { ...base, sprints: [], selected: null, cards: [], teamTasks: [], goal: null };
+  if (id === S13_ID) return { ...base, selected: { id: S13_ID, name: 'スプリント 13' }, cards: [], teamTasks: [] };
+  if (id === 'none') return { ...base, sprints: [], selected: null, cards: [], teamTasks: [] };
   return base;
 };
 const バックログ: Route = (url) => ({ status: 200, body: backlog(backlogRows(), undefined, 選んだ計画(url.searchParams.get('sprint'))) });

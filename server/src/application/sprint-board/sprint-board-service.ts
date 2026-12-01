@@ -13,7 +13,6 @@ import {
 import { adjacentSprints, selectSprint, sprintsAroundToday, type SprintRef } from '../../domain/sprint/sprint-navigation.js';
 import { sprintProgress, type SprintProgress } from '../../domain/sprint/sprint-progress.js';
 import { sprintSituation, type NoCurrentSprintReason } from '../../domain/sprint/sprint-situation.js';
-import { sprintGoal, sprintPagePath } from '../../domain/wiki/sprint-page.js';
 
 /**
  * スプリント画面のリードモデル(ADR-0011)。画面はこれを出すだけにし、件数や割合を計算し直さない。
@@ -23,8 +22,6 @@ export type SprintBoardView =
   | {
       kind: 'found';
       sprint: { id: string; name: string; startDate: string; finishDate: string; businessDays: BusinessDays };
-      /** Wiki のスプリントページのゴール。無ければ null */
-      goal: string | null;
       progress: SprintProgress;
       people: Person[];
       lanes: PbiLane[];
@@ -102,12 +99,11 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
         const { sprint, isCurrent } = selected;
         const { startDate, finishDate } = sprint;
 
-        const [calendar, workItems, members, page] = await Promise.all([
+        // スプリントのゴールは Wiki の権限の都合で出さないので、Wiki は読まない(2026-12-01 Yuki。置き場所の別案を考えるまで)
+        const [calendar, workItems, members] = await Promise.all([
           data.query.getTeamCalendar(sprint.id),
           data.query.listSprintWorkItems(sprint.path),
           data.query.listTeamMembers(),
-          // ページの場所のチーム名は、保存した接続設定のもの(計画の D17)
-          data.query.getWikiPage(sprintPagePath(load.settings.team.name, sprint.path)),
         ]);
         const days = businessDays({ startDate, finishDate, today, ...calendar });
         // スプリントのタスクに無い依存の先だけを読む。依存の無いスプリントでは呼ばない(計画 task-dependency の D1)
@@ -122,7 +118,6 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
         return {
           kind: 'found',
           sprint: { id: sprint.id, name: sprint.name, startDate, finishDate, businessDays: days },
-          goal: page === null ? null : sprintGoal(page.content),
           progress: sprintProgress(workItems.tasks, days, startDate <= today && today <= finishDate),
           ...backlog,
           ...adjacentSprints(sprints, { kind: 'sprint', id: sprint.id }),

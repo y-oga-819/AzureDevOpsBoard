@@ -79,7 +79,7 @@ export function createApp(options: AppOptions): Hono {
   // どの API から保存しても、このアプリで保存した版を覚える(計画 external-changes-sync の D2)
   const { data, ownSaves } = recordOwnSaves(options.data);
   api.route('/sprint-board', sprintBoardRoutes(data, options.settings, today));
-  api.route('/backlog', backlogRoutes(data, options.settings, today, log));
+  api.route('/backlog', backlogRoutes(data, options.settings, today));
   api.route('/timeline', timelineRoutes(data, options.settings));
   api.route('/me', meRoutes(data, options.settings));
   api.route('/tasks', taskRoutes(data, options.settings, today, log));
