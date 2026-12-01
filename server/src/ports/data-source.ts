@@ -79,8 +79,6 @@ export interface TaskRepository {
   get(id: number): Promise<Task | null>;
   /** 変えた項目だけを、読んだときの rev 付きで保存する */
   save(task: Task): Promise<SaveResult<Task>>;
-  /** まとめて保存する。全体は 1 つのトランザクションにならないので、結果は 1 件ずつ返す(渡した順) */
-  saveAll(tasks: readonly Task[]): Promise<SaveResult<Task>[]>;
   create(input: NewTask): Promise<Task>;
 }
 
