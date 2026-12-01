@@ -94,8 +94,15 @@ describe('スプリント画面のカンバンとリスト', () => {
     const 印 = (lane: string) =>
       within(within(レーン(lane)).getByRole('list', { name: '未着手' }))
         .getAllByRole('listitem')
-        .map((li) => [li.querySelector('.task-title')?.textContent, li.querySelector('.badge.is-ready, .badge.is-waiting')?.textContent ?? null]);
-    expect({ '#122': 印('#122 案件一覧を表示できる'), '#123': 印('#123 デモ用のサンプルデータを用意する'), チームタスク: 印('チームタスク(ストーリーなし)') }).toEqual({
+        .map((li) => [
+          li.querySelector('.task-title')?.textContent,
+          li.querySelector('.badge.is-ready, .badge.is-waiting')?.textContent ?? null,
+        ]);
+    expect({
+      '#122': 印('#122 案件一覧を表示できる'),
+      '#123': 印('#123 デモ用のサンプルデータを用意する'),
+      チームタスク: 印('チームタスク(ストーリーなし)'),
+    }).toEqual({
       '#122': [
         ['#136 一覧画面のテーブル', '依存待ち #135'],
         ['#137 並べ替えAPIの呼び出し', '依存待ち #136'],

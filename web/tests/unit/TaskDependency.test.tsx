@@ -8,7 +8,8 @@ afterEach(() => {
 });
 
 /** #133 は #132(完了)を待つ */
-const 依存の先 = [{ id: 132, title: '/auth/login のリダイレクトを実装', state: 'done' as const }];
+const 先132 = { id: 132, title: '/auth/login のリダイレクトを実装', state: 'done' as const };
+const 依存の先 = [先132];
 const 候補: ApiResponse = {
   status: 200,
   body: {
@@ -149,7 +150,7 @@ describe('依存するタスクの外部で更新', () => {
     // why: 詳細で変えられる項目は、他の人が変えたことにも気づけるようにするため。依存の先が進んだだけで、このタスクを変えた人の名前で知らせると事実と違うため(計画 task-dependency の D6)
     const 他の人 = (at: number) => ({ by: 'dev2', byMe: false, at: new Date(2026, 10, 27, 10, at).toISOString() });
     const 読み取り = [
-      詳細({ predecessors: [{ ...依存の先[0], state: 'inProgress' }] }),
+      詳細({ predecessors: [{ ...先132, state: 'inProgress' }] }),
       // 依存の先が完了しただけ(このタスクの最後に変えた人は前の他の人のまま)
       詳細({ predecessors: 依存の先, lastChange: 他の人(40) }),
       // 他の人が依存を足した
