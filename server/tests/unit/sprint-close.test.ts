@@ -22,7 +22,11 @@ describe('締めるとき、最新のタスクを外すか', () => {
       最新: { state: 'inProgress', iterationPath: S12 },
       結果: { kind: 'move', iterationPath: ルート },
     },
-    { id: 'SPRINT-CLOSE-6 もうスプリント未設定のタスクは何もしない', 最新: { state: 'todo', iterationPath: ルート }, 結果: { kind: 'unchanged' } },
+    {
+      id: 'SPRINT-CLOSE-6 もうスプリント未設定のタスクは何もしない',
+      最新: { state: 'todo', iterationPath: ルート },
+      結果: { kind: 'unchanged' },
+    },
     {
       id: 'SPRINT-CLOSE-7 別のスプリントに移ったタスクは動かさない',
       最新: { state: 'inProgress', iterationPath: S13 },

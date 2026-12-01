@@ -123,9 +123,10 @@ describe('スプリント画面の API', () => {
   it('SPRINT-BOARD-API-2 DevOps 版でも、偽の DevOps サーバーのデータから同じ形で返す', async () => {
     // why: モック版で作った画面が、DevOps 版でも同じに出ることを、ポートからリードモデルまで通して確かめるため
     // メモ用のタスクの読み取りは DevOps 版でまだ作っていないので、メモを除いて比べる(計画 sprint-notes の D6)
+    // メモを読めない接続では、締めたか・締めるボタンも返さない(計画 sprint-close の D7)
     const メモを除く = ({ status, body }: { status: number; body: Record<string, unknown> }) => ({
       status,
-      body: { ...body, notes: null },
+      body: { ...body, notes: null, close: null },
     });
     const モック版 = await getSprintBoard(mockData());
     const DevOps版 = await getSprintBoard(await devOpsData());
