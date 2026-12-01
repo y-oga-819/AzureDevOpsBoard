@@ -77,6 +77,20 @@ export class Task {
     return this.with({ parentId: null });
   }
 
+  /** 依存の先(先に終わるべきタスク)を足す。もうあれば何も変えない(計画 task-dependency の D2) */
+  dependOn(predecessorId: number): Task {
+    return this.fields.predecessorIds.includes(predecessorId)
+      ? this
+      : this.with({ predecessorIds: [...this.fields.predecessorIds, predecessorId] });
+  }
+
+  /** 依存の先を外す。もう無ければ何も変えない */
+  removeDependency(predecessorId: number): Task {
+    return this.fields.predecessorIds.includes(predecessorId)
+      ? this.with({ predecessorIds: this.fields.predecessorIds.filter((id) => id !== predecessorId) })
+      : this;
+  }
+
   /** 取り下げ。DevOps の状態を Removed にし、他の項目は残す(計画 task-parking の Q1) */
   remove(): Task {
     return this.with({ state: 'removed' });
