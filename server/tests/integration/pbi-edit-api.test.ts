@@ -282,8 +282,8 @@ describe('PBI の API の失敗', () => {
     });
   });
 
-  it('PBI-EDIT-API-11 DevOps 版では、PBI の追加は準備中と返し、タイトルの保存と取り下げは DevOps に保存する', async () => {
-    // why: DevOps 版で PBI の項目の保存を作った(計画 devops-work-item-save)。PBI の作成はまだなので、画面が「準備中」と案内できるようにする(#83)
+  it('PBI-EDIT-API-11 DevOps 版では、PBI の追加とタイトルの保存と取り下げを DevOps に保存する', async () => {
+    // why: PBI の詳細とバックログの操作が、DevOps 版に切り替えても同じ API で本物の DevOps に書くことを確かめるため(計画 devops-work-item-save、devops-work-item-create)
     const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
     const az = new FakeAz();
     az.set('ok', [signedIn]);
@@ -301,8 +301,10 @@ describe('PBI の API の失敗', () => {
       (await 呼ぶ(data, 'POST', '/125/remove')).status,
     ];
     const pbi = await data.pbis.get(125);
-    expect({ statuses, title: pbi?.fields.title, state: pbi?.fields.state }).toEqual({
-      statuses: [501, 200, 200],
+    const 追加した = (await data.query.listBacklog()).pbis.at(-1);
+    expect({ statuses, 追加した: 追加した?.title, title: pbi?.fields.title, state: pbi?.fields.state }).toEqual({
+      statuses: [200, 200, 200],
+      追加した: '新しい PBI',
       title: '新しい題名',
       state: 'removed',
     });

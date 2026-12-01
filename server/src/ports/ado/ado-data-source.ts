@@ -1,4 +1,5 @@
 import { isGuid } from '../../domain/connection/guid.js';
+import { organizationUrl } from '../../domain/connection/organization.js';
 import type { ConnectionSettings } from '../../domain/connection/settings.js';
 import { WikiPage } from '../../domain/wiki/wiki-page.js';
 import { Pbi } from '../../domain/work-item/pbi.js';
@@ -53,8 +54,13 @@ const parentFields = (process: WorkItemProcess) => [
 type Fields = Record<string, unknown>;
 type Relation = { rel?: unknown; url?: unknown };
 type WorkItem = { id: number; rev: number; fields: Fields; relations?: Relation[] };
-/** 作業項目の更新の JSON Patch の 1 つの操作 */
-type PatchOp = { op: 'add'; path: string; value: string };
+/** 作業項目へのリンクの値 */
+type LinkValue = { rel: string; url: string };
+/** 作業項目の作成と更新の JSON Patch の 1 つの操作 */
+type PatchOp = { op: 'add'; path: string; value: string | LinkValue } | { op: 'remove'; path: string };
+/** 書き込みの権限が無いときの、400 の応答の本文の印 */
+const PERMISSION_DENIED = /TF237111|PermissionException/;
+
 /** 作業項目の更新の結果。集約にする前の形 */
 type WriteResult = { kind: 'saved'; item: WorkItem } | { kind: 'conflict'; item: WorkItem } | { kind: 'notFound' };
 
@@ -62,7 +68,8 @@ type WriteResult = { kind: 'saved'; item: WorkItem } | { kind: 'conflict'; item:
  * DevOps 版(ADR-0008)。スプリント画面に要る読み取り(計画 sprint-board の「DevOps 版の読み取り」)、バックログ画面の読み取り(計画 devops-backlog-read)、
  * タスク詳細とタスク・PBI 1 件の読み取り(計画 devops-task-read)、変わった作業項目の読み取り(計画 devops-changed-since)、
  * タスクと PBI の保存(計画 devops-work-item-save)、Wiki のページの保存(計画 devops-wiki-save)、
- * PBI の親の Feature と、Epic と Feature の一覧の読み取り(計画 devops-epic-feature-read)を作った。
+ * PBI の親の Feature と、Epic と Feature の一覧の読み取り(計画 devops-epic-feature-read)、
+ * タスクとストーリーの作成とタスクの親の付け替え(計画 devops-work-item-create)を作った。
  * 作ったメソッドは、契約テスト(tests/contract/)の readers に流す。残りは各ストーリーで足す。
  * - 接続設定は要求のたびに読む。無いか読めなければ notConfigured、プロジェクトかチームが 404 なら targetNotFound を throw する(計画の D9)
  * - URL のパスに入れる値は GUID の形のときだけにし、WIQL の文字列の「'」は重ねる(docs/design/security.md)
@@ -150,13 +157,71 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
     return ids.flatMap((id) => byId.get(id) ?? []);
   };
 
+  const teamFieldValues = (s: ConnectionSettings) =>
+    get<{ defaultValue?: unknown; values?: unknown }>(s, withVersion(teamApi(s, 'work/teamsettings/teamfieldvalues')));
+
   /** チームの範囲の WIQL の条件。チームの設定のエリアの全部の値の「または」で使う(計画 sprint-board の D6) */
   const teamAreaConditions = async (s: ConnectionSettings) => {
-    const areas = await get<{ values?: unknown }>(s, withVersion(teamApi(s, 'work/teamsettings/teamfieldvalues')));
+    const areas = await teamFieldValues(s);
     return (Array.isArray(areas.values) ? (areas.values as Fields[]) : []).flatMap((v) =>
       typeof v.value === 'string' ? [`[System.AreaPath] ${v.includeChildren === true ? 'UNDER' : '='} ${wiqlString(v.value)}`] : [],
     );
   };
+
+  /** 作る作業項目のエリア。チームの既定のエリア(計画 devops-work-item-create の D1)。無ければ作らずに失敗する */
+  const teamDefaultArea = async (s: ConnectionSettings) => {
+    const { defaultValue } = await teamFieldValues(s);
+    if (typeof defaultValue !== 'string' || defaultValue === '')
+      throw new DataSourceError('unavailable', 'チームの既定のエリアがありません');
+    return defaultValue;
+  };
+
+  /** バックログの一番上のパス。アプリはこれを「スプリント未設定」として扱う(計画 task-create)。名前を使うのは今までの読み取りと同じ(計画 devops-work-item-create の D4) */
+  const backlogRootPath = (s: ConnectionSettings, settings: Awaited<ReturnType<typeof teamSettings>>) => {
+    const name = settings.backlogIteration?.name;
+    return typeof name === 'string' ? name : s.project.name;
+  };
+
+  /** 作業項目のリンクの先の URL。組織の根の URL から組み立てる */
+  const workItemUrl = (s: ConnectionSettings, id: number) =>
+    `${(options.organizationBaseUrl ?? organizationUrl)(s.organization)}/_apis/wit/workItems/${id}`;
+  /** 親へのリンクを足す操作 */
+  const parentLinkOp = (s: ConnectionSettings, parentId: number): PatchOp => {
+    if (!Number.isSafeInteger(parentId) || parentId <= 0) throw new RangeError('親の番号が正しくありません');
+    return { op: 'add', path: '/relations/-', value: { rel: PARENT_LINK, url: workItemUrl(s, parentId) } };
+  };
+
+  /**
+   * 作業項目を作る(計画 devops-work-item-create)。種類はプロセスの設定で読んだ名前だけを渡し、エンコードして `$` の後ろに入れる(Q3、docs/design/security.md)。
+   * 結果は作成の応答から作る(D3)。権限が無ければ forbidden、それ以外で断られたら作ったことにせず unavailable
+   */
+  const createWorkItem = async (s: ConnectionSettings, type: string, ops: readonly PatchOp[]): Promise<WorkItem> => {
+    const path = withVersion(projectApi(s, `wit/workitems/$${encodeURIComponent(type)}?$expand=Relations`));
+    const res = await call(s.organization, path, {
+      method: 'POST',
+      contentType: 'application/json-patch+json',
+      body: JSON.stringify(ops),
+    });
+    if (res.ok) {
+      const item = asWorkItem(await json<unknown>(res));
+      if (item === null)
+        throw new DataSourceError('unavailable', 'Azure DevOps の応答を読めません', undefined, describeCall(res.status, path));
+      return item;
+    }
+    // 本文は権限の失敗を見分けるためだけに読み、ログや例外には入れない(docs/design/security.md)
+    const body = await res.text().catch(() => '');
+    if (res.status === 400 && PERMISSION_DENIED.test(body)) {
+      throw new DataSourceError('forbidden', 'Azure DevOps の権限がありません', undefined, describeCall(res.status, path));
+    }
+    throw new DataSourceError('unavailable', 'Azure DevOps が作成を受け付けませんでした', undefined, describeCall(res.status, path));
+  };
+
+  /** 作る作業項目の、タイトル・スプリント・エリアの操作 */
+  const newItemOps = async (s: ConnectionSettings, title: string, iterationPath: string): Promise<PatchOp[]> => [
+    { op: 'add', path: '/fields/System.Title', value: title },
+    { op: 'add', path: '/fields/System.IterationPath', value: iterationPath },
+    { op: 'add', path: '/fields/System.AreaPath', value: await teamDefaultArea(s) },
+  ];
 
   /** プロジェクトの作業項目を、条件の「かつ」で探し、ID を優先順に返す。時刻を比べる条件があれば timePrecision を付ける */
   const wiqlIds = async (
@@ -363,7 +428,7 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
     }
     // 本文は権限の失敗を見分けるためだけに読み、ログや例外には入れない(docs/design/security.md)
     const body = await res.text().catch(() => '');
-    if (res.status === 400 && /TF237111|PermissionException/.test(body)) {
+    if (res.status === 400 && PERMISSION_DENIED.test(body)) {
       throw new DataSourceError('forbidden', 'Azure DevOps の権限がありません', undefined, describeCall(res.status, path));
     }
     const result = await reread();
@@ -530,8 +595,7 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
           const attributes = (it.attributes ?? {}) as Fields;
           return [{ id, name, path, startDate: dateOf(attributes.startDate), finishDate: dateOf(attributes.finishDate) }];
         });
-        const rootName = settings.backlogIteration?.name;
-        return { rootPath: typeof rootName === 'string' ? rootName : s.project.name, sprints: sprints.sort(byStartDate) };
+        return { rootPath: backlogRootPath(s, settings), sprints: sprints.sort(byStartDate) };
       },
 
       getTeamCalendar: async (sprintId): Promise<TeamCalendarDto> => {
@@ -595,7 +659,11 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
           wiqlIds(s, process, [typeCondition(process.taskTypes), ...stateExclusions(process, process.taskTypes), area]),
         ]);
         // WIQL で除けなかった完了・取り下げは、読んだ後に種類ごとの分類で除く(計画 devops-process-config の D6)
-        const pbis = (await batch(s, pbiIds, { $expand: 'Relations' })).filter((item) => !isClosedItem(process, item));
+        // 並び順の値の無いもの(アプリで作ったストーリー)を最後にするため、並び順の値で並べ直す(計画 devops-work-item-create の D9)
+        const pbis = byOrder(
+          process,
+          (await batch(s, pbiIds, { $expand: 'Relations' })).filter((item) => !isClosedItem(process, item)),
+        );
         // 子タスクは PBI のリンクから集め、エリアでは絞らない(計画 devops-backlog-read の D2)。チームタスクの候補と 1 回にまとめて読む
         const childIds = [...new Set(pbis.flatMap((p) => linkedIds(p, CHILD_LINK)))];
         const read = (await batch(s, [...new Set([...childIds, ...openTaskIds])], { $expand: 'Relations' })).filter((item) =>
@@ -683,13 +751,24 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
       },
       save: async (task) => {
         const changed = task.changedFields();
-        // 親の付け替えは作成と一緒に作る。依存とタグを変える操作は無い(計画の D5)
-        if (changed.parentId !== undefined || changed.predecessorIds !== undefined || changed.tags !== undefined) {
-          throw new DataSourceError('notImplemented', 'タスクの親の付け替えは、DevOps 版ではまだ使えません');
+        // 依存とタグを変える操作と、親を外すだけの操作は今のアプリに無いので作らない(計画 devops-work-item-save の D5、devops-work-item-create の 3-3)
+        if (changed.predecessorIds !== undefined || changed.tags !== undefined || changed.parentId === null) {
+          throw new DataSourceError('notImplemented', 'この変更は、DevOps 版ではまだ使えません');
         }
         const s = await target();
         const process = await processOf(s);
         const ops: PatchOp[] = [];
+        if (changed.parentId !== undefined) {
+          // 親は 1 つだけなので、今の親のリンクを外してから新しい親のリンクを足す。同じ 1 回の更新で送る(計画 devops-work-item-create の D6)
+          if (task.original.parentId !== null) {
+            const current = await readTask(s, process, task.id);
+            if (current === null) return { kind: 'notFound' };
+            // 位置は読み直したタスクのリンクの並びで数える。読んだ rev と違えば、更新全体が rev の確かめで断られて競合になる
+            const at = (current.relations ?? []).findIndex((r) => r.rel === PARENT_LINK);
+            if (at >= 0) ops.push({ op: 'remove', path: `/relations/${at}` });
+          }
+          ops.push(parentLinkOp(s, changed.parentId));
+        }
         if (changed.title !== undefined) ops.push({ op: 'add', path: '/fields/System.Title', value: changed.title });
         if (changed.state !== undefined) {
           const op = await stateOp(s, process, process.taskTypes, task.id, { level: 'task', from: task.original.state, to: changed.state });
@@ -717,7 +796,16 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         );
       },
       saveAll: notYet,
-      create: notYet,
+      create: async (input) => {
+        const s = await target();
+        const process = await processOf(s);
+        const ops = await newItemOps(s, input.title, input.iterationPath);
+        // タグは「; 」でつなぐ(計画 devops-work-item-create の 3-2)
+        if (input.tags !== undefined && input.tags.length > 0)
+          ops.push({ op: 'add', path: '/fields/System.Tags', value: input.tags.join('; ') });
+        if (input.parentId !== null) ops.push(parentLinkOp(s, input.parentId));
+        return Task.fromDto(taskOf(process, await createWorkItem(s, process.defaultTaskType, ops)));
+      },
     },
     pbis: {
       get: async (id) => {
@@ -749,7 +837,13 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
           Pbi.fromDto(await pbiDtoOf(s, process, item)),
         );
       },
-      create: notYet,
+      create: async (input) => {
+        const s = await target();
+        const [process, settings] = await Promise.all([processOf(s), teamSettings(s)]);
+        // 親の Feature は付けない(計画 devops-work-item-create の Q2)。並び順の値は送らない(D5)
+        const ops = await newItemOps(s, input.title, backlogRootPath(s, settings));
+        return Pbi.fromDto(await pbiDtoOf(s, process, await createWorkItem(s, process.defaultPbiType, ops)));
+      },
       move: notYet,
     },
     wikiPages: {

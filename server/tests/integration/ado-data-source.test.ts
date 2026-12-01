@@ -538,13 +538,6 @@ describe('DevOps 版は説明・完了条件・メモを DevOps の HTML のま�
     ]);
   });
 
-  it('DEVOPS-DATA-SOURCE-40 親を付け替える保存は、DevOps に送らずに準備中として失敗する', async () => {
-    // why: 親子のリンクの付け替えはまだ作っていないので、移したように見えて DevOps では移っていない状態を作らないため(#83)
-    const { ds, devops } = await setupWithFake({ data: data({ tasks: [task(1, 121), task(2, null)] }) });
-    const result = await failureOf(ds.tasks.save(must(await ds.tasks.get(2)).attachTo(121)));
-    expect({ result, 送った: devops.workItemPatches().length }).toEqual({ result: 'notImplemented', 送った: 0 });
-  });
-
   it('DEVOPS-DATA-SOURCE-42 保存しようとした作業項目の種類がタスクでなくなっていたら、見つからないを返す', async () => {
     // why: DevOps の画面で種類を変えられた作業項目を、タスクとして書き換えないため(計画 devops-work-item-save の「保存の結果」の表)
     const ds = await setup({ workItemTypes: { 1: 'Bug' } });
@@ -842,5 +835,115 @@ describe('DevOps 版の Epic と Feature の範囲', () => {
       PBI: { 121: null, 122: null, 123: 412 },
       Feature: { 411: null, 412: 501 },
     });
+  });
+});
+
+describe('DevOps 版はタスクとストーリーを作り、タスクの親を付け替える', () => {
+  const 送った項目 = (ops: readonly { op: string; path: string; value?: unknown }[]) => ops.map((o) => [o.op, o.path, o.value]);
+  const 親のリンク = (id: number) => ({
+    rel: 'System.LinkTypes.Hierarchy-Reverse',
+    url: expect.stringMatching(new RegExp(`/_apis/wit/workItems/${id}$`)),
+  });
+
+  it('DEVOPS-DATA-SOURCE-72 タスクの作成は、タスクのレベルの既定の種類で、タイトル・スプリント・チームの既定のエリア・タグ・親のリンクだけを送る', async () => {
+    // why: DevOps の画面でチームのボードから足したときと同じ種類とエリアで作り、作ったタスクがスプリント画面(チームのエリアで絞る)から消えないようにするため(計画 devops-work-item-create の D1、D2、D5)
+    const { ds, devops } = await setupWithFake({ process: 'agile' });
+    await ds.tasks.create({ title: 'タスク分解', parentId: 121, iterationPath: S12, tags: ['app-decompose'] });
+    await ds.tasks.create({ title: 'チームタスク', parentId: null, iterationPath: 'スクラムアプリ' });
+    expect(devops.workItemCreates().map((c) => ({ type: c.type, ops: 送った項目(c.ops) }))).toEqual([
+      {
+        type: 'Task',
+        ops: [
+          ['add', '/fields/System.Title', 'タスク分解'],
+          ['add', '/fields/System.IterationPath', S12],
+          ['add', '/fields/System.AreaPath', AREA],
+          ['add', '/fields/System.Tags', 'app-decompose'],
+          ['add', '/relations/-', 親のリンク(121)],
+        ],
+      },
+      {
+        type: 'Task',
+        ops: [
+          ['add', '/fields/System.Title', 'チームタスク'],
+          ['add', '/fields/System.IterationPath', 'スクラムアプリ'],
+          ['add', '/fields/System.AreaPath', AREA],
+        ],
+      },
+    ]);
+  });
+
+  it('DEVOPS-DATA-SOURCE-73 ストーリーの作成は、要求のレベルの既定の種類で、タイトル・バックログの一番上のパス・チームの既定のエリアだけを送り、親のリンクを付けない', async () => {
+    // why: チームが決めた既定の種類(1 つ目とは限らない)で作り、親の Feature はこのストーリーでは付けないため(計画 devops-work-item-create の D2、D4、Q2)
+    const { ds, devops } = await setupWithFake({ process: 'custom', defaultPbiType: 'Ticket' });
+    const created = await ds.pbis.create({ title: '新しいストーリー' });
+    expect({
+      送った: devops.workItemCreates().map((c) => ({ type: c.type, ops: 送った項目(c.ops) })),
+      読み直し: must(await ds.pbis.get(created.id)).fields.state,
+    }).toEqual({
+      送った: [
+        {
+          type: 'Ticket',
+          ops: [
+            ['add', '/fields/System.Title', '新しいストーリー'],
+            ['add', '/fields/System.IterationPath', 'スクラムアプリ'],
+            ['add', '/fields/System.AreaPath', AREA],
+          ],
+        },
+      ],
+      読み直し: 'new',
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-74 親の付け替えは、読んだ rev の確かめと、今の親のリンクを(並びの位置で)外す操作と、新しい親のリンクを足す操作を、この順に 1 回の更新で送る', async () => {
+    // why: DevOps は親を 1 つしか持てないので、外すのと足すのを 1 回の更新にし、途中で失敗して親の無いタスクが残らないようにするため(計画 devops-work-item-create の D6)
+    // 依存のリンクを 2 つ持つタスクにし、親のリンクの位置が 0 でないことを確かめる
+    const { ds, devops } = await setupWithFake({
+      data: data({ pbis: [pbi(121), pbi(122)], tasks: [task(1, null), task(2, null), task(3, 121, { predecessorIds: [1, 2] })] }),
+    });
+    const 読んだ = must(await ds.tasks.get(3));
+    await ds.tasks.save(読んだ.attachTo(122));
+    expect(devops.workItemPatches().map((p) => ({ id: p.id, ops: 送った項目(p.ops) }))).toEqual([
+      {
+        id: 3,
+        ops: [
+          ['test', '/rev', 読んだ.rev],
+          ['remove', '/relations/2', undefined],
+          ['add', '/relations/-', 親のリンク(122)],
+        ],
+      },
+    ]);
+  });
+
+  it('DEVOPS-DATA-SOURCE-75 作成の権限が無ければ、400 の TF237111 でも 403 でも、権限が無いとして失敗する', async () => {
+    // why: PIM の writer が切れた人に、「届きません」ではなく権限が無いことを知らせるため(#25)
+    const 結果 = async (status: 400 | 403) => {
+      const connection = connectionSeed({ permissions: [{ teamId: TEAM_A.id, read: true, write: status !== 400 }] });
+      const { ds, devops } = await setupWithFake({}, { connection });
+      if (status === 403)
+        devops.respond('_apis/wit/workitems/$', { status: 403, body: JSON.stringify({ message: 'TF401019: access denied' }) });
+      return failureOf(ds.tasks.create({ title: '題名', parentId: null, iterationPath: S12 }));
+    };
+    expect({ 'TF237111 の 400': await 結果(400), 403: await 結果(403) }).toEqual({ 'TF237111 の 400': 'forbidden', 403: 'forbidden' });
+  });
+
+  it('DEVOPS-DATA-SOURCE-76 DevOps が作成を受け付けないか、チームの既定のエリアが無ければ、作ったことにせず、届かないときと同じ失敗(unavailable)にする', async () => {
+    // why: 無いスプリントや規則に合わない値で断られたときに、作れたように見せないため。エリアが無いと作ったものがチームの範囲に入らないため(計画 devops-work-item-create の D1)
+    const 断られる = await setupWithFake();
+    const エリアが無い = await setupWithFake({ teamAreas: [] });
+    expect({
+      無いスプリント: await failureOf(断られる.ds.tasks.create({ title: '題名', parentId: null, iterationPath: 'スクラムアプリ\\無い' })),
+      エリアが無い: await failureOf(エリアが無い.ds.pbis.create({ title: '題名' })),
+      作った: (await 断られる.ds.query.listBacklog()).teamTasks.length,
+      エリアが無いときに送った: エリアが無い.devops.workItemCreates().length,
+    }).toEqual({ 無いスプリント: 'unavailable', エリアが無い: 'unavailable', 作った: 0, エリアが無いときに送った: 0 });
+  });
+
+  it('DEVOPS-DATA-SOURCE-77 作成の URL のパスには、プロセスの設定で読んだ種類の名前をエンコードして入れる', async () => {
+    // why: URL のパスに入れる値で別の API へトークン付きで送らないよう、DevOps から読んだ種類の名前だけを、区切りにならない形で入れるため(docs/design/security.md、計画 devops-work-item-create の Q3)
+    const { ds, devops } = await setupWithFake({ process: 'agile' });
+    await ds.pbis.create({ title: '題名' });
+    expect(devops.requests().filter((r) => r.includes('/_apis/wit/workitems/$'))).toEqual([
+      `/my-org/${PROJECT.id}/_apis/wit/workitems/$User%20Story`,
+    ]);
   });
 });

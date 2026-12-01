@@ -474,6 +474,99 @@ for (const { create } of readers) {
     });
   });
 
+  describe('作業項目の作成と親の付け替え', () => {
+    it('PORT-CONTRACT-24 保存した作業項目と作った作業項目は、保存の結果と同じ rev で、変わった作業項目に出る', async () => {
+      // why: 取り込みで自分の変更を見分けるのに、保存の結果の rev と、変わった作業項目に出る rev が同じであることを使うため(計画 external-changes-sync の D2)
+      let now = T1;
+      const ds = await create(seed, () => now);
+      now = T2;
+      const saved = await ds.tasks.save(must(await ds.tasks.get(301)).changeState('inProgress'));
+      const created = await ds.tasks.create({ title: '新しいタスク', parentId: null, iterationPath: 'P' });
+      const changed = await ds.query.listChangedSince(T1);
+      const revOf = (id: number) => changed.tasks.find((t) => t.id === id)?.rev;
+      expect({ 保存: revOf(301), 作成: revOf(created.id) }).toEqual({
+        保存: saved.kind === 'saved' ? saved.value.rev : null,
+        作成: created.rev,
+      });
+    });
+
+    it('PORT-CONTRACT-11 タスクを作ると新しい ID で作られ、指定した親とスプリントの一覧に出る', async () => {
+      // why: 一覧で足したタスクが、そのままスプリント画面とバックログに出るようにするため
+      const ds = await create(seed, () => T1);
+      const created = await ds.tasks.create({ title: '新しいタスク', parentId: 201, iterationPath: 'P\\S2' });
+      const { tasks } = await ds.query.listSprintWorkItems('P\\S2');
+      expect({
+        新しい: !seed.tasks.some((t) => t.id === created.id),
+        一覧にある: ids(tasks).includes(created.id),
+        parentId: created.fields.parentId,
+      }).toEqual({
+        新しい: true,
+        一覧にある: true,
+        parentId: 201,
+      });
+    });
+
+    it('PORT-CONTRACT-55 ストーリーを作ると、新規の状態で親もスプリントも無いまま、バックログの最後に出る', async () => {
+      // why: バックログで足したストーリーを、まだ計画していないストーリーとして一覧の最後に出し、そこから並べ替えや計画に進めるため(計画 pbi-detail の Q3)
+      const ds = await create(seed, () => T1);
+      const created = await ds.pbis.create({ title: '新しいストーリー' });
+      const { pbis } = await ds.query.listBacklog();
+      expect({
+        新しい: !seed.pbis.some((p) => p.id === created.id),
+        fields: created.fields,
+        featureId: created.featureId,
+        読み直し: must(await ds.pbis.get(created.id)).fields,
+        バックログの最後: pbis.at(-1)?.id === created.id,
+      }).toEqual({
+        新しい: true,
+        fields: { title: '新しいストーリー', state: 'new', iterationPath: 'P', description: '', acceptanceCriteria: '' },
+        featureId: null,
+        読み直し: { title: '新しいストーリー', state: 'new', iterationPath: 'P', description: '', acceptanceCriteria: '' },
+        バックログの最後: true,
+      });
+    });
+
+    it('PORT-CONTRACT-56 タグを付けてタスクを作ると、読み直したときに同じタグと、未着手・未割当を返す', async () => {
+      // why: 「タスク分解」の自動作成はタグで見分けるので、作ったタスクのタグが読み直しても残っている必要があるため(計画 decompose-task)
+      const ds = await create(seed, () => T1);
+      const created = await ds.tasks.create({ title: 'タスク分解', parentId: 204, iterationPath: 'P\\S2', tags: ['app-decompose'] });
+      const 読み直し = must(await ds.tasks.get(created.id)).fields;
+      expect({ tags: 読み直し.tags, state: 読み直し.state, assignedTo: 読み直し.assignedTo, parentId: 読み直し.parentId }).toEqual({
+        tags: ['app-decompose'],
+        state: 'todo',
+        assignedTo: null,
+        parentId: 204,
+      });
+    });
+
+    it('PORT-CONTRACT-57 チームタスクに親を付けて保存すると、その PBI の子タスクとして読め、チームタスクから消える', async () => {
+      // why: バックログでチームタスクをストーリーに移したら、DevOps でもそのストーリーの子になり、ストーリーの状態の計算に入るようにするため(計画 task-parking)
+      const ds = await create(seed, () => T1);
+      const 読んだ = must(await ds.tasks.get(304));
+      const result = await ds.tasks.save(読んだ.attachTo(204));
+      const { teamTasks } = await ds.query.listBacklog();
+      expect({
+        // 保存の結果の rev は、自分の保存を数えないために使う(計画 external-changes-sync の D2)
+        result: result.kind === 'saved' ? [result.value.fields.parentId, result.value.rev > 読んだ.rev] : result.kind,
+        子タスク: ids(await ds.query.listChildTasks(204)),
+        親: (await ds.query.getTask(304))?.parent?.id,
+        チームタスク: ids(teamTasks).includes(304),
+      }).toEqual({ result: [204, true], 子タスク: [304, 305], 親: 204, チームタスク: false });
+    });
+
+    it('PORT-CONTRACT-58 親のあるタスクを別の PBI に付け替えると、新しい PBI の子タスクにだけ出て、前の PBI の子タスクから消える', async () => {
+      // why: DevOps は親を 1 つしか持てないので、付け替えで前の親のリンクが残ると、2 つのストーリーの状態の計算に同じタスクが入るか、保存できなくなるため
+      const ds = await create(seed, () => T1);
+      const result = await ds.tasks.save(must(await ds.tasks.get(305)).attachTo(201));
+      expect({
+        result: result.kind,
+        新しい親: ids(await ds.query.listChildTasks(201)),
+        前の親: ids(await ds.query.listChildTasks(204)),
+        親: must(await ds.tasks.get(305)).fields.parentId,
+      }).toEqual({ result: 'saved', 新しい親: [301, 302, 305], 前の親: [], 親: 201 });
+    });
+  });
+
   describe('Wiki のページの保存', () => {
     it('PORT-CONTRACT-14 Wiki のページを新しく作ると版が返り、次から読める', async () => {
       // why: 作った後の保存を、返った版で競合を確かめながら行うため
@@ -520,23 +613,6 @@ for (const { create } of readers) {
 }
 
 for (const { create } of allMethods) {
-  describe('ポートの読み取り', () => {
-    it('PORT-CONTRACT-24 保存した作業項目と作った作業項目は、保存の結果と同じ rev で、変わった作業項目に出る', async () => {
-      // why: 取り込みで自分の変更を見分けるのに、保存の結果の rev と、変わった作業項目に出る rev が同じであることを使うため(計画 external-changes-sync の D2)
-      let now = T1;
-      const ds = await create(seed, () => now);
-      now = T2;
-      const saved = await ds.tasks.save(must(await ds.tasks.get(301)).changeState('inProgress'));
-      const created = await ds.tasks.create({ title: '新しいタスク', parentId: null, iterationPath: 'スクラムアプリ' });
-      const changed = await ds.query.listChangedSince(T1);
-      const revOf = (id: number) => changed.tasks.find((t) => t.id === id)?.rev;
-      expect({ 保存: revOf(301), 作成: revOf(created.id) }).toEqual({
-        保存: saved.kind === 'saved' ? saved.value.rev : null,
-        作成: created.rev,
-      });
-    });
-  });
-
   describe('ポートの書き込み', () => {
     it('PORT-CONTRACT-10 まとめて保存すると 1 件ずつ結果を返し、競合しなかった分は反映される', async () => {
       // why: $batch は 1 つのトランザクションにならないので、失敗した分だけ画面を戻すため(ADR-0009)
@@ -548,22 +624,6 @@ for (const { create } of allMethods) {
       expect({ kinds: results.map((r) => r.kind), state301: must(await ds.tasks.get(301)).fields.state }).toEqual({
         kinds: ['saved', 'conflict'],
         state301: 'done',
-      });
-    });
-
-    it('PORT-CONTRACT-11 タスクを作ると新しい ID で作られ、指定した親とスプリントの一覧に出る', async () => {
-      // why: 一覧で足したタスクが、そのままスプリント画面とバックログに出るようにするため
-      const ds = await create(seed, () => T1);
-      const created = await ds.tasks.create({ title: '新しいタスク', parentId: 201, iterationPath: 'P\\S2' });
-      const { tasks } = await ds.query.listSprintWorkItems('P\\S2');
-      expect({
-        新しい: !seed.tasks.some((t) => t.id === created.id),
-        一覧にある: ids(tasks).includes(created.id),
-        parentId: created.fields.parentId,
-      }).toEqual({
-        新しい: true,
-        一覧にある: true,
-        parentId: 201,
       });
     });
 

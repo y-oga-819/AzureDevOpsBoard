@@ -8,6 +8,7 @@ import type { DataSource } from '../../src/ports/data-source.js';
 import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed, sprintId } from '../../src/ports/mock/sample-seed.js';
+import { startDevOpsApp } from '../support/devops-app.js';
 import { must } from '../support/must.js';
 import { PROJECT, TEAM_A, connectionSeed } from '../support/connection-seed.js';
 
@@ -107,6 +108,29 @@ describe('チームタスクを PBI のタスクにする', () => {
       タスク: { rev: 2, parentId: 127, iterationPath: ルート, state: 'todo' },
       PBIの保存された状態: 'approved',
     });
+  });
+
+  it('PARKING-API-20 DevOps 版でも、チームタスクに親を付けると DevOps で PBI の子になり、PBI の状態が書き戻される', async () => {
+    // why: チームタスクを PBI に移す流れはモック版で作ったので、DevOps 版に切り替えても同じ流れで本物の DevOps の親子のリンクを書くことを、API で確かめるため(計画 devops-work-item-create)
+    const now = new Date('2026-11-27T01:10:00.000Z');
+    const { data, 呼ぶ, close } = await startDevOpsApp({ port: PORT, staticRoot, today: TODAY, now: () => now, data: sampleSeed(TODAY) });
+    try {
+      const res = await 呼ぶ('PATCH', '/api/tasks/171/parent', { parentId: 127, sprintId: sprintId(12) });
+      const { teamTasks } = await data.query.listBacklog();
+      expect({
+        結果: res.body,
+        子タスク: (await data.query.listChildTasks(127)).map((t) => [t.id, t.iterationPath]),
+        チームタスク: teamTasks.some((t) => t.id === 171),
+        PBIの保存された状態: must(await data.pbis.get(127)).fields.state,
+      }).toEqual({
+        結果: { kind: 'saved', task: { id: 171 } },
+        子タスク: [[171, スプリント12]],
+        チームタスク: false,
+        PBIの保存された状態: 'committed',
+      });
+    } finally {
+      await close();
+    }
   });
 
   it('PARKING-API-4 スプリント未設定のチームタスクに、スプリントを渡して親を付けると、そのスプリントに入る', async () => {
