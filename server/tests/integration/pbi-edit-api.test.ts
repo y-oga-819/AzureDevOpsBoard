@@ -384,6 +384,32 @@ describe('PBI の API の失敗', () => {
     });
   });
 
+  it('PBI-EDIT-API-20 DevOps 版でも、Feature を選んでストーリーを追加すると、DevOps でその Feature の子になる', async () => {
+    // why: 候補の確かめから作成までを DevOps 版に切り替えても同じ API で通し、選んだ Feature の下に本物の DevOps で作られることを確かめるため(計画 devops-story-feature-link)
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
+    const az = new FakeAz();
+    az.set('ok', [signedIn]);
+    cleanups.push(
+      () => devops.close(),
+      () => az.restore(),
+    );
+    const data = createAdoDataSource({
+      settings: createMemorySettingsStore(チームAの設定),
+      organizationBaseUrl: devops.organizationBaseUrl,
+    });
+    const res = await 呼ぶ(data, 'POST', '', { title: 'CSV を書き出す', featureId: 111 });
+    const id = (res.body as { pbi: { id: number } }).pbi.id;
+    expect({
+      res,
+      Feature: must(await data.pbis.get(id)).featureId,
+      Featureのストーリー: (await data.query.listPbisOfFeatures([111])).some((p) => p.id === id),
+    }).toEqual({
+      res: { status: 200, body: { kind: 'created', pbi: { id } } },
+      Feature: 111,
+      Featureのストーリー: true,
+    });
+  });
+
   it('PBI-EDIT-API-12 取り下げの保存の直前に他の更新が入ったら、読み直して取り下げる', async () => {
     // why: 取り下げは今の状態がどれでも取り下げる操作なので、他の人の変更と競合したときも、読み直して取り下げを当てるため(他の人の変更は消さない)
     const base = mockData();
