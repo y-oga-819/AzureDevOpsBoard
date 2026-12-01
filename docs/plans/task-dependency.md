@@ -191,6 +191,7 @@ predecessors: { id: number; title: string | null; state: 'todo' | 'inProgress' |
 | ID | テスト名 | 状態 |
 |---|---|---|
 | SPRINT-BOARD-API-20 | カードに着手可能か依存待ちを返し、スプリントの外の依存の先は状態を読んで決める | 新規 |
+| TASK-DETAIL-API-1 | タスクの番号、タイトル、状態、スプリント名、担当、親 PBI、メモ、依存するタスクを返し、担当が自分かを返す(スプリントの id も返す) | 変更 |
 | TASK-DEPENDENCY-API-1 | タスク詳細は依存するタスクを番号・題名・状態で返し、読めないものは題名と状態を空で返す | 新規 |
 | TASK-DEPENDENCY-API-2 | 依存を足すと保存して依存するタスクを返し、もう足してあれば保存しない | 新規 |
 | TASK-DEPENDENCY-API-3 | 依存を外すと保存し、もう無ければ保存しない | 新規 |

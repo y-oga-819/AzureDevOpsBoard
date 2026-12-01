@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { createTaskCreateService } from '../application/task/task-create-service.js';
+import { createTaskDependencyService } from '../application/task/task-dependency-service.js';
 import { createTaskDetailService } from '../application/task/task-detail-service.js';
 import { createTaskMoveService } from '../application/task/task-move-service.js';
 import { createTaskParkingService } from '../application/task/task-parking-service.js';
@@ -29,6 +30,7 @@ export function taskRoutes(data: DataSource, settings: SettingsStore, today: () 
   const creates = createTaskCreateService(data, settings, log);
   const parking = createTaskParkingService(data, settings, log);
   const moves = createTaskMoveService(data, settings, today, log);
+  const dependencies = createTaskDependencyService(data, settings);
   const routes = new Hono();
 
   // タスク詳細のスプリントと親ストーリーの候補(計画 task-move)。/:id より先に置く
@@ -97,6 +99,27 @@ export function taskRoutes(data: DataSource, settings: SettingsStore, today: () 
     if (!isId(id) || (base !== null && !isId(base)) || (parentId !== null && !isId(parentId)))
       return c.json({ error: 'invalidRequest' }, 400);
     return c.json(await moves.changeParent(id, base, parentId));
+  });
+
+  // 依存するタスクの候補・足す・外す(計画 task-dependency)。番号は数字だけを受け付ける
+  routes.get('/:id/predecessor-choices', async (c) => {
+    const id = idOf(c.req.param('id'));
+    if (!isId(id)) return c.json({ error: 'invalidRequest' }, 400);
+    return c.json(await dependencies.getChoices(id));
+  });
+
+  routes.post('/:id/predecessors', async (c) => {
+    const id = idOf(c.req.param('id'));
+    const { predecessorId } = await bodyOf(c.req);
+    if (!isId(id) || !isId(predecessorId)) return c.json({ error: 'invalidRequest' }, 400);
+    return c.json(await dependencies.addPredecessor(id, predecessorId));
+  });
+
+  routes.delete('/:id/predecessors/:predecessorId', async (c) => {
+    const id = idOf(c.req.param('id'));
+    const predecessorId = idOf(c.req.param('predecessorId'));
+    if (!isId(id) || !isId(predecessorId)) return c.json({ error: 'invalidRequest' }, 400);
+    return c.json(await dependencies.removePredecessor(id, predecessorId));
   });
 
   // チームタスクを PBI の作業にする(計画 task-parking)。sprintId はチームのスプリントの一覧と照らしてから使う

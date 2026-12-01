@@ -252,10 +252,11 @@ describe('カードの着手可能と依存待ち', () => {
       t.id === 134 ? { ...t, predecessorIds: [118] } : t.id === 142 ? { ...t, predecessorIds: [160] } : t,
     );
     const { body } = await getSprintBoard(mockData({ ...seed, tasks }));
-    const view = body as { lanes: { tasks: { id: number; readiness: unknown }[] }[]; teamLane: { tasks: { id: number; readiness: unknown }[] } };
-    const readiness = Object.fromEntries(
-      [...view.lanes.flatMap((l) => l.tasks), ...view.teamLane.tasks].map((t) => [t.id, t.readiness]),
-    );
+    const view = body as {
+      lanes: { tasks: { id: number; readiness: unknown }[] }[];
+      teamLane: { tasks: { id: number; readiness: unknown }[] };
+    };
+    const readiness = Object.fromEntries([...view.lanes.flatMap((l) => l.tasks), ...view.teamLane.tasks].map((t) => [t.id, t.readiness]));
     expect(readiness).toEqual({
       131: null,
       132: null,

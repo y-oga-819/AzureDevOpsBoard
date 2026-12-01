@@ -2,7 +2,13 @@ import type { SettingsStore } from '../../ports/connection.js';
 import { DataSourceError, type DataSource } from '../../ports/data-source.js';
 import type { Person } from '../../ports/types.js';
 import { businessDays, type BusinessDays } from '../../domain/sprint/business-days.js';
-import { sprintBacklog, type CompletedPbi, type PbiLane, type TeamLane } from '../../domain/sprint/sprint-backlog.js';
+import {
+  outsidePredecessorIds,
+  sprintBacklog,
+  type CompletedPbi,
+  type PbiLane,
+  type TeamLane,
+} from '../../domain/sprint/sprint-backlog.js';
 import { adjacentSprints, selectSprint, sprintsAroundToday, type SprintRef } from '../../domain/sprint/sprint-navigation.js';
 import { sprintProgress, type SprintProgress } from '../../domain/sprint/sprint-progress.js';
 import { sprintSituation, type NoCurrentSprintReason } from '../../domain/sprint/sprint-situation.js';
@@ -89,7 +95,15 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
           data.query.getWikiPage(sprintPagePath(load.settings.team.name, sprint.path)),
         ]);
         const days = businessDays({ startDate, finishDate, today, ...calendar });
-        const backlog = sprintBacklog({ tasks: workItems.tasks, parents: workItems.parents, members });
+        // スプリントのタスクに無い依存の先だけを読む。依存の無いスプリントでは呼ばない(計画 task-dependency の D1)
+        const outside = outsidePredecessorIds(workItems.tasks);
+        const predecessors = outside.length === 0 ? [] : await data.query.listTasks(outside);
+        const backlog = sprintBacklog({
+          tasks: workItems.tasks,
+          parents: workItems.parents,
+          members,
+          predecessorStates: new Map(predecessors.map((t) => [t.id, t.state])),
+        });
         return {
           kind: 'found',
           sprint: { id: sprint.id, name: sprint.name, startDate, finishDate, businessDays: days },

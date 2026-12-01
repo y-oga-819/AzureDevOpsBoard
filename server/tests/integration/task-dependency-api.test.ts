@@ -91,7 +91,11 @@ describe('タスク詳細の依存するタスク', () => {
     const 一回目 = await 外す(data, 133, 132);
     const 二回目 = await 外す(data, 133, 132);
     const 保存した = { status: 200, body: { kind: 'saved', task: { id: 133, rev: 2, predecessors: [] } } };
-    expect({ 一回目, 二回目, タスク: await 依存(data, 133) }).toEqual({ 一回目: 保存した, 二回目: 保存した, タスク: { rev: 2, 依存の先: [] } });
+    expect({ 一回目, 二回目, タスク: await 依存(data, 133) }).toEqual({
+      一回目: 保存した,
+      二回目: 保存した,
+      タスク: { rev: 2, 依存の先: [] },
+    });
   });
 
   it('TASK-DEPENDENCY-API-4 自分や、たどると自分に戻るタスクを足そうとすると、何も保存せずに循環を返す', async () => {
