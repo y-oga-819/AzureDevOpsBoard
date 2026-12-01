@@ -1,6 +1,6 @@
 # ADR-0020: 作業項目の種類・状態・並び順は DevOps のチームのバックログ設定から読み、Epic と Feature は読み取り専用の値として扱い、Epic を選んで絞り込めるようにする
 
-- 状態: 採用(2026-11-30)
+- 状態: 一部置き換え([ADR-0021](0021-epic-filter-keeps-loose-stories-and-plan-pane.md)。Epic で絞る画面と対象)
 - 関連: [ADR-0011](0011-repositories-per-work-item-and-queries.md)、[ADR-0004](0004-devops-as-single-source.md)、[ADR-0009](0009-patch-changed-fields-with-rev.md)、[データの置き場所](../design/data-mapping.md)、[DevOps 版](../../server/src/ports/ado/ado-data-source.ts)、[PBI の状態の計算](../../server/src/domain/work-item/pbi-rollup.ts)
 
 ## 背景(なぜ決める必要があるか)
