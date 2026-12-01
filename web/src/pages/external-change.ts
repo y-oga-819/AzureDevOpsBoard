@@ -2,7 +2,7 @@ import type { TaskDetail } from '../api/tasks';
 import { clock } from './task-edits';
 
 /** お知らせに出す項目。詳細で変えられる項目だけ(計画 external-change-notice の Q3) */
-export type ChangedField = 'title' | 'state' | 'assignee' | 'memo';
+export type ChangedField = 'title' | 'state' | 'sprint' | 'parent' | 'assignee' | 'memo';
 /** 項目の様子。取り込んだ・書きかけを残している・比較パネルを出している */
 export type FieldStatus = 'applied' | 'draft' | 'panel';
 
@@ -13,12 +13,29 @@ export interface ExternalChange {
   at: string;
 }
 
-const FIELDS: readonly ChangedField[] = ['title', 'state', 'assignee', 'memo'];
-const LABELS: Record<ChangedField, string> = { title: 'タイトル', state: '状態', assignee: '担当', memo: 'メモ' };
+const FIELDS: readonly ChangedField[] = ['title', 'state', 'sprint', 'parent', 'assignee', 'memo'];
+const LABELS: Record<ChangedField, string> = {
+  title: 'タイトル',
+  state: '状態',
+  sprint: 'スプリント',
+  parent: '親ストーリー',
+  assignee: '担当',
+  memo: 'メモ',
+};
 
-/** 画面に出している値を比べられる形にする(担当は表示名と、自分か) */
-const shownValue = (task: TaskDetail, field: ChangedField): string =>
-  JSON.stringify(field === 'assignee' ? [task.assignee?.displayName ?? null, task.assignedToMe] : task[field]);
+/** 画面に出している値を比べられる形にする(担当は表示名と自分か、スプリントは id、親は番号。計画 task-move) */
+const shownValue = (task: TaskDetail, field: ChangedField): string => {
+  switch (field) {
+    case 'assignee':
+      return JSON.stringify([task.assignee?.displayName ?? null, task.assignedToMe]);
+    case 'sprint':
+      return JSON.stringify(task.sprintId);
+    case 'parent':
+      return JSON.stringify(task.parent?.id ?? null);
+    default:
+      return JSON.stringify(task[field]);
+  }
+};
 
 /**
  * 前に出していた詳細と、読み直した詳細を比べる(計画 external-change-notice)。
