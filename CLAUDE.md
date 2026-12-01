@@ -14,8 +14,9 @@ Azure DevOps(Boards と Wiki)にデータを置いたまま、スクラムのイ
 | `mise run docs:spec [絞り込み]` | テストから仕様一覧を出す(テストが仕様の正本) |
 | `mise run plan:verify <計画>` | 計画のテストケース一覧とテストを照合する |
 | `mise run //server:dev` / `mise run //web:dev` | 開発用に起動する(既定はモック版) |
+| `mise run package` | 利用者に配る zip を作る([配り方](docs/release.md)) |
 
-データの取り口は環境変数 `BOARD_DATA_SOURCE` で切り替える。`mock`(既定。サンプルデータ、認証なし)か `ado`(Azure DevOps。`az login` が要る)。共通タスク(`check` など)はモック版だけで通る。
+データの取り口は環境変数 `BOARD_DATA_SOURCE` で切り替える。`mock`(開発のタスクの既定。サンプルデータ、認証なし)か `ado`(Azure DevOps。`az login` が要る)。利用者向けの `npm start` だけは既定が `ado`([ADR-0024](docs/adr/0024-distribute-prebuilt-zip.md))。共通タスク(`check` など)はモック版だけで通る。
 
 ## 進め方
 

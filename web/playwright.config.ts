@@ -22,7 +22,7 @@ export default defineConfig({
       },
     },
   ],
-  // ビルドした画面(dist)を、モック版のサーバーが配る。利用者の npm start と同じ経路
+  // ビルドした画面(dist)を、モック版のサーバーが配る(画面の配り方は利用者の npm start と同じ。サーバーはビルドせずに tsx で動かす)
   webServer: {
     command: 'npx --prefix ../server tsx ../server/src/main.ts',
     url: `http://127.0.0.1:${PORT}/`,
