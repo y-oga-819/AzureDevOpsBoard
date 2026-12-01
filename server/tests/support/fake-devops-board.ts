@@ -29,6 +29,10 @@ import type { PbiFields, PbiState, Person, PortfolioState, TaskFields, TaskState
  *   `test /rev` が合わなければ revMismatchStatus(既定は 412。本物の状態コードは確かめていない)。書けないチームのエリアの作業項目は 400 と TF237111(作成と同じ。推測)
  *   書けるのはタイトル・状態・スプリント・担当・説明・完了条件だけ。知らない項目・状態の名前・人は 400。説明などは送られた HTML のまま持つ
  *   担当は uniqueName(`<id>@contoso.com`)で受け付け、空の文字で外す。Content-Type が application/json-patch+json でなければ 415(推測)。応答は、まとめての取得の 1 件と同じ形
+ *   タスクの親のリンクは、`remove /relations/<位置>`(その位置が親のリンクのときだけ)で外し、`add /relations/-` で付ける。親が既にあるのに付けると 400(計画 devops-work-item-create の D7。推測)
+ * - 作業項目の作成(`wit/workitems/$<種類>` の POST。validateOnly のときは扱わず fake-devops.ts に任せる)は、seed の写しにタスクかストーリーを足す(計画 devops-work-item-create の D7)
+ *   番号は今ある最大の番号の次、rev は 1、状態はその種類の最初の状態、並び順の値は無し。種類がタスクか要求のレベルの種類でなければ 400
+ *   タイトルが無い、スプリントがバックログの一番上のパスかチームのスプリントでない、知らない項目は 400(推測)。エリアが無ければプロジェクトの一番上、書けないチームのエリアなら 400 と TF237111
  */
 export interface FakeBoardOptions {
   /** このデータを持つチーム */
@@ -65,6 +69,8 @@ export interface FakeBoardOptions {
   revMismatchStatus?: number;
   /** Wiki のページの PUT で、版が合わないとき・既にあるページを作ろうとしたときの状態コード。既定は 412 */
   wikiMismatchStatus?: number;
+  /** 要求のレベルの既定の種類(バックログ設定の defaultWorkItemType)。既定は要求のレベルの 1 つ目の種類 */
+  defaultPbiType?: string;
   /** Wiki のページの PUT を、版に関係なくこの応答で断る(権限や規則で断られた場合を作るため) */
   rejectWikiWrites?: { status: number; message: string };
 }
@@ -72,6 +78,13 @@ export interface FakeBoardOptions {
 /** 偽のサーバーが受け取った作業項目の更新(JSON Patch) */
 export interface FakeWorkItemPatch {
   id: number;
+  ops: { op: string; path: string; value?: unknown }[];
+}
+
+/** 偽のサーバーが受け取った作業項目の作成(JSON Patch) */
+export interface FakeWorkItemCreate {
+  /** URL の `$<種類>` の種類 */
+  type: string;
   ops: { op: string; path: string; value?: unknown }[];
 }
 
@@ -305,6 +318,18 @@ export const PROCESSES: Record<
   },
 };
 
+/** 親へのリンクの種類 */
+const PARENT_REL = 'System.LinkTypes.Hierarchy-Reverse';
+
+/** 親のリンクの値(`{ rel, url }`)から、リンクの先の番号を読む。親のリンクでなければ null */
+function linkTarget(value: unknown): number | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { rel, url } = value as { rel?: unknown; url?: unknown };
+  if (rel !== PARENT_REL || typeof url !== 'string') return null;
+  const id = Number(/\/_apis\/wit\/workItems\/(\d+)$/i.exec(url)?.[1]);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 /** DevOps の人の項目(IdentityRef)の形 */
 const identity = (person: Person) => ({ id: person.id, displayName: person.displayName, uniqueName: `${person.id}@contoso.com` });
 
@@ -349,8 +374,13 @@ export function createFakeBoard(
   const changedAt = new Map(Object.entries(options.changedAt ?? {}).map(([id, at]) => [Number(id), at]));
   const changedBy = new Map(Object.entries(options.changedBy ?? {}).map(([id, person]) => [Number(id), person]));
   const patches: FakeWorkItemPatch[] = [];
+  const creates: FakeWorkItemCreate[] = [];
+  /** 作成で作った作業項目の種類とエリア */
+  const createdTypes = new Map<number, string>();
+  const createdAreas = new Map<number, string>();
   const removed = new Set(options.removedTaskIds ?? []);
   const unreadable = new Set(options.unreadableIds ?? []);
+  // 作成で作った作業項目には並び順の値を付けない(計画 devops-work-item-create の D5)ので、ここに足す
   const noPriority = new Set(options.noPriorityIds ?? []);
   const wikiVersions = new Map(data.wikiPages.map((p) => [p.path, 1]));
   const wikiWrites: FakeWikiWrite[] = [];
@@ -384,11 +414,11 @@ export function createFakeBoard(
   const items = () => {
     const defaultArea = `${projectName}\\${teamName}`;
     const areaOf = (id: number, inTeamScope = true) =>
-      options.areaPaths?.[id] ?? (inTeamScope ? defaultArea : `${projectName}\\別のチーム`);
+      options.areaPaths?.[id] ?? createdAreas.get(id) ?? (inTeamScope ? defaultArea : `${projectName}\\別のチーム`);
     const changedAtOf = (id: number) => changedAt.get(id) ?? DEFAULT_CHANGED_AT;
     const tasks = data.tasks.map((t, index) => ({
       id: t.id,
-      type: options.workItemTypes?.[t.id] ?? process.taskType,
+      type: options.workItemTypes?.[t.id] ?? createdTypes.get(t.id) ?? process.taskType,
       state: stateNames.get(t.id) ?? process.taskStates[removed.has(t.id) ? 'removed' : t.state],
       iterationPath: t.iterationPath,
       areaPath: areaOf(t.id),
@@ -404,7 +434,7 @@ export function createFakeBoard(
       },
     }));
     const pbis = data.pbis.map((p, index) => {
-      const pbiType = pbiTypeOf(index);
+      const pbiType = process.pbiTypes.find((t) => t.name === createdTypes.get(p.id)) ?? pbiTypeOf(index);
       return {
         id: p.id,
         type: pbiType.name,
@@ -461,10 +491,11 @@ export function createFakeBoard(
     return all.map(({ parent, predecessors, ...item }) => ({
       ...item,
       fields: { ...item.fields, ...(parent === null ? {} : { 'System.Parent': parent }) },
+      // 親のリンクは依存のリンクの後ろに置く(位置を 0 と決め打ちした実装を見つけるため。計画 devops-work-item-create の D7)
       relations: [
-        ...(parent === null ? [] : [link('System.LinkTypes.Hierarchy-Reverse', parent)]),
-        ...all.filter((child) => child.parent === item.id).map((child) => link('System.LinkTypes.Hierarchy-Forward', child.id)),
         ...predecessors.map((id) => link('System.LinkTypes.Dependency-Reverse', id)),
+        ...all.filter((child) => child.parent === item.id).map((child) => link('System.LinkTypes.Hierarchy-Forward', child.id)),
+        ...(parent === null ? [] : [link('System.LinkTypes.Hierarchy-Reverse', parent)]),
       ],
     }));
   };
@@ -563,6 +594,13 @@ export function createFakeBoard(
   const isStateOf = (type: string, name: unknown) =>
     process.types.find((t) => t.name === type)?.states.some(([state]) => state === name) === true;
 
+  /** 作業項目に自分の変更の版を付ける(rev を 1 増やし、変わった時刻と最後に変えた人を付ける) */
+  const bump = (id: number) => {
+    revs.set(id, (revs.get(id) ?? 1) + 1);
+    changedAt.set(id, now().toISOString());
+    changedBy.set(id, data.me);
+  };
+
   /** 作業項目の更新(計画 devops-work-item-save の D6) */
   const updateWorkItem = (id: number, ops: FakeWorkItemPatch['ops'], url: URL, contentType: string): Handled => {
     patches.push({ id, ops });
@@ -590,8 +628,31 @@ export function createFakeBoard(
     const target: { title: string; iterationPath: string; description: string } | undefined = task ?? pbi;
     if (target === undefined) return { status: 400, body: { message: 'fake: unsupported work item type' } };
     const invalid = { status: 400, body: { message: 'fake: invalid patch' } };
+    // リンクの操作を先に確かめ、断るときは何も変えない。位置は更新の前のリンクの並びで数える
+    let parent = task?.parentId ?? null;
     for (const op of ops) {
-      if (op.op === 'test') continue;
+      const at = /^\/relations\/(\d+|-)$/.exec(op.path)?.[1];
+      if (at === undefined) continue;
+      if (task === undefined) return invalid;
+      if (op.op === 'remove' && at !== '-') {
+        if (item.relations[Number(at)]?.rel !== PARENT_REL || parent === null) return invalid;
+        parent = null;
+      } else if (op.op === 'add' && at === '-') {
+        const parentId = linkTarget(op.value);
+        if (parentId === null || parentId === id || !items().some((i) => i.id === parentId)) return invalid;
+        if (parent !== null) {
+          return {
+            status: 400,
+            body: {
+              message: 'TF201036: You cannot add a Parent link to this work item because a work item can have only one Parent link.',
+            },
+          };
+        }
+        parent = parentId;
+      } else return invalid;
+    }
+    for (const op of ops) {
+      if (op.op === 'test' || op.path.startsWith('/relations/')) continue;
       const field = op.path.replace(/^\/fields\//, '');
       const value = op.value;
       if (op.op !== 'add' && op.op !== 'replace') return invalid;
@@ -608,6 +669,11 @@ export function createFakeBoard(
         task.assignedTo = person;
       } else return invalid;
     }
+    // 親子のリンクを付け外ししたら、相手(前の親と新しい親)にも版を付ける(計画 devops-work-item-create の D8。推測)
+    if (task !== undefined && task.parentId !== parent) {
+      for (const other of [task.parentId, parent]) if (other !== null) bump(other);
+      task.parentId = parent;
+    }
     revs.set(id, rev + 1);
     changedAt.set(id, now().toISOString());
     changedBy.set(id, data.me);
@@ -617,11 +683,76 @@ export function createFakeBoard(
       : { status: 200, body: workItemJson(updated, { $expand: url.searchParams.get('$expand') ?? '' }) };
   };
 
+  /** 作業項目の作成(計画 devops-work-item-create の D7) */
+  const createWorkItem = (type: string, ops: FakeWorkItemCreate['ops'], url: URL, contentType: string): Handled => {
+    creates.push({ type, ops });
+    if (contentType !== 'application/json-patch+json') return { status: 415, body: { message: 'fake: use application/json-patch+json' } };
+    const isTask = type === process.taskType;
+    if (!isTask && !process.pbiTypes.some((t) => t.name === type)) {
+      return { status: 400, body: { message: `TF201037: fake: unsupported work item type ${type}` } };
+    }
+    const invalid = (message: string) => ({ status: 400, body: { message: `fake: ${message}` } });
+    const fields = new Map<string, unknown>();
+    let parentId: number | null = null;
+    for (const op of ops) {
+      if (op.op !== 'add') return invalid('unsupported operation');
+      if (op.path === '/relations/-') {
+        const target = linkTarget(op.value);
+        if (target === null || !isTask || parentId !== null || !items().some((i) => i.id === target)) return invalid('invalid relation');
+        parentId = target;
+        continue;
+      }
+      const field = op.path.replace(/^\/fields\//, '');
+      const allowed = ['System.Title', 'System.IterationPath', 'System.AreaPath', ...(isTask ? ['System.Tags'] : [])];
+      if (!allowed.includes(field) || typeof op.value !== 'string') return invalid(`unsupported field ${field}`);
+      fields.set(field, op.value);
+    }
+    const title = fields.get('System.Title');
+    if (typeof title !== 'string' || title === '') return invalid('the title is required');
+    const iterationPath = (fields.get('System.IterationPath') as string | undefined) ?? projectName;
+    if (iterationPath !== data.rootPath && !data.sprints.some((sp) => sp.path === iterationPath)) {
+      return { status: 400, body: { message: `TF401347: Invalid tree name given for work item -1, field 'System.IterationPath'.` } };
+    }
+    const areaPath = (fields.get('System.AreaPath') as string | undefined) ?? projectName;
+    if (!canWrite(areaPath)) {
+      return {
+        status: 400,
+        body: {
+          message: 'TF237111: The current user does not have permissions to save work items under the specified area path.',
+          typeKey: 'WorkItemTrackingAreaPathPermissionException',
+        },
+      };
+    }
+    const id = Math.max(0, ...items().map((i) => i.id)) + 1;
+    if (isTask) {
+      const tags = ((fields.get('System.Tags') as string | undefined) ?? '')
+        .split(';')
+        .map((t) => t.trim())
+        .filter((t) => t !== '');
+      data.tasks.push({ id, title, state: 'todo', assignedTo: null, iterationPath, description: '', parentId, predecessorIds: [], tags });
+    } else {
+      data.pbis.push({ id, title, state: 'new', iterationPath, description: '', acceptanceCriteria: '', featureId: null });
+    }
+    if (parentId !== null) bump(parentId);
+    createdTypes.set(id, type);
+    createdAreas.set(id, areaPath);
+    noPriority.add(id);
+    revs.set(id, 1);
+    changedAt.set(id, now().toISOString());
+    changedBy.set(id, data.me);
+    const created = items().find((i) => i.id === id);
+    return created === undefined
+      ? invalid('not created')
+      : { status: 200, body: workItemJson(created, { $expand: url.searchParams.get('$expand') ?? '' }) };
+  };
+
   return {
     teamId,
 
     /** 受け取った作業項目の更新(届いた順) */
     patches: () => [...patches],
+    /** 受け取った作業項目の作成(届いた順。validateOnly は含まない) */
+    creates: () => [...creates],
     wikiWrites: () => [...wikiWrites],
 
     authenticatedUser: () => ({
@@ -659,7 +790,7 @@ export function createFakeBoard(
         return { status: 200, body: { backlogIteration: { id: 'root', name: data.rootPath, path: '' }, workingDays: data.workingDays } };
       }
       if (teamPath === '_apis/work/backlogconfiguration' && method === 'GET') {
-        return { status: 200, body: backlogConfigurationJson(options.process ?? 'scrum') };
+        return { status: 200, body: backlogConfigurationJson(options.process ?? 'scrum', options.defaultPbiType) };
       }
       if (teamPath === '_apis/work/teamsettings/teamfieldvalues' && method === 'GET') {
         const values = teamAreas();
@@ -709,6 +840,11 @@ export function createFakeBoard(
         });
         return { status: 200, body: { count: value.length, value } };
       }
+      // 作業項目の作成。validateOnly(接続設定の権限の確認)は fake-devops.ts に任せる
+      const create = /^wit\/workitems\/\$(.+)$/.exec(path);
+      if (create && method === 'POST' && url.searchParams.get('validateOnly') !== 'true') {
+        return createWorkItem(create[1] ?? '', JSON.parse(await body()) as FakeWorkItemCreate['ops'], url, contentType);
+      }
       const update = /^wit\/workitems\/(\d+)$/.exec(path);
       if (update && method === 'PATCH') {
         return updateWorkItem(Number(update[1]), JSON.parse(await body()) as FakeWorkItemPatch['ops'], url, contentType);
@@ -748,7 +884,7 @@ export function createFakeBoard(
 }
 
 /** チームのバックログ設定(work/backlogconfiguration)の応答。Bug はタスクとして扱う設定(asTasks)にし、タスクのレベルにも Bug を並べる。各レベルに rank を付ける */
-export function backlogConfigurationJson(name: FakeProcess) {
+export function backlogConfigurationJson(name: FakeProcess, defaultPbiType?: string) {
   const process = PROCESSES[name];
   const typeRef = (type: string) => ({ name: type, url: `https://fake/_apis/wit/workItemTypes/${encodeURIComponent(type)}` });
   return {
@@ -758,7 +894,7 @@ export function backlogConfigurationJson(name: FakeProcess) {
       name: 'Stories',
       type: 'requirement',
       workItemTypes: process.pbiTypes.map((t) => typeRef(t.name)),
-      defaultWorkItemType: typeRef(process.pbiTypes[0]?.name ?? ''),
+      defaultWorkItemType: typeRef(defaultPbiType ?? process.pbiTypes[0]?.name ?? ''),
     },
     taskBacklog: {
       id: 'Microsoft.TaskCategory',
