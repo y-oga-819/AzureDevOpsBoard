@@ -18,6 +18,8 @@ export interface TaskDetail {
   rev: number;
   title: string;
   state: TaskState;
+  /** チームのスプリントの id。入っていなければ null。画面がスプリントを変えるときに、見た値として送り返す(計画 task-move の D2) */
+  sprintId: string | null;
   /** チームのスプリントに入っていなければ null */
   sprintName: string | null;
   assignee: { displayName: string } | null;
@@ -103,6 +105,7 @@ export function createTaskDetailService(data: DataSource, settings: SettingsStor
             rev: task.rev,
             title: task.title,
             state: task.state,
+            sprintId: sprints.find((s) => s.path === task.iterationPath)?.id ?? null,
             sprintName: sprints.find((s) => s.path === task.iterationPath)?.name ?? null,
             assignee: displayOf(task.assignedTo),
             assignedToMe: Task.fromDto(task).isAssignedTo(me),
