@@ -1,4 +1,4 @@
-# ADR-0024: 利用者にはビルド済みの zip を配り、npm start は DevOps のデータで起動する
+# ADR-0025: 利用者にはビルド済みの zip を配り、npm start は DevOps のデータで起動する
 
 - 状態: 採用(2026-12-01)
 - 関連: [ADR-0002](0002-task-runner-mise.md)(一部置き換え)、[ADR-0003](0003-local-app.md)、[ADR-0012](0012-connection-settings-file.md)、[起動の部品](../../launcher/)、[配り方と配る前の確認](../release.md)、[計画: 起動手順と配布](../plans/startup-and-distribution.md)

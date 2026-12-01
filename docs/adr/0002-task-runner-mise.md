@@ -1,6 +1,6 @@
 # ADR-0002: 開発のタスクは mise で動かし、利用者の起動は npm start にする
 
-- 状態: 一部置き換え([ADR-0024](0024-distribute-prebuilt-zip.md))
+- 状態: 一部置き換え([ADR-0025](0025-distribute-prebuilt-zip.md))
 - 関連: [ルートの mise.toml](../../mise.toml)、[README](../../README.md)、[ADR-0001](0001-development-harness.md)
 
 ## 背景(なぜ決める必要があるか)

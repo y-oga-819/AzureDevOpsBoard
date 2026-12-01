@@ -70,7 +70,7 @@ mise run docs:spec  # テストから仕様一覧を出す
 mise tasks --all    # タスク一覧
 ```
 
-データの取り口は `BOARD_DATA_SOURCE` で切り替える。`mock`(開発のタスクの既定)はサンプルデータで動き、Azure DevOps に接続しない。`ado` は `az login` の資格情報で Azure DevOps に接続する。利用者向けの `npm start` だけは既定が `ado` で、`--mock` でサンプルデータにする([ADR-0024](docs/adr/0024-distribute-prebuilt-zip.md))。
+データの取り口は `BOARD_DATA_SOURCE` で切り替える。`mock`(開発のタスクの既定)はサンプルデータで動き、Azure DevOps に接続しない。`ado` は `az login` の資格情報で Azure DevOps に接続する。利用者向けの `npm start` だけは既定が `ado` で、`--mock` でサンプルデータにする([ADR-0025](docs/adr/0025-distribute-prebuilt-zip.md))。
 
 ### 構成
 

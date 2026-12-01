@@ -1,6 +1,6 @@
 # 配り方と、配る前の確認
 
-利用者にはビルド済みの zip を渡す([ADR-0024](adr/0024-distribute-prebuilt-zip.md))。この文書は、zip を作って渡す人(開発する人)向け。利用者向けの使い方は zip に入る [README.txt](../launcher/README.txt)。
+利用者にはビルド済みの zip を渡す([ADR-0025](adr/0025-distribute-prebuilt-zip.md))。この文書は、zip を作って渡す人(開発する人)向け。利用者向けの使い方は zip に入る [README.txt](../launcher/README.txt)。
 
 ## zip を作る
 

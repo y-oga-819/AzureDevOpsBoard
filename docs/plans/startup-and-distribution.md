@@ -35,7 +35,7 @@
 | 配布用の zip を作るタスク(`mise run package`) | zip を GitHub の Releases などに自動で上げる仕組み(必要になったら別の Issue) |
 | `npm start` の既定を DevOps 版にし、`--mock` でサンプルデータ版 | 社内のプロキシ経由で DevOps に出る設定(下の Q2。確かめた結果で別の Issue) |
 | 利用者向けの手順(README の「使う人へ」、zip に入れる `README.txt`。設定ファイルの場所と消し方を含む(ADR-0012 の約束))と、配る前の確認の文書 | 画面に版を表示すること(必要になったら別の Issue) |
-| ADR-0024(配布の形と `npm start` の既定)。ADR-0002 を一部置き換え、CLAUDE.md・README・Playwright の設定のコメントの「既定はモック版」の書き方を直す | 自動更新 |
+| ADR-0025(配布の形と `npm start` の既定)。ADR-0002 を一部置き換え、CLAUDE.md・README・Playwright の設定のコメントの「既定はモック版」の書き方を直す | 自動更新 |
 | | Windows と macOS の CI で起動の部品のテストを流すこと(「後で決める」の Issue) |
 
 ### 2-3. 全体像
@@ -66,7 +66,7 @@ flowchart TD
   - サーバーは子プロセスにせず、同じプロセスで読み込む。Ctrl+C でサーバーごと止まり、サーバーが起動に失敗すれば(ポートの取り合いなど)そのまま終了コード 1 で終わる。子プロセスの後始末と終了コードの受け渡しを作らずに済む
 - `scripts/start.mjs` は消し、ルートの `package.json` の `start` を `node launcher/start.mjs` にする
 - `web/index.html` に `<meta name="application-name" content="azure-devops-board">` を足す(ポートを使っているのがこのアプリか見分ける目印)
-- `docs/release.md`(配り方と、配る前の確認)、`docs/adr/0024-*.md`
+- `docs/release.md`(配り方と、配る前の確認)、`docs/adr/0025-*.md`
 
 zip の中身:
 
@@ -138,7 +138,7 @@ azure-devops-board/
 
 ## 4. 判断と捨てた案
 
-### ADR に残す判断(ADR-0024)
+### ADR に残す判断(ADR-0025)
 
 **採用: ビルド済みの zip を基本にし、`npm start` は DevOps 版で起動する。** zip は npm への通信もビルドも要らず、GitHub の権限も要らない。会社の PC で起きやすい失敗(レジストリに出られない、ビルドが遅い)を避けられる。clone の経路も残す(Q1)。
 
@@ -255,4 +255,4 @@ DISTRIBUTION-2 は zip に入れるものの一覧を返す関数の単体テス
 
 | PR | 中身 | テスト ID | 依存 |
 |---|---|---|---|
-| 1 本 | 計画、ADR-0024、`launcher/`、`mise run package`、手順書 | STARTUP-1〜35、DISTRIBUTION-1〜4 | なし。ADR を含むので Yuki がマージする |
+| 1 本 | 計画、ADR-0025、`launcher/`、`mise run package`、手順書 | STARTUP-1〜35、DISTRIBUTION-1〜4 | なし。ADR を含むので Yuki がマージする |
