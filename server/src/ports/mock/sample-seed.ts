@@ -92,7 +92,17 @@ export function sampleSeed(today: string): DataSourceSeed {
         description: '',
         acceptanceCriteria: '',
       },
-      { id: 124, featureId: 112, title: '案件の詳細画面', state: 'approved', iterationPath: ROOT, description: '', acceptanceCriteria: '' },
+      {
+        id: 124,
+        featureId: 112,
+        title: '案件の詳細画面',
+        state: 'approved',
+        iterationPath: ROOT,
+        // DevOps の画面で書いた形の HTML(計画 html-field-view)
+        description:
+          '<div>案件の<b>詳細</b>を 1 画面で見られるようにする。</div><div>参考: <a href="https://learn.microsoft.com/azure/devops/boards/">Azure Boards のドキュメント</a></div>',
+        acceptanceCriteria: '<ul><li>案件名・顧客・担当が出る</li><li>編集履歴が新しい順に出る</li></ul>',
+      },
       {
         id: 125,
         featureId: 111,
