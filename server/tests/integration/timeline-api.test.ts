@@ -1,13 +1,17 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { ConnectionSettings } from '../../src/domain/connection/settings.js';
 import { createApp } from '../../src/http/app.js';
+import { createAdoDataSource } from '../../src/ports/ado/ado-data-source.js';
+import type { DataSource } from '../../src/ports/data-source.js';
 import { createMemorySettingsStore, createMockConnection } from '../../src/ports/mock/mock-connection.js';
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed } from '../../src/ports/mock/sample-seed.js';
-import { PROJECT, TEAM_A, connectionSeed } from '../support/connection-seed.js';
+import { FakeAz } from '../support/fake-az.js';
+import { startFakeDevOps } from '../support/fake-devops.js';
+import { PROJECT, TEAM_A, connectionSeed, signedIn } from '../support/connection-seed.js';
 
 const PORT = 4871;
 const TOKEN = 'test-session-token';
@@ -17,14 +21,21 @@ writeFileSync(join(staticRoot, 'index.html'), '<!doctype html><title>線表</tit
 const headers = { host: `127.0.0.1:${PORT}`, cookie: `board_session=${TOKEN}` };
 const チームAの設定: ConnectionSettings = { organization: 'my-org', project: PROJECT, team: TEAM_A, pollIntervalSeconds: 30 };
 
+const mockData = () => createMockDataSource({ seed: sampleSeed(TODAY), now: () => new Date('2026-11-27T01:00:00.000Z') });
+
+const cleanups: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
 /** 線表の API を呼ぶ */
-async function 線表を読む(query = '', settings: ConnectionSettings | null = チームAの設定) {
+async function 線表を読む(query = '', settings: ConnectionSettings | null = チームAの設定, data: DataSource = mockData()) {
   const app = createApp({
     port: PORT,
     sessionToken: TOKEN,
     staticRoot,
     dataSource: 'mock',
-    data: createMockDataSource({ seed: sampleSeed(TODAY), now: () => new Date('2026-11-27T01:00:00.000Z') }),
+    data,
     connection: createMockConnection(connectionSeed()),
     settings: createMemorySettingsStore(settings),
     today: () => TODAY,
@@ -103,5 +114,27 @@ describe('線表の API', () => {
 
     expect(status).toBe(200);
     expect(body).toEqual({ kind: 'notConfigured' });
+  });
+
+  it('TIMELINE-API-5 DevOps 版でも、同じデータならモック版と同じ線表を返す', async () => {
+    // why: 線表はモック版で作ったので、DevOps 版に切り替えても、列・ボトルネック・別のアプリの依存・Story の状態が同じに出ることを API の応答で確かめるため(計画 devops-timeline-read)
+    const devops = await startFakeDevOps({ seed: connectionSeed(), board: { teamId: TEAM_A.id, data: sampleSeed(TODAY) } });
+    const az = new FakeAz();
+    az.set('ok', [signedIn]);
+    cleanups.push(
+      () => devops.close(),
+      () => az.restore(),
+    );
+    const data = createAdoDataSource({
+      settings: createMemorySettingsStore(チームAの設定),
+      organizationBaseUrl: devops.organizationBaseUrl,
+    });
+
+    // 既定のアプリは #102 で変わるので、アプリを指定して比べる
+    for (const query of ['?epic=100', '?epic=90']) {
+      const devOps版 = await 線表を読む(query, チームAの設定, data);
+      const モック版 = await 線表を読む(query);
+      expect({ query, ...devOps版 }).toEqual({ query, status: 200, body: モック版.body });
+    }
   });
 });

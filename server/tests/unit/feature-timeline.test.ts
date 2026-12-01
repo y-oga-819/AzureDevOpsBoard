@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { chooseApp, featureTimeline, looseStories, type TimelineFeature } from '../../src/domain/timeline/feature-timeline.js';
-import type { EpicDto, FeatureDto, PbiDto, PbiState, PortfolioState, SprintDto } from '../../src/ports/types.js';
+import {
+  chooseApp,
+  featureTimeline,
+  looseStories,
+  storiesAsInBacklog,
+  type TimelineFeature,
+} from '../../src/domain/timeline/feature-timeline.js';
+import type { EpicDto, FeatureDto, PbiDto, PbiState, PortfolioState, SprintDto, TaskDto } from '../../src/ports/types.js';
 
 const アプリ = 100;
 const 別のアプリ = 300;
@@ -40,6 +46,20 @@ const sprint = (n: number): SprintDto => ({
   finishDate: null,
 });
 const スプリント一覧 = [sprint(11), sprint(12), sprint(13)];
+const タスク = (id: number, parentId: number, iterationPath: string, state: TaskDto['state'] = 'todo'): TaskDto => ({
+  id,
+  rev: 1,
+  changedAt: '2026-11-27T00:00:00.000Z',
+  title: `タスク ${id}`,
+  state,
+  assignedTo: null,
+  description: '',
+  iterationPath,
+  parentId,
+  predecessorIds: [],
+  tags: [],
+});
+
 const アプリ一覧 = [epic(アプリ, '案件管理アプリ'), epic(別のアプリ, '共通基盤', 'inProgress', false)];
 
 const 線表 = (features: FeatureDto[], stories: PbiDto[] = []) =>
@@ -218,7 +238,49 @@ describe('Feature のカードの Story', () => {
     const features = [feature(10), feature(20, [], { epicId: null })];
     const backlog = [story(1, null), story(2, 999), story(3, 20), story(4, 10)];
 
-    expect(looseStories(backlog, features, スプリント一覧).map((s) => s.id)).toEqual([1, 2]);
+    expect(looseStories({ pbis: backlog, tasks: [] }, features, スプリント一覧).map((s) => s.id)).toEqual([1, 2]);
+  });
+
+  it('TIMELINE-27 バックログにある Story の状態とスプリントは子タスクから計算し、バックログに無い Story は自身の値を使う', () => {
+    // why: DevOps 版は Story の未着手を読まないので、自身の値のままだと線表に未着手が出ず、子タスクから計算するバックログ画面と食い違う
+    // 自身のスプリントは計算した値と違うものにして、計算した値を使っていることを見分ける
+    const 未着手になる = story(1, 10, 'new', 'P\\スプリント 12');
+    const 進行中になる = story(2, 10, 'new', 'P');
+    const バックログに無い = story(3, 10, 'done', 'P\\スプリント 11');
+    const backlog = {
+      pbis: [未着手になる, 進行中になる],
+      tasks: [タスク(41, 1, 'P'), タスク(42, 2, 'P\\スプリント 12'), タスク(43, 2, 'P')],
+    };
+
+    const stories = storiesAsInBacklog([未着手になる, 進行中になる, バックログに無い], backlog, スプリント一覧);
+    const [result] = 線表([feature(10)], stories).features;
+
+    expect(result?.stories.map((s) => [s.id, s.state, s.sprint?.label ?? null])).toEqual([
+      [1, 'approved', null],
+      [2, 'committed', '12'],
+      [3, 'done', '11'],
+    ]);
+  });
+
+  it('TIMELINE-28 子タスクが全部完了した Story だけの Feature は、Story 自身が完了でなくても完了になり、そこで鎖が切れる', () => {
+    // why: バックログ画面で完了と出る Story の Feature を、線表で未完了のまま数えると、ボトルネックが画面どうしで食い違う
+    const 終わった = story(1, 10, 'committed', 'P\\スプリント 12');
+    const backlog = { pbis: [終わった], tasks: [タスク(41, 1, 'P\\スプリント 12', 'done')] };
+
+    const result = 線表([feature(10), feature(20, [10]), feature(30, [20])], storiesAsInBacklog([終わった], backlog, スプリント一覧));
+
+    expect(result.features.map((f) => [f.id, f.done, f.column, f.afterCount])).toEqual([
+      [10, true, 0, 0],
+      [20, false, 1, 1],
+      [30, false, 2, 0],
+    ]);
+  });
+
+  it('TIMELINE-29 Feature の無い Story は、子タスクが全部完了なら完了として表の下に残す', () => {
+    // why: バックログ画面はこの Story を完了として一覧に残すので、線表の表の下からも消さない
+    const backlog = { pbis: [story(1, null, 'committed', 'P\\スプリント 12')], tasks: [タスク(41, 1, 'P\\スプリント 12', 'done')] };
+
+    expect(looseStories(backlog, [], スプリント一覧).map((s) => [s.id, s.state, s.sprint?.label ?? null])).toEqual([[1, 'done', '12']]);
   });
 });
 
