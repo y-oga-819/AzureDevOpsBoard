@@ -80,7 +80,7 @@ const PBI = async (data: DataSource, id: number) => {
 };
 
 describe('計画のペインを読む', () => {
-  it('PLAN-API-1 バックログは、選べるスプリントと既定の計画するスプリント、そのスプリントの PBI のカードとチームタスクのカードを返す', async () => {
+  it('PLAN-API-1 バックログは、選べるスプリントと既定の計画するスプリント、そのスプリントの PBI のカードとチームタスクのカードとゴールを返す', async () => {
     // why: バックログ画面の右で、今のスプリントに何が入っているかを PBI ごとに見ながら計画するため(画面イメージのスプリント計画タブ)。終わったスプリント 11 は選べない(計画 sprint-planning-tab の D5)。rev などの内部の値は出さない(CLAUDE.md)
     const { 読む } = 準備();
     const { plan } = await 読む();
@@ -122,6 +122,7 @@ describe('計画のペインを読む', () => {
         { id: 142, title: '依存ライブラリの脆弱性対応', planned: true, locked: null, isDecompose: false },
       ],
       previous: null,
+      goal: 'ログインから案件一覧の表示までを、顧客デモで動かして見せられる状態にする',
     });
   });
 

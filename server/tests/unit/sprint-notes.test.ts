@@ -79,7 +79,8 @@ describe('メモ用のタスクの説明欄を読む', () => {
 
   it('SPRINT-NOTES-8 議事録は日付ごとに読み、日付でない見出しはその前の日の終わりにし、同じ日が 2 つあれば前のものを読む', () => {
     // why: 人が議事録の中に小見出しを足しても、日付の欄が崩れないようにするため(計画の D7)
-    const html = '<h2>議事録</h2><p>前置き</p><h3>2026-12-01</h3><div>一日目</div><h3>メモ</h3><div>別</div><h3>2026-12-01</h3><div>重複</div>';
+    const html =
+      '<h2>議事録</h2><p>前置き</p><h3>2026-12-01</h3><div>一日目</div><h3>メモ</h3><div>別</div><h3>2026-12-01</h3><div>重複</div>';
     expect({ 決まった形: minutesOf(説明欄), 崩れた形: minutesOf(html), 節が無い: minutesOf('') }).toEqual({
       決まった形: [
         { date: '2026-12-01', text: '1 行目\n\n3 行目' },
@@ -94,7 +95,8 @@ describe('メモ用のタスクの説明欄を読む', () => {
 describe('メモ用のタスクの説明欄を書く', () => {
   it('SPRINT-NOTES-4 足す・消す・チェック・並べ替えを順に当て、箇条書きの外の文章とほかの節は変えない', () => {
     // why: 朝会で議題を足して並べ替えるとき、人が DevOps で書いた文章や、ほかの節を消さないため(ADR-0024)
-    const html = '<p>前</p><h2>朝会アジェンダ</h2><p>人の文章</p><ul><li>a</li><li>b</li></ul><p>後ろ</p><h2>NextAction</h2><ul><li>[ ] x</li></ul><h2>他</h2><b>残す</b>';
+    const html =
+      '<p>前</p><h2>朝会アジェンダ</h2><p>人の文章</p><ul><li>a</li><li>b</li></ul><p>後ろ</p><h2>NextAction</h2><ul><li>[ ] x</li></ul><h2>他</h2><b>残す</b>';
     const 当てた = applyItemChanges(
       html,
       [
@@ -144,7 +146,11 @@ describe('メモ用のタスクの説明欄を書く', () => {
   it('SPRINT-NOTES-6 節が無ければ決まった並びの位置に足し、議題の節は引き継いだ議題を写してから当てる', () => {
     // why: 新しいスプリントで最初に議題を触ったときに、前のスプリントの議題を引き継ぎ、節の並びを DevOps で読みやすく保つため(計画の D7)
     expect({
-      引き継ぎ: applyItemChanges('<h2>ゴール</h2><div>g</div><h2>議事録</h2>', [{ list: 'agenda', op: 'add', text: '新' }], ['前 1', '前 2']),
+      引き継ぎ: applyItemChanges(
+        '<h2>ゴール</h2><div>g</div><h2>議事録</h2>',
+        [{ list: 'agenda', op: 'add', text: '新' }],
+        ['前 1', '前 2'],
+      ),
       空から: applyItemChanges('', [{ list: 'nextActions', op: 'add', text: 'n' }], ['使わない']),
     }).toEqual({
       引き継ぎ: '<h2>ゴール</h2><div>g</div><h2>朝会アジェンダ</h2><ul><li>前 1</li><li>前 2</li><li>新</li></ul><h2>議事録</h2>',
@@ -174,7 +180,8 @@ describe('メモ用のタスクの説明欄を書く', () => {
       節が無い: withMinutes('<h2>ゴール</h2><div>g</div>', '2026-12-01', 'x'),
     }).toEqual({
       書き換え: '<h2>議事録</h2><p>前置き</p><h3>2026-12-01</h3><div>a</div><h3>2026-12-03</h3><div>C</div><h2>他</h2>',
-      間に足す: '<h2>議事録</h2><p>前置き</p><h3>2026-12-01</h3><div>a</div><h3>2026-12-02</h3><div>b</div><h3>2026-12-03</h3><div>c</div><h2>他</h2>',
+      間に足す:
+        '<h2>議事録</h2><p>前置き</p><h3>2026-12-01</h3><div>a</div><h3>2026-12-02</h3><div>b</div><h3>2026-12-03</h3><div>c</div><h2>他</h2>',
       節が無い: '<h2>ゴール</h2><div>g</div><h2>議事録</h2><h3>2026-12-01</h3><div>x</div>',
     });
   });
