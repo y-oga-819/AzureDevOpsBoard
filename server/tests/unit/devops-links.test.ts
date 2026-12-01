@@ -19,17 +19,26 @@ describe('DevOps の画面の URL', () => {
     );
   });
 
-  it.each([
-    { 場所: 'Iteration のパスの ..', 先: 接続先, パス: 'スクラムアプリ\\..\\S1' },
-    { 場所: 'Iteration のパスの .', 先: 接続先, パス: 'スクラムアプリ\\.' },
-    { 場所: 'Iteration のパスの空の段', 先: 接続先, パス: 'スクラムアプリ\\\\S1' },
-    { 場所: 'プロジェクトの名前の ..', 先: { ...接続先, project: { name: '..' } }, パス: 'スクラムアプリ\\S1' },
-    { 場所: 'チームの名前の .', 先: { ...接続先, team: { name: '.' } }, パス: 'スクラムアプリ\\S1' },
-  ])('DEVOPS-LINK-3 プロジェクトやチームの名前、Iteration のパスに . や .. だけの段か空の段があれば、URL を作らない', ({ 先, パス }) => {
+  it('DEVOPS-LINK-3 プロジェクトやチームの名前、Iteration のパスに . や .. だけの段か空の段があれば、URL を作らない', () => {
     // why: ブラウザは . と .. の段を上の階層に畳むので、書き換えられた設定ファイルなどで、見ているものと違う画面や別の組織を開かないようにするため(計画 devops-links の D2)
-    expect({ タスクボード: sprintBoardUrl(先, パス), チームの設定: 先 === 接続先 ? null : teamIterationsUrl(先) }).toEqual({
-      タスクボード: null,
-      チームの設定: null,
+    const プロジェクトが点点 = { ...接続先, project: { name: '..' } };
+    const チームが点 = { ...接続先, team: { name: '.' } };
+    expect({
+      'Iteration のパスの ..': sprintBoardUrl(接続先, 'スクラムアプリ\\..\\S1'),
+      'Iteration のパスの .': sprintBoardUrl(接続先, 'スクラムアプリ\\.'),
+      'Iteration のパスの空の段': sprintBoardUrl(接続先, 'スクラムアプリ\\\\S1'),
+      'プロジェクトの名前の ..': [
+        sprintBoardUrl(プロジェクトが点点, 'スクラムアプリ\\S1'),
+        teamIterationsUrl(プロジェクトが点点),
+        workItemUrl(プロジェクトが点点, 1),
+      ],
+      'チームの名前の .': [sprintBoardUrl(チームが点, 'スクラムアプリ\\S1'), teamIterationsUrl(チームが点)],
+    }).toEqual({
+      'Iteration のパスの ..': null,
+      'Iteration のパスの .': null,
+      'Iteration のパスの空の段': null,
+      'プロジェクトの名前の ..': [null, null, null],
+      'チームの名前の .': [null, null],
     });
   });
 
