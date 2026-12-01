@@ -187,16 +187,7 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
     });
   const changeParent = (task: Detail, parentId: number | null) =>
     save(async () => {
-      let result;
-      try {
-        result = await changeTaskParent(task.id, task.parent?.id ?? null, parentId);
-      } catch (err) {
-        // DevOps 版は親を外すだけの書き込みをまだ持たない(計画 task-move の D4)
-        if (parentId === null && err instanceof ApiFailure && err.failure.kind === 'notImplemented') {
-          return { kind: 'rejected', message: 'この接続では、まだ親を外せません(DevOps 版は準備中です)' };
-        }
-        throw err;
-      }
+      const result = await changeTaskParent(task.id, task.parent?.id ?? null, parentId);
       switch (result.kind) {
         case 'saved':
           return { kind: 'saved', change: { rev: result.task.rev, parent: result.task.parent } };
@@ -212,18 +203,10 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
       }
     });
 
-  /** 依存を足す・外す。DevOps 版はまだ書けないので準備中と出す(計画 task-dependency の D4) */
+  /** 依存を足す・外す(DevOps 版でも書ける。計画 devops-task-dependency) */
   const changeDependency = (predecessorId: number, send: () => Promise<ChangeDependencyResult>) =>
     save(async () => {
-      let result;
-      try {
-        result = await send();
-      } catch (err) {
-        if (err instanceof ApiFailure && err.failure.kind === 'notImplemented') {
-          return { kind: 'rejected', message: 'この接続では、まだ依存を変えられません(DevOps 版は準備中です)' };
-        }
-        throw err;
-      }
+      const result = await send();
       switch (result.kind) {
         case 'saved':
           setAdding(false);

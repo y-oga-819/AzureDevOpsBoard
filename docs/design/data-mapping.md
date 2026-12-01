@@ -39,7 +39,7 @@ PBI とタスクは、Boards の標準のフィールド・タグ・リンクだ
 
 タスクの状態は人が動かす。「着手可能」「依存待ち」は状態ではなく、依存関係から計算して付ける表示。未着手の実タスクに出し、取り下げたか読めない依存の先は待たない([計画 task-dependency](../plans/task-dependency.md))。
 
-依存リンク(Predecessor)は、試作の環境で Contributors の利用者なら付けられ、Readers では付けられないことを確かめた([#25](https://github.com/y-oga-819/AzureDevOpsBoard/issues/25)、2026-12-01)。DevOps 版での書き込みは [#143](https://github.com/y-oga-819/AzureDevOpsBoard/issues/143)。
+依存リンク(Predecessor)は、試作の環境で Contributors の利用者なら付けられ、Readers では付けられないことを確かめた([#25](https://github.com/y-oga-819/AzureDevOpsBoard/issues/25)、2026-12-01)。DevOps 版は、タスク詳細で開いたタスクに Predecessor のリンクを足し外しし、依存の先の Successor のリンクは DevOps が付ける([#143](https://github.com/y-oga-819/AzureDevOpsBoard/issues/143)、[計画 devops-task-dependency](../plans/devops-task-dependency.md))。
 
 ## チームの範囲
 

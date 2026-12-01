@@ -482,6 +482,21 @@ for (const { create } of readers) {
         acceptanceCriteria: '- 条件 1\n- 条件 2 & <注意>',
       });
     });
+
+    it('PORT-CONTRACT-75 依存の先を足して保存すると、読み直したときにその依存の先があり、外して保存すると無くなる', async () => {
+      // why: タスク詳細で足した依存がカンバンの「依存待ち」に効き、外した依存が効かなくなるよう、DevOps でも同じ依存が残るようにするため(計画 task-dependency、devops-task-dependency)
+      const ds = await create(seed, () => T1);
+      const 足した = await ds.tasks.save(must(await ds.tasks.get(301)).dependOn(303));
+      const 足した後 = must(await ds.tasks.get(301)).fields.predecessorIds;
+      const 外した = await ds.tasks.save(must(await ds.tasks.get(301)).removeDependency(303));
+      expect({
+        足した: 足した.kind,
+        足した後,
+        外した: 外した.kind,
+        外した後: must(await ds.tasks.get(301)).fields.predecessorIds,
+        依存の先の一覧: (await ds.query.listTasks([301])).map((t) => t.predecessorIds),
+      }).toEqual({ 足した: 'saved', 足した後: [303], 外した: 'saved', 外した後: [], 依存の先の一覧: [[]] });
+    });
   });
 
   describe('作業項目の作成と親の付け替え', () => {
@@ -574,6 +589,19 @@ for (const { create } of readers) {
         前の親: ids(await ds.query.listChildTasks(204)),
         親: must(await ds.tasks.get(305)).fields.parentId,
       }).toEqual({ result: 'saved', 新しい親: [301, 302, 305], 前の親: [], 親: 201 });
+    });
+
+    it('PORT-CONTRACT-71 親のあるタスクの親を外して保存すると、どの PBI の子タスクにも出ず、チームタスクに出る', async () => {
+      // why: ストーリーの作業ではなかったタスクの親を外したら、DevOps でも親のリンクが外れ、前のストーリーの状態の計算から抜けてチームタスクとして残るようにするため(計画 task-move、devops-task-detach)
+      const ds = await create(seed, () => T1);
+      const result = await ds.tasks.save(must(await ds.tasks.get(305)).detach());
+      const { teamTasks } = await ds.query.listBacklog();
+      expect({
+        result: result.kind === 'saved' ? result.value.fields.parentId : result.kind,
+        前の親: ids(await ds.query.listChildTasks(204)),
+        親: must(await ds.tasks.get(305)).fields.parentId,
+        チームタスク: ids(teamTasks).includes(305),
+      }).toEqual({ result: null, 前の親: [], 親: null, チームタスク: true });
     });
 
     it('PORT-CONTRACT-59 Feature を付けてストーリーを作ると、読み直したときにその Feature の下にあり、その Feature のストーリーに出る', async () => {

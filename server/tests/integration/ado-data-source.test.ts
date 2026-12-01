@@ -914,6 +914,38 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
     ]);
   });
 
+  it('DEVOPS-DATA-SOURCE-91 親を外す保存は、読んだ rev の確かめと、今の親のリンクを(並びの位置で)外す操作だけを、1 回の更新で送る', async () => {
+    // why: 親のリンクだけを外し、エリアやスプリントは変えずに、タスクをそのままチームタスクとして残すため(計画 devops-task-detach の D1、D2。2026-12-01 Yuki の決定)
+    // 依存のリンクを 2 つ持つタスクにし、親のリンクの位置が 0 でないことを確かめる
+    const { ds, devops } = await setupWithFake({
+      data: data({ pbis: [pbi(121)], tasks: [task(1, null), task(2, null), task(3, 121, { predecessorIds: [1, 2] })] }),
+    });
+    const 読んだ = must(await ds.tasks.get(3));
+    await ds.tasks.save(読んだ.detach());
+    expect(devops.workItemPatches().map((p) => ({ id: p.id, ops: 送った項目(p.ops) }))).toEqual([
+      {
+        id: 3,
+        ops: [
+          ['test', '/rev', 読んだ.rev],
+          ['remove', '/relations/2', undefined],
+        ],
+      },
+    ]);
+  });
+
+  it('DEVOPS-DATA-SOURCE-92 親を外す前に他の人が親を外していたら、更新を送らずに競合として最新(親なし)を返す', async () => {
+    // why: 外すリンクが無いのに版だけを上げる更新を送らず、呼び出し元が最新の親(なし)と比べて決め直せるようにするため(計画 devops-task-detach の D3)
+    const { ds, devops } = await setupWithFake({ data: data({ pbis: [pbi(121)], tasks: [task(3, 121)] }) });
+    const 読んだ = must(await ds.tasks.get(3));
+    await ds.tasks.save(must(await ds.tasks.get(3)).detach());
+    const 送った数 = devops.workItemPatches().length;
+    const result = await ds.tasks.save(読んだ.detach());
+    expect({
+      結果: result.kind === 'conflict' ? ['conflict', result.latest.fields.parentId, result.latest.rev > 読んだ.rev] : result.kind,
+      送った: devops.workItemPatches().length - 送った数,
+    }).toEqual({ 結果: ['conflict', null, true], 送った: 0 });
+  });
+
   it('DEVOPS-DATA-SOURCE-75 作成の権限が無ければ、400 の TF237111 でも 403 でも、権限が無いとして失敗する', async () => {
     // why: PIM の writer が切れた人に、「届きません」ではなく権限が無いことを知らせるため(#25)
     const 結果 = async (status: 400 | 403) => {
@@ -974,6 +1006,84 @@ describe('DevOps 版はタスクとストーリーを作り、タスクの親を
       更新: 0,
       featureId: 411,
     });
+  });
+});
+
+describe('DevOps 版はタスクの依存を、開いたタスクの Predecessor のリンクとして書く', () => {
+  const 送った項目 = (ops: readonly { op: string; path: string; value?: unknown }[]) => ops.map((o) => [o.op, o.path, o.value]);
+  const 依存のリンク = (id: number) => ({
+    rel: 'System.LinkTypes.Dependency-Reverse',
+    url: expect.stringMatching(new RegExp(`/_apis/wit/workItems/${id}$`)),
+  });
+
+  it('DEVOPS-DATA-SOURCE-95 依存を足す保存は、読んだ rev の確かめと、依存の先への Predecessor のリンクを足す操作を 1 回の更新で送る', async () => {
+    // why: 利用者が変えているのは開いたタスクの依存なので、そのタスクの版で競合を確かめ、アプリが読む Predecessor のリンクと同じ所に書くため(計画 devops-task-dependency の D1、Q1)
+    const { ds, devops } = await setupWithFake({ data: data({ pbis: [pbi(121)], tasks: [task(1, 121), task(2, 121)] }) });
+    const 読んだ = must(await ds.tasks.get(2));
+    const result = await ds.tasks.save(読んだ.dependOn(1));
+    expect({
+      送った: devops.workItemPatches().map((p) => ({ id: p.id, ops: 送った項目(p.ops) })),
+      結果: result.kind === 'saved' ? result.value.fields.predecessorIds : result.kind,
+    }).toEqual({
+      送った: [
+        {
+          id: 2,
+          ops: [
+            ['test', '/rev', 読んだ.rev],
+            ['add', '/relations/-', 依存のリンク(1)],
+          ],
+        },
+      ],
+      結果: [1],
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-96 依存を外す保存は、その依存の先への Predecessor のリンクだけを並びの位置で外し、2 つ外すときは大きい位置から外す', async () => {
+    // why: 前の位置から外すと後ろの位置がずれて別のリンクを外してしまい、Successor のリンクや親のリンクを依存と取り違えないため(計画 devops-task-dependency の D2)
+    // #3 のリンクは [依存 #1, 依存 #2, 依存 #4, Successor #5, 親 #121] の並び
+    const { ds, devops } = await setupWithFake({
+      data: data({
+        pbis: [pbi(121)],
+        tasks: [
+          task(1, null),
+          task(2, null),
+          task(4, null),
+          task(3, 121, { predecessorIds: [1, 2, 4] }),
+          task(5, null, { predecessorIds: [3] }),
+        ],
+      }),
+    });
+    const 読んだ = must(await ds.tasks.get(3));
+    await ds.tasks.save(読んだ.removeDependency(2));
+    const 次に読んだ = must(await ds.tasks.get(3));
+    await ds.tasks.save(次に読んだ.removeDependency(1).removeDependency(4));
+    expect({
+      送った: devops.workItemPatches().map((p) => 送った項目(p.ops)),
+      読み直し: must(await ds.tasks.get(3)).fields,
+    }).toEqual({
+      送った: [
+        [
+          ['test', '/rev', 読んだ.rev],
+          ['remove', '/relations/1', undefined],
+        ],
+        [
+          ['test', '/rev', 次に読んだ.rev],
+          ['remove', '/relations/1', undefined],
+          ['remove', '/relations/0', undefined],
+        ],
+      ],
+      読み直し: expect.objectContaining({ predecessorIds: [], parentId: 121 }),
+    });
+  });
+
+  it('DEVOPS-DATA-SOURCE-97 DevOps が依存の追加を断ったら(循環など)、rev が変わっていなければ保存したことにせず、届かないときと同じ失敗にする', async () => {
+    // why: 循環を断るときの応答の形は確かめていないので、形で見分けて違う知らせを出さず、保存できたようにも見せないため(計画 devops-task-dependency の D4)
+    const { ds } = await setupWithFake({ data: data({ pbis: [pbi(121)], tasks: [task(1, 121, { predecessorIds: [2] }), task(2, 121)] }) });
+    const 読んだ = must(await ds.tasks.get(2));
+    expect({
+      失敗: await failureOf(ds.tasks.save(読んだ.dependOn(1))),
+      読み直し: must(await ds.tasks.get(2)).fields.predecessorIds,
+    }).toEqual({ 失敗: 'unavailable', 読み直し: [] });
   });
 });
 
