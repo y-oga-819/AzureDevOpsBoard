@@ -13,6 +13,7 @@ import {
 import { changeMessage, externalChange, type ExternalChange } from './external-change';
 import { failureMessage, saveFailureMessage } from './load-failure';
 import { ConflictPanel } from './ConflictPanel';
+import { HtmlField } from './HtmlField';
 import { TASK_DETAIL_QUERY, useTaskEdits, type ConflictChoice, type TextField } from './task-edits';
 
 const STATE_LABELS: Record<TaskState, string> = { todo: '未着手', inProgress: '進行中', done: '完了' };
@@ -145,10 +146,6 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
     onChange: (e: { target: { value: string } }) => edits.edit(task.id, field, task[field], e.target.value),
     onBlur: () => edits.leave(task.id, field),
   });
-  const choose = (field: TextField, choice: ConflictChoice) => {
-    edits.resolve(id, field, choice);
-    if (choice === 'both') memoRef.current?.focus();
-  };
   const conflictPanel = (task: Detail, field: TextField) => {
     const conflict = text.conflicts[field];
     if (conflict === undefined) return null;
@@ -159,7 +156,10 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
         latest={conflict.latest}
         latestBy={conflict.by}
         canKeepBoth={conflict.both !== null}
-        onChoose={(choice) => choose(field, choice)}
+        onChoose={(choice: ConflictChoice) => {
+          edits.resolve(id, field, choice);
+          if (choice === 'both') memoRef.current?.focus();
+        }}
       />
     );
   };
@@ -266,11 +266,17 @@ function DetailBody({ id, onClose, onSaved }: { id: number; onClose: () => void;
               </dd>
             </div>
           </dl>
-          <div className="memo">
-            <label htmlFor={memoId}>メモ</label>
-            {conflictPanel(found, 'memo')}
-            <textarea id={memoId} ref={memoRef} rows={6} {...textInput(found, 'memo')} />
-          </div>
+          {/* 書式付きの表示と HTML の入力欄を切り替える。タスクを移ったら値で決め直す(計画 html-field-view) */}
+          <HtmlField
+            key={found.id}
+            id={memoId}
+            label="メモ"
+            name="メモ"
+            rows={6}
+            textareaRef={memoRef}
+            conflictPanel={conflictPanel(found, 'memo')}
+            input={textInput(found, 'memo')}
+          />
           <div className="save-status">
             <span className="dot" aria-hidden="true" />
             変更は自動で保存されます{busy ? ' ・ 保存しています…' : text.savedAt === null ? '' : ` ・ ${text.savedAt} 保存済み`}
