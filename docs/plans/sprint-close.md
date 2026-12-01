@@ -220,7 +220,7 @@ sequenceDiagram
 | SPRINT-CLOSE-API-15 | 締めていないスプリントと、メモ用のタスクの番号は、元に戻すで動かさない | 新規 |
 | SPRINT-CLOSE-API-16 | 元に戻すの番号の一覧と前の状態の形が正しくなければ断る | 新規 |
 | SPRINT-BOARD-API-21 | スプリント画面は、締めたかと締めるボタンを出すかを返し、締めるを使えない接続では返さない | 新規 |
-| SPRINT-BOARD-API-2 | DevOps 版でも、偽の DevOps サーバーのデータから同じ形で返す | 変更(メモを読めない接続では close も null) |
+| SPRINT-BOARD-API-2 | DevOps 版でも、偽の DevOps サーバーのデータから同じ形で返す | 既存(#156 でメモも比べるようになり、close も同じ形で通る) |
 
 ### 画面: web/tests/unit/SprintClose.test.tsx
 
