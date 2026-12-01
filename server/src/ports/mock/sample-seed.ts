@@ -1,3 +1,4 @@
+import { SPRINT_NOTES_TAG } from '../../domain/sprint-notes/sprint-notes.js';
 import type { DataSourceSeed } from '../seed.js';
 import type { Person, TaskFields } from '../types.js';
 
@@ -22,7 +23,6 @@ const task = (id: number, title: string, fields: Partial<TaskFields> & Pick<Task
 /**
  * モック版のサンプルデータ。画面イメージの中身(題名、メンバー)を参考にした、1 つの整合したデータ。
  * スプリント 12 が必ず today を含むよう、日付は today から決める(計画の Q7)。today は YYYY-MM-DD。
- * Wiki のパスのチーム名は、モック版の接続設定(sample-connection-seed.ts)のチームに合わせる(ADR-0013)。
  */
 export function sampleSeed(today: string): DataSourceSeed {
   const start12 = latestWednesdayOnOrBefore(today);
@@ -158,33 +158,33 @@ export function sampleSeed(today: string): DataSourceSeed {
       task(170, 'READMEのセットアップ手順を直す', { parentId: null, iterationPath: ROOT }),
       task(171, '開発用の証明書を更新する', { parentId: null, iterationPath: ROOT }),
       task(172, 'Lintのルールを見直す', { parentId: null, iterationPath: ROOT }),
-    ],
-    wikiPages: [
-      {
-        path: '/スプリント/チームA/スプリント 11',
-        content: `<!-- app: {"v":1,"closedAt":"${addDays(start12, -1)}T09:00:00.000Z"} -->\n## ゴール\nリポジトリと CI を整え、毎日デプロイできる状態にする\n## アジェンダ\n## NextAction\n- [x] PRは半日以内に誰かがレビューする\n## 議事録\n`,
-      },
-      {
-        path: '/スプリント/チームA/スプリント 12',
-        content: [
-          '<!-- app: {"v":1,"closedAt":null} -->',
-          '## ゴール',
-          'ログインから案件一覧の表示までを、顧客デモで動かして見せられる状態にする',
-          '## アジェンダ',
-          '- ACSでのアサーション検証で詰まっている点(dev1)',
-          '- #134 の担当決め',
-          '- 顧客デモの日程確認',
-          '## NextAction',
-          '- [x] PRは半日以内に誰かがレビューする',
-          '- [ ] 朝会は15分で終える',
-          '- [ ] テスト環境の作り直し手順を書く',
-          '## 議事録',
-          `### ${today}`,
-          '・ACSの署名検証はライブラリ側の設定漏れ。dev1が午前中に対応',
-          '・#142 は次スプリントへ回す',
-          '',
-        ].join('\n'),
-      },
+      // メモ用のタスク(ADR-0024)。アプリのほかの読み取りには出ない
+      task(180, 'スプリント 11 のメモ', {
+        parentId: null,
+        iterationPath: s11,
+        state: 'done',
+        tags: [SPRINT_NOTES_TAG],
+        description: [
+          '<h2>ゴール</h2><div>リポジトリと CI を整え、毎日デプロイできる状態にする</div>',
+          '<h2>朝会アジェンダ</h2><ul><li>顧客デモの日程確認</li></ul>',
+          '<h2>NextAction</h2><ul><li>[x] PRは半日以内に誰かがレビューする</li></ul>',
+          '<h2>議事録</h2>',
+        ].join(''),
+      }),
+      task(181, 'スプリント 12 のメモ', {
+        parentId: null,
+        iterationPath: s12,
+        tags: [SPRINT_NOTES_TAG],
+        description: [
+          '<h2>ゴール</h2><div>ログインから案件一覧の表示までを、顧客デモで動かして見せられる状態にする</div>',
+          '<h2>朝会アジェンダ</h2><ul><li>ACSでのアサーション検証で詰まっている点(dev1)</li><li>#134 の担当決め</li><li>顧客デモの日程確認</li></ul>',
+          '<h2>NextAction</h2><ul><li>[x] PRは半日以内に誰かがレビューする</li><li>[ ] 朝会は15分で終える</li><li>[ ] テスト環境の作り直し手順を書く</li></ul>',
+          '<h2>議事録</h2>',
+          // スプリントの初日(今日と違えば)と今日の議事録
+          start12 === today ? '' : `<h3>${start12}</h3><div>・スプリントプランニングの続き。#124 は次スプリントへ</div>`,
+          `<h3>${today}</h3><div>・ACSの署名検証はライブラリ側の設定漏れ。dev1が午前中に対応</div><div>・#142 は次スプリントへ回す</div>`,
+        ].join(''),
+      }),
     ],
   };
 }

@@ -22,5 +22,4 @@ export interface DataSourceSeed {
   epics?: readonly (Omit<EpicDto, 'state' | 'inTeamScope'> & { state: PortfolioState | 'removed'; inTeamScope?: boolean })[];
   features?: readonly (Omit<FeatureDto, 'state' | 'inTeamScope'> & { state: PortfolioState | 'removed'; inTeamScope?: boolean })[];
   tasks: readonly (TaskFields & { id: number })[];
-  wikiPages: readonly { path: string; content: string }[];
 }

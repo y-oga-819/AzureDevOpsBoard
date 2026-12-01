@@ -1,7 +1,6 @@
 import type { Pbi } from '../domain/work-item/pbi.js';
 import type { Task } from '../domain/work-item/task.js';
-import type { WikiPage } from '../domain/wiki/wiki-page.js';
-import type { EpicDto, FeatureDto, PbiDto, Person, SprintDto, TaskDto, TeamCalendarDto, WikiPageDto } from './types.js';
+import type { EpicDto, FeatureDto, PbiDto, Person, SprintDto, TaskDto, TeamCalendarDto } from './types.js';
 
 /**
  * Azure DevOps とのやり取りのポート(ADR-0008、ADR-0011)。DevOps 版とモック版が実装する。
@@ -13,7 +12,6 @@ export interface DataSource {
   query: BoardQuery;
   tasks: TaskRepository;
   pbis: PbiRepository;
-  wikiPages: WikiPageRepository;
 }
 
 /** 読み取り。画面のリードモデルは、これが返す DTO からアプリケーション層で組み立てる */
@@ -59,8 +57,11 @@ export interface BoardQuery {
   listEpicsAndFeatures(): Promise<{ epics: EpicDto[]; features: FeatureDto[] }>;
   /** 親がその Feature のどれかである PBI を、完了も含めてバックログの順に。取り下げた PBI は含めない(線表で Feature ごとの Story の件数と一覧を出す。計画 epic-feature-read) */
   listPbisOfFeatures(featureIds: readonly number[]): Promise<PbiDto[]>;
-  /** プロジェクト Wiki のページ。無ければ null。読むだけの画面はこれを使い、書く画面は WikiPageRepository を使う(計画 sprint-board の D8) */
-  getWikiPage(path: string): Promise<WikiPageDto | null>;
+  /**
+   * そのスプリントのメモ用のタスク(タグ app-sprint-notes のタスク)。取り下げたものを除き、2 件以上あれば番号の小さい方。無ければ null。
+   * 完了にしたもの(締めたスプリント)も返す。メモ用のタスクは、ほかの読み取り(このインターフェースのほかのメソッド)には返さない(ADR-0024、計画 sprint-notes の D4、D5)
+   */
+  findSprintNotes(iterationPath: string): Promise<TaskDto | null>;
 }
 
 export type SaveResult<T> =
@@ -74,6 +75,8 @@ export interface NewTask {
   parentId: number | null;
   iterationPath: string;
   tags?: readonly string[];
+  /** 説明欄(HTML)。省くと空。メモ用のタスクを 1 回で作るのに使う(計画 sprint-notes の D4) */
+  description?: string;
 }
 
 export interface NewPbi {
@@ -83,6 +86,7 @@ export interface NewPbi {
 }
 
 export interface TaskRepository {
+  /** 書く側の読み取り。取り下げたタスクとメモ用のタスクも返す(計画 sprint-notes の D5) */
   get(id: number): Promise<Task | null>;
   /** 変えた項目だけを、読んだときの rev 付きで保存する */
   save(task: Task): Promise<SaveResult<Task>>;
@@ -97,12 +101,6 @@ export interface PbiRepository {
   create(input: NewPbi): Promise<Pbi>;
   /** バックログの順番を変える。優先順の数値は直接書かない */
   move(id: number, position: MovePosition): Promise<{ kind: 'moved' } | { kind: 'notFound' }>;
-}
-
-export interface WikiPageRepository {
-  get(path: string): Promise<WikiPage | null>;
-  /** 読んだときの版付きで保存する。新しいページ(版が無い)を既にあるパスに保存すると競合 */
-  save(page: WikiPage): Promise<SaveResult<WikiPage>>;
 }
 
 export type DataSourceErrorKind =
