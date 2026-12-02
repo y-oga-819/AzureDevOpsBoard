@@ -284,6 +284,20 @@ describe('スプリントを締める', () => {
     const res = await 締める(S12);
     expect({ kind: res.body.kind, メモ: await メモの状態(data, スプリント12) }).toEqual({ kind: 'closed', メモ: 'done' });
   });
+
+  it('SPRINT-CLOSE-API-19 メモ用のタスクを作った直後に検索で見つからなくても、作ったメモ用のタスクを完了にして締める', async () => {
+    // why: DevOps の検索(WIQL)が作った直後の作業項目をまだ返さないときに、タスクを動かす前に失敗にせず、作ったものを使うため(計画 devops-sprint-close の D3)
+    const { data, 締める } = 準備({
+      種: メモ無し,
+      包む: (d) => ({ ...d, query: { ...d.query, findSprintNotes: async () => null } }),
+    });
+    const res = await 締める(S12);
+    expect({ kind: res.body.kind, メモ: await メモの状態(data, スプリント12), 場所: await 場所たち(data, 未完了12) }).toEqual({
+      kind: 'closed',
+      メモ: 'done',
+      場所: 未完了12.map(() => ルート),
+    });
+  });
 });
 
 describe('締めた直後に元に戻す', () => {
@@ -463,8 +477,10 @@ describe('DevOps 版でスプリントを締める', () => {
     }
   });
 
-  it('SPRINT-CLOSE-API-18 DevOps 版の Agile のプロセスでは、締めるとメモ用のタスクに Closed を送り、元に戻すと New を送り、外したタスクの状態は送らない', async () => {
-    // why: 本番は Agile なので、締めた記録をプロセスの完了の状態(Closed)で残し、DevOps に完了の日時を記録させる。元に戻すは締める前の状態の名前で戻す(ADR-0020、ADR-0024)
+  it('SPRINT-CLOSE-API-18 DevOps 版の Agile のプロセスでも、締める・元に戻すがモック版と同じ結果になり、メモ用のタスクには Closed と New を送り、外したタスクの状態は送らない', async () => {
+    // why: 本番は Agile なので、タスクの行き先と親のストーリーの書き戻しが Agile の状態の名前でも同じに動き、締めた記録をプロセスの完了の状態(Closed)で残して DevOps に完了の日時を記録させるため(ADR-0020、ADR-0024)
+    const モック = 準備();
+    const モック版 = await 締めて戻す(モック.呼ぶ, モック.data);
     const app = await startDevOpsApp({
       port: PORT,
       staticRoot,
@@ -475,15 +491,13 @@ describe('DevOps 版でスプリントを締める', () => {
     });
     try {
       const メモ = must(await app.data.query.findSprintNotes(スプリント12)).id;
-      const 締めた = (await app.呼ぶ('POST', `/api/sprint-close/${S12}`)).body;
-      const 戻した = (await app.呼ぶ('POST', `/api/sprint-close/${S12}/undo`, { ids: 締めた.released, reopenTo: 締めた.reopenTo })).body;
+      const Agile版 = await 締めて戻す(app.呼ぶ, app.data);
       const patches = app.devops.workItemPatches();
       expect({
-        締めた: 締めた.kind,
-        戻した: 戻した.kind,
+        ...Agile版,
         メモに送った状態: 送った状態(patches, メモ),
         外したタスクに送った状態: 未完了12.flatMap((id) => 送った状態(patches, id)),
-      }).toEqual({ 締めた: 'closed', 戻した: 'undone', メモに送った状態: ['Closed', 'New'], 外したタスクに送った状態: [] });
+      }).toEqual({ ...モック版, メモに送った状態: ['Closed', 'New'], 外したタスクに送った状態: [] });
     } finally {
       await app.close();
     }
