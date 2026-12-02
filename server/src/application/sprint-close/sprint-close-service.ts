@@ -132,7 +132,7 @@ export function createSprintCloseService(
 
     /**
      * 締める。メモ用のタスクを用意 → 未完了のタスクを外す → 親の書き戻し → メモ用のタスクを完了、の順(計画 sprint-close の D3)。
-     * メモを読めない接続(DevOps 版は準備中)では、何も書かずに失敗する
+     * 締めるを使えない接続(DevOps 版は試用環境で確かめるまで)では、何も書かずに失敗する
      */
     close: (sprintId: string): Promise<CloseResult> =>
       guard(async () => {

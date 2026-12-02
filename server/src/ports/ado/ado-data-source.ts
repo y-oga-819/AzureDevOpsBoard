@@ -570,10 +570,6 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         return item === null ? null : Task.fromDto(taskOf(process, item));
       },
       save: async (task) => {
-        // メモ用のタスクの書き込みは、ゲート 2 のストーリー(#157)で作るまで送らない(計画 devops-sprint-notes-read の D3)
-        if (isSprintNotesTask(task.original.tags)) {
-          throw new DataSourceError('notImplemented', 'スプリントのメモの保存は、DevOps 版ではまだ使えません');
-        }
         const changed = task.changedFields();
         // タグを変える操作は今のアプリに無いので作らない(計画 devops-work-item-save の D5)
         if (changed.tags !== undefined) {
@@ -633,16 +629,15 @@ export function createAdoDataSource(options: AdoDataSourceOptions): DataSource {
         );
       },
       create: async (input) => {
-        // 説明欄を付けて作るのは、メモ用のタスクだけ。DevOps 版の書き込みのストーリーで作るまで、黙って捨てない(計画 sprint-notes の D4)
-        if (input.description !== undefined && input.description !== '') {
-          throw new DataSourceError('notImplemented', '説明欄を付けたタスクの作成は、DevOps 版ではまだ使えません');
-        }
         const s = await target();
         const process = await processOf(s);
         const ops = await newItemOps(s, input.title, input.iterationPath);
         // タグは「; 」でつなぐ(計画 devops-work-item-create の 3-2)
         if (input.tags !== undefined && input.tags.length > 0)
           ops.push({ op: 'add', path: '/fields/System.Tags', value: input.tags.join('; ') });
+        // 説明欄はメモ用のタスクで付く。HTML のまま、作成と同じ 1 回の要求で書き、途中で失敗して空のメモ用のタスクを残さない(ADR-0018、計画 devops-sprint-notes-save の D1)
+        if (input.description !== undefined && input.description !== '')
+          ops.push({ op: 'add', path: `/fields/${DESCRIPTION}`, value: input.description });
         if (input.parentId !== null) ops.push(parentLinkOp(s, input.parentId));
         return Task.fromDto(taskOf(process, await createWorkItem(s, process.defaultTaskType, ops)));
       },

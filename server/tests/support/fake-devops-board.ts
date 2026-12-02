@@ -754,7 +754,7 @@ export function createFakeBoard(
         continue;
       }
       const field = op.path.replace(/^\/fields\//, '');
-      const allowed = ['System.Title', 'System.IterationPath', 'System.AreaPath', ...(isTask ? ['System.Tags'] : [])];
+      const allowed = ['System.Title', 'System.IterationPath', 'System.AreaPath', ...(isTask ? ['System.Tags', 'System.Description'] : [])];
       if (!allowed.includes(field) || typeof op.value !== 'string') return invalid(`unsupported field ${field}`);
       fields.set(field, op.value);
     }
@@ -780,7 +780,8 @@ export function createFakeBoard(
         .split(';')
         .map((t) => t.trim())
         .filter((t) => t !== '');
-      data.tasks.push({ id, title, state: 'todo', assignedTo: null, iterationPath, description: '', parentId, predecessorIds: [], tags });
+      const description = (fields.get('System.Description') as string | undefined) ?? '';
+      data.tasks.push({ id, title, state: 'todo', assignedTo: null, iterationPath, description, parentId, predecessorIds: [], tags });
     } else {
       data.pbis.push({ id, title, state: 'new', iterationPath, description: '', acceptanceCriteria: '', featureId: parentId });
     }
