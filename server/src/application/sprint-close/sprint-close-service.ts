@@ -131,17 +131,17 @@ export function createSprintCloseService(data: DataSource, settings: SettingsSto
         if (today() < sprint.startDate) return { kind: 'notStarted' as const };
 
         // 締めた記録の置き場所を先に用意する。作れなければ、タスクを動かす前に止まる(D3)
-        let notes = await data.query.findSprintNotes(sprint.path);
+        let notes: { id: number; state: TaskState } | null = await data.query.findSprintNotes(sprint.path);
         if (notes === null) {
-          await data.tasks.create({
+          const created = await data.tasks.create({
             title: sprintNotesTitle(sprint.name),
             parentId: null,
             iterationPath: sprint.path,
             tags: [SPRINT_NOTES_TAG],
           });
-          // 2 人が同時に締めて 2 件できたら、番号の小さい方を使う(ADR-0024)
-          notes = await data.query.findSprintNotes(sprint.path);
-          if (notes === null) throw new DataSourceError('unavailable', 'メモ用のタスクを作った直後に見つかりませんでした');
+          // 2 人が同時に締めて 2 件できたら、番号の小さい方を使う(ADR-0024)。
+          // DevOps の検索が作った直後のものをまだ返さなければ、作ったものを使う(計画 devops-sprint-close の D3)
+          notes = (await data.query.findSprintNotes(sprint.path)) ?? { id: created.id, state: created.fields.state };
         }
         const notesId = notes.id;
         const notesBefore = notes.state;
