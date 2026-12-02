@@ -22,14 +22,8 @@ function undoOf(body: unknown): { ids: number[]; reopenTo: MovableTaskState | nu
  * スプリントを締める API(/api/sprint-close/:sprintId の下。計画 sprint-close)。sprintId はチームのスプリントの一覧と照らしてから使う。
  * DevOps の失敗は throw され、createApp のエラーの変換で応答になる。受け取った値は応答にもログにも出さない
  */
-export function sprintCloseRoutes(
-  data: DataSource,
-  settings: SettingsStore,
-  today: () => string,
-  log: (line: string) => void,
-  ready: boolean,
-): Hono {
-  const service = createSprintCloseService(data, settings, today, log, ready);
+export function sprintCloseRoutes(data: DataSource, settings: SettingsStore, today: () => string, log: (line: string) => void): Hono {
+  const service = createSprintCloseService(data, settings, today, log);
   const routes = new Hono();
 
   // 確認ダイアログの中身

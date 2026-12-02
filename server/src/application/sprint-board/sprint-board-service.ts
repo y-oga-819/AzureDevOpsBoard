@@ -38,7 +38,7 @@ export type SprintBoardView =
       isCurrent: boolean;
       planNext: PlanNext;
       /**
-       * 締めたかと、「スプリントを締める」を出すか(計画 sprint-close)。締めるを使えない接続(DevOps 版は準備中)か、メモを読めない接続なら null
+       * 締めたかと、「スプリントを締める」を出すか(計画 sprint-close)。メモを読めない接続なら null
        */
       close: { closed: boolean; canClose: boolean } | null;
       /** 見ているスプリントの DevOps のタスクボード。作れない名前なら null(計画 devops-links の D1、D2) */
@@ -77,7 +77,7 @@ const planNextOf = (sprints: Parameters<typeof sprintsAroundToday>[0], today: st
 };
 
 /** スプリント画面のクエリサービス。ポートの DTO とドメインの純粋関数から、リードモデルを組み立てる */
-export function createSprintBoardService(data: DataSource, settings: SettingsStore, closeReady = false) {
+export function createSprintBoardService(data: DataSource, settings: SettingsStore) {
   return {
     /** today は利用者の PC の日付(YYYY-MM-DD)。sprintId は見るスプリント(無ければ今日のスプリント) */
     getSprintBoard: async (today: string, sprintId?: string): Promise<SprintBoardView> => {
@@ -116,7 +116,8 @@ export function createSprintBoardService(data: DataSource, settings: SettingsSto
         const days = businessDays({ startDate, finishDate, today, ...calendar });
         const notes = notesRead?.view ?? null;
         const closeOf = () => {
-          if (!closeReady || notesRead === null) return null;
+          // 締めたかはメモ用のタスクで決まるので、メモを読めない実装ではボタンを出さない(計画 devops-sprint-close の D2)
+          if (notesRead === null) return null;
           const { closed } = notesRead;
           const open = workItems.tasks.filter((t) => t.state === 'todo' || t.state === 'inProgress').length;
           return { closed, canClose: closeButton(sprint, today, closed, open) };

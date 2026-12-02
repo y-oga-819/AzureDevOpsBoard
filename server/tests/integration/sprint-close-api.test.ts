@@ -9,6 +9,7 @@ import { createMemorySettingsStore, createMockConnection } from '../../src/ports
 import { createMockDataSource } from '../../src/ports/mock/mock-data-source.js';
 import { sampleSeed, sprintId } from '../../src/ports/mock/sample-seed.js';
 import type { DataSourceSeed } from '../../src/ports/seed.js';
+import { startDevOpsApp } from '../support/devops-app.js';
 import { must } from '../support/must.js';
 import { PROJECT, TEAM_A, connectionSeed } from '../support/connection-seed.js';
 
@@ -34,7 +35,6 @@ function 準備(
   options: {
     包む?: (data: DataSource) => DataSource;
     種?: (seed: DataSourceSeed) => DataSourceSeed;
-    接続?: 'mock' | 'ado';
   } = {},
 ) {
   const seed = (options.種 ?? ((s) => s))(sampleSeed(TODAY));
@@ -43,7 +43,7 @@ function 準備(
     port: PORT,
     sessionToken: TOKEN,
     staticRoot,
-    dataSource: options.接続 ?? 'mock',
+    dataSource: 'mock',
     data: options.包む?.(data) ?? data,
     connection: createMockConnection(connectionSeed()),
     settings: createMemorySettingsStore(チームAの設定),
@@ -60,6 +60,7 @@ function 準備(
   };
   return {
     data,
+    呼ぶ,
     確認: (sprint: string) => 呼ぶ('GET', `/api/sprint-close/${sprint}`),
     締める: (sprint: string) => 呼ぶ('POST', `/api/sprint-close/${sprint}`),
     戻す: (sprint: string, body: unknown) => 呼ぶ('POST', `/api/sprint-close/${sprint}/undo`, body),
@@ -284,16 +285,18 @@ describe('スプリントを締める', () => {
     expect({ kind: res.body.kind, メモ: await メモの状態(data, スプリント12) }).toEqual({ kind: 'closed', メモ: 'done' });
   });
 
-  it('SPRINT-CLOSE-API-12 DevOps 版の接続では、タスクを動かさずに準備中を返す', async () => {
-    // why: DevOps 版の締めるは試用環境で確かめるまで使わない(ADR-0017)。準備中で断るときは、1 件も動かさない(計画 sprint-close の D7)
-    const { data, 確認, 締める, 戻す } = 準備({ 接続: 'ado' });
-    expect({
-      確認: (await 確認(S12)).status,
-      締める: (await 締める(S12)).status,
-      戻す: (await 戻す(S12, { ids: [134], reopenTo: 'todo' })).status,
-      場所: await 場所たち(data, 未完了12),
-      メモ: await メモの状態(data, スプリント12),
-    }).toEqual({ 確認: 501, 締める: 501, 戻す: 501, 場所: 未完了12.map(() => スプリント12), メモ: 'todo' });
+  it('SPRINT-CLOSE-API-19 メモ用のタスクを作った直後に検索で見つからなくても、作ったメモ用のタスクを完了にして締める', async () => {
+    // why: DevOps の検索(WIQL)が作った直後の作業項目をまだ返さないときに、タスクを動かす前に失敗にせず、作ったものを使うため(計画 devops-sprint-close の D3)
+    const { data, 締める } = 準備({
+      種: メモ無し,
+      包む: (d) => ({ ...d, query: { ...d.query, findSprintNotes: async () => null } }),
+    });
+    const res = await 締める(S12);
+    expect({ kind: res.body.kind, メモ: await メモの状態(data, スプリント12), 場所: await 場所たち(data, 未完了12) }).toEqual({
+      kind: 'closed',
+      メモ: 'done',
+      場所: 未完了12.map(() => ルート),
+    });
   });
 });
 
@@ -364,9 +367,20 @@ describe('締めた直後に元に戻す', () => {
 });
 
 describe('スプリント画面の締める', () => {
-  it('SPRINT-BOARD-API-21 スプリント画面は、締めたかと締めるボタンを出すかを返し、締めるを使えない接続では返さない', async () => {
-    // why: 締めるボタンを出すかはサーバーが決める(画面に業務ルールを書かない)。DevOps 版は試用環境で確かめるまでボタンを出さない(計画 sprint-close の D7)
+  it('SPRINT-BOARD-API-21 スプリント画面は、締めたかと締めるボタンを出すかを返し、メモを読めない接続では返さない', async () => {
+    // why: 締めるボタンを出すかはサーバーが決める(画面に業務ルールを書かない)。締めたかはメモ用のタスクで決まるので、メモを読めないときは締めたスプリントにボタンを出さないよう返さない(計画 devops-sprint-close の D2)
     const { ボード, 締める } = 準備();
+    const メモを読めない = 準備({
+      包む: (d) => ({
+        ...d,
+        query: {
+          ...d.query,
+          findSprintNotes: async () => {
+            throw new DataSourceError('notImplemented', 'メモを読めない');
+          },
+        },
+      }),
+    });
     const 前 = (await ボード(S12)).close;
     await 締める(S12);
     expect({
@@ -374,13 +388,118 @@ describe('スプリント画面の締める', () => {
       後: (await ボード(S12)).close,
       締めたスプリント11: (await ボード(S11)).close,
       始まる前: (await ボード(S13)).close,
-      DevOps版: (await 準備({ 接続: 'ado' }).ボード(S12)).close,
+      メモを読めない: (await メモを読めない.ボード(S12)).close,
     }).toEqual({
       前: { closed: false, canClose: true },
       後: { closed: true, canClose: false },
       締めたスプリント11: { closed: true, canClose: false },
       始まる前: { closed: false, canClose: false },
-      DevOps版: null,
+      メモを読めない: null,
     });
+  });
+});
+
+describe('DevOps 版でスプリントを締める', () => {
+  const NOW = () => new Date('2026-11-27T01:10:00.000Z');
+  type 呼ぶ = (method: string, path: string, body?: unknown) => Promise<{ status: number; body: Record<string, unknown> }>;
+  /** 項目の書き込み(番号と、送った項目のパス。rev の確かめは除く) */
+  type 書き込み = { id: number; ops: { op: string; path: string; value?: unknown }[] };
+  const 送った項目 = (patches: 書き込み[], id: number) => [
+    ...new Set(patches.filter((p) => p.id === id).flatMap((p) => p.ops.filter((op) => op.path !== '/rev').map((op) => op.path))),
+  ];
+  const 送った状態 = (patches: 書き込み[], id: number) =>
+    patches.filter((p) => p.id === id).flatMap((p) => p.ops.filter((op) => op.path === '/fields/System.State').map((op) => op.value));
+
+  /** 確認 → 締める → 元に戻す を流し、各段の応答と DevOps のタスク・親・メモ用のタスクの様子を集める */
+  const 締めて戻す = async (呼ぶ: 呼ぶ, data: DataSource) => {
+    const 様子 = async () => ({
+      場所: await 場所たち(data, 未完了12),
+      状態: await Promise.all(未完了12.map((id) => 状態(data, id))),
+      // DevOps 版は PBI の新規と未着手を同じ状態の分類で書くので、読むと新規になる(work-item-process)。比べるときはそろえる
+      PBI122: await PBI(data, 122).then((p) => ({ ...p, state: p.state === 'approved' ? 'new' : p.state })),
+      メモ: await メモの状態(data, スプリント12),
+      ボード: (await 呼ぶ('GET', `/api/sprint-board?sprint=${encodeURIComponent(S12)}`)).body.close,
+    });
+    const 確認 = (await 呼ぶ('GET', `/api/sprint-close/${S12}`)).body;
+    const 締めた = (await 呼ぶ('POST', `/api/sprint-close/${S12}`)).body;
+    const 締めた後 = await 様子();
+    const 戻した = (await 呼ぶ('POST', `/api/sprint-close/${S12}/undo`, { ids: 締めた.released, reopenTo: 締めた.reopenTo })).body;
+    return { 確認, 締めた, 締めた後, 戻した, 戻した後: await 様子() };
+  };
+
+  it('SPRINT-CLOSE-API-12 DevOps 版でも、確認・締める・元に戻すがモック版と同じ結果を返し、DevOps に書くのは外したタスクの Iteration Path と親のストーリーとメモ用のタスクだけ', async () => {
+    // why: モック版で作った締めるを DevOps 版の接続でも使い、終わらなかったタスクを DevOps で 1 件ずつ外さずに済むようにする。DevOps のタスクをまとめて動かすので、外したタスクの状態や関係の無い作業項目に書かないことも確かめる(#163、計画 devops-sprint-close)
+    const モック = 準備();
+    const モック版 = await 締めて戻す(モック.呼ぶ, モック.data);
+    const app = await startDevOpsApp({ port: PORT, staticRoot, today: TODAY, now: NOW, data: sampleSeed(TODAY) });
+    try {
+      const 親 = [...new Set((await app.data.query.listTasks(未完了12)).flatMap((t) => (t.parentId === null ? [] : [t.parentId])))];
+      const メモ = must(await app.data.query.findSprintNotes(スプリント12)).id;
+      const DevOps版 = await 締めて戻す(app.呼ぶ, app.data);
+      const patches = app.devops.workItemPatches();
+      expect({
+        ...DevOps版,
+        外したタスクに送った項目: [...new Set(未完了12.flatMap((id) => 送った項目(patches, id)))],
+        ほかに書いた: [...new Set(patches.map((p) => p.id))].filter((id) => !未完了12.includes(id) && !親.includes(id) && id !== メモ),
+        作った: app.devops.workItemCreates().length,
+      }).toEqual({
+        ...モック版,
+        外したタスクに送った項目: ['/fields/System.IterationPath'],
+        ほかに書いた: [],
+        作った: 0,
+      });
+      // 締める前と後で、モック版と同じに動いたことを確かめる(上の比べ方が、両方とも何もしない場合に通らないため)
+      expect([DevOps版.締めた後.メモ, DevOps版.戻した後.メモ, DevOps版.締めた後.場所[0]]).toEqual(['done', 'todo', ルート]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('SPRINT-CLOSE-API-17 DevOps 版で、メモ用のタスクが無いスプリントを締めると、メモ用のタスクを 1 件作り、タスクを外し、作ったメモ用のタスクを完了にする', async () => {
+    // why: メモを書いていないスプリントでも締められ、締めた記録(完了の日時)を DevOps に残すため(ADR-0024)
+    const app = await startDevOpsApp({ port: PORT, staticRoot, today: TODAY, now: NOW, data: メモ無し(sampleSeed(TODAY)) });
+    try {
+      const res = await app.呼ぶ('POST', `/api/sprint-close/${S12}`);
+      const 作った = must(await app.data.query.findSprintNotes(スプリント12));
+      expect({
+        kind: res.body.kind,
+        作った: app.devops.workItemCreates().length,
+        メモ: { title: 作った.title, tags: 作った.tags, state: 作った.state },
+        場所: await 場所たち(app.data, 未完了12),
+      }).toEqual({
+        kind: 'closed',
+        作った: 1,
+        メモ: { title: 'スプリント 12 のメモ', tags: ['app-sprint-notes'], state: 'done' },
+        場所: 未完了12.map(() => ルート),
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('SPRINT-CLOSE-API-18 DevOps 版の Agile のプロセスでも、締める・元に戻すがモック版と同じ結果になり、メモ用のタスクには Closed と New を送り、外したタスクの状態は送らない', async () => {
+    // why: 本番は Agile なので、タスクの行き先と親のストーリーの書き戻しが Agile の状態の名前でも同じに動き、締めた記録をプロセスの完了の状態(Closed)で残して DevOps に完了の日時を記録させるため(ADR-0020、ADR-0024)
+    const モック = 準備();
+    const モック版 = await 締めて戻す(モック.呼ぶ, モック.data);
+    const app = await startDevOpsApp({
+      port: PORT,
+      staticRoot,
+      today: TODAY,
+      now: NOW,
+      data: sampleSeed(TODAY),
+      board: { process: 'agile' },
+    });
+    try {
+      const メモ = must(await app.data.query.findSprintNotes(スプリント12)).id;
+      const Agile版 = await 締めて戻す(app.呼ぶ, app.data);
+      const patches = app.devops.workItemPatches();
+      expect({
+        ...Agile版,
+        メモに送った状態: 送った状態(patches, メモ),
+        外したタスクに送った状態: 未完了12.flatMap((id) => 送った状態(patches, id)),
+      }).toEqual({ ...モック版, メモに送った状態: ['Closed', 'New'], 外したタスクに送った状態: [] });
+    } finally {
+      await app.close();
+    }
   });
 });

@@ -104,7 +104,7 @@ export type SprintBoard =
       /** 今日のスプリントか。違えば「今日のスプリントへ」を出す */
       isCurrent: boolean;
       planNext: PlanNext;
-      /** 締めたかと「スプリントを締める」を出すか。締めるを使えない接続(DevOps 版は準備中)なら null(計画 sprint-close) */
+      /** 締めたかと「スプリントを締める」を出すか。メモを読めない接続なら null(計画 sprint-close) */
       close: { closed: boolean; canClose: boolean } | null;
       /** 見ているスプリントの DevOps のタスクボード。null なら「DevOpsで開く ↗」を出さない(計画 devops-links) */
       devOpsUrl: string | null;
