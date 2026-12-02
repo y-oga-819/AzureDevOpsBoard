@@ -62,16 +62,7 @@ const toCloseTask = (t: { id: number; title: string; state: TaskState; parentId:
  * スプリントを締める・元に戻すユースケース(計画 sprint-close)。動かすのはタスクの Iteration Path と、メモ用のタスクの状態だけ。
  * 締めた記録はメモ用のタスクを完了にすること(ADR-0024)。アプリは締めた記録を別に持たない(ADR-0004)
  */
-export function createSprintCloseService(
-  data: DataSource,
-  settings: SettingsStore,
-  today: () => string,
-  log: (line: string) => void,
-  /** 締めるを使える接続か。DevOps 版は試用環境で確かめるまで使わない(計画 sprint-close の D7) */
-  ready: boolean,
-) {
-  const notReady = () => new DataSourceError('notImplemented', 'スプリントを締めるは、DevOps 版ではまだ使えません');
-
+export function createSprintCloseService(data: DataSource, settings: SettingsStore, today: () => string, log: (line: string) => void) {
   /** 受け取った id はスプリントの一覧と照らし、見つけたスプリントの値だけを使う(計画 sprint-navigation の D9) */
   const target = async (sprintId: string) => {
     const { sprints, rootPath } = await data.query.listSprints();
@@ -114,7 +105,6 @@ export function createSprintCloseService(
     /** 確認ダイアログの中身。締めるときは、これを送り返さずに最新から決め直す(計画 sprint-close の D4) */
     preview: (sprintId: string): Promise<ClosePreview> =>
       guard(async () => {
-        if (!ready) throw notReady();
         const found = await target(sprintId);
         if (found.kind !== 'found') return found;
         const { sprint } = found;
@@ -131,18 +121,16 @@ export function createSprintCloseService(
       }),
 
     /**
-     * 締める。メモ用のタスクを用意 → 未完了のタスクを外す → 親の書き戻し → メモ用のタスクを完了、の順(計画 sprint-close の D3)。
-     * 締めるを使えない接続(DevOps 版は試用環境で確かめるまで)では、何も書かずに失敗する
+     * 締める。メモ用のタスクを用意 → 未完了のタスクを外す → 親の書き戻し → メモ用のタスクを完了、の順(計画 sprint-close の D3)
      */
     close: (sprintId: string): Promise<CloseResult> =>
       guard(async () => {
-        if (!ready) throw notReady();
         const found = await target(sprintId);
         if (found.kind !== 'found') return found;
         const { sprint, rootPath } = found;
         if (today() < sprint.startDate) return { kind: 'notStarted' as const };
 
-        // 締めた記録の置き場所を先に用意する。作れない接続では、タスクを動かす前に止まる(D3、D7)
+        // 締めた記録の置き場所を先に用意する。作れなければ、タスクを動かす前に止まる(D3)
         let notes = await data.query.findSprintNotes(sprint.path);
         if (notes === null) {
           await data.tasks.create({
@@ -185,7 +173,6 @@ export function createSprintCloseService(
      */
     undo: (sprintId: string, ids: readonly number[], reopenTo: MovableTaskState | null): Promise<UndoResult> =>
       guard(async () => {
-        if (!ready) throw notReady();
         const found = await target(sprintId);
         if (found.kind !== 'found') return found;
         const { sprint, rootPath } = found;

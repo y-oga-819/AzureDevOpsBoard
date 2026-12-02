@@ -80,10 +80,8 @@ export function createApp(options: AppOptions): Hono {
   const today = options.today ?? (() => new Date().toLocaleDateString('sv-SE'));
   // どの API から保存しても、このアプリで保存した版を覚える(計画 external-changes-sync の D2)
   const { data, ownSaves } = recordOwnSaves(options.data);
-  // スプリントを締めるは、DevOps 版では試用環境で確かめるまで使わない(計画 sprint-close の D7)
-  const closeReady = options.dataSource === 'mock';
-  api.route('/sprint-board', sprintBoardRoutes(data, options.settings, today, closeReady));
-  api.route('/sprint-close', sprintCloseRoutes(data, options.settings, today, log, closeReady));
+  api.route('/sprint-board', sprintBoardRoutes(data, options.settings, today));
+  api.route('/sprint-close', sprintCloseRoutes(data, options.settings, today, log));
   api.route('/sprint-notes', sprintNotesRoutes(data, options.settings, today));
   api.route('/backlog', backlogRoutes(data, options.settings, today));
   api.route('/timeline', timelineRoutes(data, options.settings));
